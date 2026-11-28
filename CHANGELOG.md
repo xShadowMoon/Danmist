@@ -5,6 +5,43 @@ Release notes for each version are taken from this file. Downloads are on the [R
 
 ---
 
+## v0.9.17 · 2026-11-29
+
+### 数据管理 · Data
+
+- 设置 → 更多 → 数据：图片缓存、浏览器缓存、备份、历史里的整场弹幕、历史场次各占多少，分类一键清理（点两下才清）；备份留几份、占用超过多少提醒都能改。
+  Settings → More → Data shows how much space each kind of data uses, with one-click clean-up per kind, backup retention and a size reminder.
+- 存档和备份超过设定的大小（默认 2GB）时，一天最多提醒一次。
+  A once-a-day reminder when data and backups grow past a set size (2 GB by default).
+- 历史里点开一场，可以「跟前一场合成一场」（被断流切成两场时用）。
+  Past streams can be merged with the previous one.
+
+### 弹幕和礼物 · Danmaku & gifts
+
+- 关键词回应（设置 → 弹幕）：观众弹幕里有某个词，就自动回一句或者念出来，带冷却。
+  Keyword responses: reply with a danmaku or read a line aloud when a viewer says a keyword.
+- 礼物栏：同一个人 10 秒内连送同一个礼物合成一条（设置 → 礼物 → 连送合并）。
+  Repeated gifts from the same viewer within 10 seconds are merged into one line.
+
+### 朗读 · Reading aloud
+
+- 训练自己的音色（设置 → 朗读 → AI 音色）：检查显卡和硬盘、下载 GPT-SoVITS 官方整合包（约 8.2GB）、打开训练页面、把训练好的模型接进朗读；已经装了 GPT-SoVITS 的直接选文件夹。
+  Train your own voice: checks the GPU and disk, downloads the official GPT-SoVITS package, opens its training page and imports the trained model.
+
+### OBS 和别的程序 · OBS & integrations
+
+- OBS 设置左下角「自定义样式（CSS）」：所有 OBS 弹幕、歌单页面都会用上。
+  Custom CSS for all OBS pages.
+- 事件接口（设置 → 链接）：这台电脑上的别的程序能实时收到弹幕、礼物、SC、上舰、进房、点歌（只读、带口令）。
+  A local, read-only event WebSocket for other programs on the same computer.
+
+### 其它 · Other
+
+- 打包前自动跑全部测试和网页检查，不过就不发版。
+  Releases are only built after all tests and page checks pass.
+
+---
+
 ## v0.9.16 · 2026-11-28
 
 ### 更像一个正经软件 · A proper desktop app
