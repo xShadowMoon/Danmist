@@ -3230,124 +3230,21 @@ async def main():
                 'app_dir': os.path.abspath(DIR), 'data_dir': os.path.abspath(os.path.join(DIR, 'data'))}  # 设置 → 更多 → 文件夹（2026-11-26）
 
     # ---------- 数据管理、两场合一场、OBS 自定义样式、事件转发接口（2026-11-28） ----------
-    obs_css_file = os.path.join(DIR, 'data', 'obs-css.json')
-    event_file = os.path.join(DIR, 'data', 'event-api.json')
+    def get_storage_limits():
+        return BACKUP_KEEP, STORAGE_WARN_GB
 
-    def read_json_file(path, default):
-        try:
-            with open(path, encoding='utf-8') as f:
-                v = json.load(f)
-            return v if isinstance(v, type(default)) else default
-        except (OSError, ValueError):
-            return default
-
-    event_cfg = read_json_file(event_file, {})
-    hub.event_socks = set()
-
-    def event_view(include_url=True):
-        on = bool(event_cfg.get('on'))
-        return {'on': on, 'url': f"ws://127.0.0.1:{args.port}/api/events?token={event_cfg.get('token', '')}" if (on and include_url) else '',
-                'clients': len(hub.event_socks)}
-
-    def storage_extra(rows):
-        return {'storage': {'rows': rows, 'backup_keep': BACKUP_KEEP, 'warn_gb': STORAGE_WARN_GB}}
-
-    async def data_cmd(c, local=True):
-        """返回 (ok, 说明, 额外数据)"""
+    def set_storage_limits(keep, warn_gb):
         global BACKUP_KEEP, STORAGE_WARN_GB
-        cmd = c['cmd']
-        if cmd == 'storage_get':
-            return True, '', storage_extra(await asyncio.to_thread(data_tools.report, DIR))
-        if cmd == 'storage_clean':
-            if not local:
-                return False, '只能在运行雾幕的这台电脑上操作', {}
-            if args.demo:
-                return False, '演示模式不清理', {}
-            protect = (hub.state.archive_id,) if getattr(hub.state, 'archive_id', '') else ()
-            kind = c['kind']
+        BACKUP_KEEP, STORAGE_WARN_GB = keep, warn_gb
+        conf = load_config(args.config)
+        conf['backup_keep'], conf['storage_warn_gb'] = BACKUP_KEEP, STORAGE_WARN_GB
+        write_json(args.config, conf)
 
-            def run_clean():
-                if kind == 'dm':
-                    with history_maintenance.HISTORY_LOCK:
-                        return data_tools.clean(DIR, kind, int(c.get('keep') or 3), int(c.get('days') or 90), protect)
-                return data_tools.clean(DIR, kind, int(c.get('keep') or 3), int(c.get('days') or 90), protect)
-            try:
-                freed, note = await asyncio.to_thread(run_clean)
-            except (OSError, ValueError) as e:
-                return False, f'没清成：{e}', {}
-            if kind == 'dm':
-                history._dm = (None, None)
-            log.info('数据清理（%s）：%s，腾出 %.1f MB', kind, note, freed / 1048576)
-            return True, f'{note}，腾出 {freed / 1048576:.1f} MB', storage_extra(await asyncio.to_thread(data_tools.report, DIR))
-        if cmd == 'storage_set':
-            if not local:
-                return False, '只能在运行雾幕的这台电脑上操作', {}
-            if args.demo:
-                return False, '演示模式不改设置', {}
-            if 'backup_keep' in c:
-                BACKUP_KEEP = int(c['backup_keep'])
-            if 'warn_gb' in c:
-                STORAGE_WARN_GB = float(c['warn_gb'])
-            try:
-                conf = load_config(args.config)
-                conf['backup_keep'], conf['storage_warn_gb'] = BACKUP_KEEP, STORAGE_WARN_GB
-                write_json(args.config, conf)
-            except (OSError, SystemExit, ValueError) as e:
-                return False, f'没存上：{e}', {}
-            return True, f'备份留最近 {BACKUP_KEEP} 份；' + (f'超过 {STORAGE_WARN_GB:g} GB 提醒' if STORAGE_WARN_GB else '不提醒占用'), {}
-        if cmd == 'hist_merge':
-            if not local:
-                return False, '只能在运行雾幕的这台电脑上操作', {}
-            if args.demo:
-                return False, '演示模式不改历史', {}
-
-            def merge():
-                with history_maintenance.HISTORY_LOCK:
-                    return data_tools.merge_sessions(history.dir, c['a'], c['b'], write_json)
-            try:
-                m = await asyncio.to_thread(merge)
-            except (OSError, ValueError, KeyError) as e:
-                return False, f'没合成：{e}', {}
-            history._viewers, history._dm = None, (None, None)
-            log.info('历史：%s 和 %s 合成了一场', c['a'], c['b'])
-            return True, '两场合成一场了', {'id': m['id']}
-        if cmd == 'obs_css_set':
-            ok, note = save_obs_css(c.get('css'))
-            return ok, note, {}
-        if cmd == 'event_api':
-            mutating = 'on' in c or bool(c.get('reset'))
-            if mutating and not local:
-                return False, '只能在运行雾幕的这台电脑上操作', {'event_api': event_view(include_url=False)}
-            if not local:
-                return True, '', {'event_api': event_view(include_url=False)}
-            if c.get('reset') or not event_cfg.get('token'):
-                event_cfg['token'] = secrets.token_urlsafe(18)
-                for ws in list(hub.event_socks):  # 换了口令：旧的连接断掉
-                    await ws.close()
-                hub.event_socks.clear()
-            if 'on' in c:
-                event_cfg['on'] = bool(c['on'])
-                if not event_cfg['on']:
-                    for ws in list(hub.event_socks):
-                        await ws.close()
-                    hub.event_socks.clear()
-            if mutating:
-                try:
-                    write_json(event_file, event_cfg)
-                except OSError as e:
-                    return False, f'没存上：{e}', {}
-            note = '' if not mutating else ('事件接口已打开' if event_cfg.get('on') else '事件接口已关掉') + ('，口令换新了' if c.get('reset') else '')
-            return True, note, {'event_api': event_view(include_url=True)}
-        return False, '不支持', {}
-
-    def save_obs_css(css):
-        css = str(css or '').replace('</', '<\\/')[:20000]  # 只是样式：不让它把 <style> 提前关掉
-        try:
-            write_json(obs_css_file, {'css': css, 't': int(time.time())})
-        except OSError as e:
-            return False, f'没存上：{e}'
-        hub.emit('obs_css', {'css': css})
-        return True, ('已保存，开着的 OBS 页面马上换上' if css.strip() else '已清空自定义样式')
+    data_svc = data_tools.DataService(
+        DIR, args.port, args.demo, hub, history, history_maintenance.HISTORY_LOCK,
+        write_json, get_storage_limits, set_storage_limits, log,
+    )
+    data_cmd = data_svc.handle_cmd
 
     async def obs_css_post(request):
         """OBS 设置页存自定义样式（只给管理身份）"""
@@ -3360,17 +3257,17 @@ async def main():
         css = j.get('css', '') if isinstance(j, dict) else ''
         if not isinstance(css, str) or len(css) > 20000:
             return web.json_response({'ok': False, 'msg': '太长了，最多 2 万字'})
-        ok, msg = save_obs_css(css)
+        ok, msg = data_svc.save_obs_css(css)
         return web.json_response({'ok': ok, 'msg': msg})
 
     async def obs_css_get(request):
-        return web.json_response({'css': read_json_file(obs_css_file, {}).get('css', '')}, headers={'Cache-Control': 'no-store'})
+        return web.json_response({'css': data_svc.get_obs_css()}, headers={'Cache-Control': 'no-store'})
 
     async def events_ws(request):
         """事件转发接口：别的程序连 ws://127.0.0.1:端口/api/events?token=口令，实时收弹幕、礼物、SC、上舰、进房（只读）。
         只给这台电脑上的程序，而且要在设置里打开、带对口令"""
-        t = event_cfg.get('token', '')
-        if not event_cfg.get('on') or not t or request.remote not in ('127.0.0.1', '::1') \
+        t = data_svc.event_token()
+        if not data_svc.event_on() or not t or request.remote not in ('127.0.0.1', '::1') \
                 or not hmac.compare_digest(str(request.query.get('token', '')), t):
             raise web.HTTPForbidden(text='事件接口没打开，或者口令不对（设置 → 链接 → 事件接口）')
         if len(hub.event_socks) >= 10:
@@ -5046,136 +4943,11 @@ async def main():
         log.info('AI 音色：%s（%s）', ai_voice.url, ai_voice.api)
 
     # ---------- 训练自己的音色（2026-11-28）：下载 GPT-SoVITS、打开训练页、开合成接口、把训练好的接进朗读 ----------
-    trainer = voice_train.Installer()
-    gsv_api = [None]  # 雾幕开的 api_v2 进程
-
-    def train_root():
-        conf = load_config(args.config) if not args.demo else {}
-        av = conf.get('ai_voice') if isinstance(conf.get('ai_voice'), dict) else {}
-        return voice_train.find_root(av.get('gsv_root', ''))
-
-    def save_gsv(root=None, url=None, add_voice=None):
-        conf = load_config(args.config)
-        av = dict(conf.get('ai_voice') or {}) if isinstance(conf.get('ai_voice'), dict) else {}
-        if root is not None:
-            av['gsv_root'] = root
-        if url is not None:
-            av.update(url=url, api='api_v2')
-        if add_voice:
-            rows = [v for v in (av.get('voices') or []) if isinstance(v, dict) and v.get('name') != add_voice['name']]
-            av['voices'] = clean_voice_rows(rows + [add_voice])
-        conf['ai_voice'] = av
-        write_json(args.config, conf)
-        voice_box[0] = AIVoice(av)
-
-    def gsv_base_url():
-        u = str(getattr(voice_box[0], 'url', '') or '').rstrip('/')
-        if u.startswith(('http://127.0.0.1:', 'http://localhost:')):
-            return u
-        return 'http://127.0.0.1:9880'
-
-    async def gsv_up():
-        base = gsv_base_url()
-        try:
-            async with bare.get(f'{base}/openapi.json', timeout=aiohttp.ClientTimeout(total=3)) as r:
-                if r.status == 200:
-                    body = await r.text()
-                    return '"/tts"' in body or '/set_gpt_weights' in body
-                return False
-        except (aiohttp.ClientError, asyncio.TimeoutError, OSError):
-            return False
-
-    async def ensure_gsv_api(root):
-        """合成接口没开就开（第一次加载模型要等一会儿）"""
-        if await gsv_up():
-            return True
-        if gsv_api[0] is None or gsv_api[0].poll() is not None:
-            m = re.search(r':(\d+)$', gsv_base_url())
-            port = int(m.group(1)) if m else 9880
-            gsv_api[0] = await asyncio.to_thread(voice_train.start_api, root, port)
-        for _ in range(60):
-            await asyncio.sleep(2)
-            if await gsv_up():
-                return True
-            if gsv_api[0].poll() is not None:
-                return False
-        return False
-
-    async def train_cmd(c):
-        """返回 (ok, 说明, 额外数据)"""
-        cmd = c['cmd']
-        if args.demo:
-            return False, '演示模式不能装 GPT-SoVITS', {}
-        if sys.platform != 'win32':
-            return False, '训练音色只支持 Windows', {}
-        if cmd == 'train_check':
-            folder = c.get('folder') or ''
-            st = await asyncio.to_thread(voice_train.check, folder)
-            st['saved_root'] = train_root()
-            st['busy'] = trainer.busy()
-            st['progress'] = trainer.state
-            st['api'] = await gsv_up()
-            return True, '', {'train': st}
-        if cmd == 'train_install':
-            if trainer.busy():
-                return False, '已经在下载了', {}
-            folder, kind = c['folder'], c.get('kind') or 'normal'
-
-            def progress(st):
-                trainer.state = st
-                hub.emit_admin('train_progress', st)
-
-            async def job():
-                try:
-                    root = await trainer.run(bare, folder, kind, progress)
-                    save_gsv(root=root)
-                    log.info('GPT-SoVITS 装好了：%s', root)
-                except asyncio.CancelledError:
-                    progress({'stage': 'stopped', 'pct': 0, 'msg': '停了，再点「下载安装」会接着下'})
-                except (OSError, ValueError, aiohttp.ClientError, asyncio.TimeoutError) as e:
-                    log.warning('GPT-SoVITS 没装好：%s', e)
-                    progress({'stage': 'error', 'pct': 0, 'msg': str(e)})
-            trainer.task = asyncio.ensure_future(job())
-            return True, '开始下载，可以先干别的，进度在这里看', {}
-        if cmd == 'train_cancel':
-            trainer.cancel()
-            return True, '已经停了', {}
-        if cmd == 'train_use':
-            root = voice_train.find_root(c['folder'])
-            if not root:
-                return False, '这个文件夹里没找到 GPT-SoVITS（要有 api_v2.py 和 webui.py）', {}
-            save_gsv(root=root)
-            return True, f'用这个：{root}', {'root': root}
-        root = train_root()
-        if not root:
-            return False, '还没装 GPT-SoVITS，或者还没选文件夹', {}
-        if cmd == 'train_webui':
-            try:
-                await asyncio.to_thread(voice_train.open_webui, root)
-            except (OSError, ValueError) as e:
-                return False, f'没打开：{e}', {}
-            return True, '训练页面正在打开（会先弹一个黑窗口，等一会儿浏览器里会出来）', {}
-        if cmd == 'train_scan':
-            return True, '', {'found': await asyncio.to_thread(voice_train.scan, root), 'root': root}
-        if cmd == 'train_import':
-            v = {'name': c['name'], 'ref_audio': c['ref_audio'], 'ref_text': c.get('ref_text', ''), 'ref_lang': c.get('ref_lang') or 'zh',
-                 'gpt': c.get('gpt', ''), 'sovits': c.get('sovits', '')}
-            for k in ('ref_audio', 'gpt', 'sovits'):
-                if v[k] and not os.path.isfile(v[k]):
-                    return False, f'找不到这个文件：{v[k]}', {}
-            try:
-                save_gsv(url='http://127.0.0.1:9880', add_voice=v)
-            except ValueError as e:
-                return False, str(e), {}
-            log.info('训练的音色接进来了：%s', v['name'])
-            ok = await ensure_gsv_api(root)
-            return True, f'「{v["name"]}」接好了' + ('，合成服务也开好了，在上面「声音」里选它' if ok else '；合成服务还没开起来，点「启动合成服务」再试'), {}
-        if cmd == 'train_api':
-            ok = await ensure_gsv_api(root)
-            if ok and not voice_box[0].url:
-                save_gsv(url='http://127.0.0.1:9880')
-            return ok, '合成服务开好了' if ok else '合成服务没开起来，看 GPT-SoVITS 文件夹里的 danmist-api.log', {}
-        return False, '不支持', {}
+    train_svc = voice_train.VoiceTrainService(
+        args.demo, args.config, load_config, write_json, clean_voice_rows,
+        voice_box, AIVoice, bare, hub, log,
+    )
+    train_cmd = train_svc.handle_cmd
 
     async def tts_voices(request):
         if not is_admin(request, links, args.port):
@@ -5452,8 +5224,7 @@ async def main():
         raise
     finally:
         hub.stopping = True
-        trainer.cancel()
-        voice_train.stop_process(gsv_api[0])
+        train_svc.close()
         state.save()
         hub.dmlog.flush()
         for t in tasks:

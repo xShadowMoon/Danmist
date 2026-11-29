@@ -360,3 +360,149 @@ def merge_sessions(folder, sid_a, sid_b, write_json):
             pass
     return m
 
+
+def _read_json_file(path, default):
+    try:
+        with open(path, encoding='utf-8') as f:
+            v = json.load(f)
+        return v if isinstance(v, type(default)) else default
+    except (OSError, ValueError):
+        return default
+
+
+class DataService:
+    """数据管理、两场合一场、OBS 自定义样式与事件转发接口的服务层（从 server.main 拆出，便于单测）。"""
+
+    def __init__(self, app_dir, port, demo, hub, history, history_lock,
+                 write_json, get_limits, set_limits, log):
+        self.app_dir = app_dir
+        self.port = port
+        self.demo = demo
+        self.hub = hub
+        self.history = history
+        self.history_lock = history_lock
+        self.write_json = write_json
+        self.get_limits = get_limits
+        self.set_limits = set_limits
+        self.log = log
+        self.obs_css_file = os.path.join(app_dir, 'data', 'obs-css.json')
+        self.event_file = os.path.join(app_dir, 'data', 'event-api.json')
+        self.event_cfg = _read_json_file(self.event_file, {})
+        self.hub.event_socks = set()
+
+    def event_token(self):
+        return str(self.event_cfg.get('token') or '')
+
+    def event_on(self):
+        return bool(self.event_cfg.get('on'))
+
+    def event_view(self, include_url=True):
+        on = self.event_on()
+        return {'on': on,
+                'url': f"ws://127.0.0.1:{self.port}/api/events?token={self.event_token()}" if (on and include_url) else '',
+                'clients': len(self.hub.event_socks)}
+
+    def storage_extra(self, rows):
+        keep, warn_gb = self.get_limits()
+        return {'storage': {'rows': rows, 'backup_keep': keep, 'warn_gb': warn_gb}}
+
+    def get_obs_css(self):
+        return _read_json_file(self.obs_css_file, {}).get('css', '')
+
+    def save_obs_css(self, css):
+        css = str(css or '').replace('</', '<\\/')[:20000]  # 只是样式：不让它把 <style> 提前关掉
+        try:
+            self.write_json(self.obs_css_file, {'css': css, 't': int(time.time())})
+        except OSError as e:
+            return False, f'没存上：{e}'
+        self.hub.emit('obs_css', {'css': css})
+        return True, ('已保存，开着的 OBS 页面马上换上' if css.strip() else '已清空自定义样式')
+
+    async def handle_cmd(self, c, local=True):
+        """返回 (ok, 说明, 额外数据)"""
+        import asyncio
+        import secrets
+        cmd = c['cmd']
+        if cmd == 'storage_get':
+            return True, '', self.storage_extra(await asyncio.to_thread(report, self.app_dir))
+        if cmd == 'storage_clean':
+            if not local:
+                return False, '只能在运行雾幕的这台电脑上操作', {}
+            if self.demo:
+                return False, '演示模式不清理', {}
+            protect = (self.hub.state.archive_id,) if getattr(self.hub.state, 'archive_id', '') else ()
+            kind = c['kind']
+
+            def run_clean():
+                if kind == 'dm':
+                    with self.history_lock:
+                        return clean(self.app_dir, kind, int(c.get('keep') or 3), int(c.get('days') or 90), protect)
+                return clean(self.app_dir, kind, int(c.get('keep') or 3), int(c.get('days') or 90), protect)
+            try:
+                freed, note = await asyncio.to_thread(run_clean)
+            except (OSError, ValueError) as e:
+                return False, f'没清成：{e}', {}
+            if kind == 'dm':
+                self.history._dm = (None, None)
+            self.log.info('数据清理（%s）：%s，腾出 %.1f MB', kind, note, freed / 1048576)
+            return True, f'{note}，腾出 {freed / 1048576:.1f} MB', self.storage_extra(await asyncio.to_thread(report, self.app_dir))
+        if cmd == 'storage_set':
+            if not local:
+                return False, '只能在运行雾幕的这台电脑上操作', {}
+            if self.demo:
+                return False, '演示模式不改设置', {}
+            keep, warn_gb = self.get_limits()
+            if 'backup_keep' in c:
+                keep = int(c['backup_keep'])
+            if 'warn_gb' in c:
+                warn_gb = float(c['warn_gb'])
+            try:
+                self.set_limits(keep, warn_gb)
+            except (OSError, SystemExit, ValueError) as e:
+                return False, f'没存上：{e}', {}
+            return True, f'备份留最近 {keep} 份；' + (f'超过 {warn_gb:g} GB 提醒' if warn_gb else '不提醒占用'), {}
+        if cmd == 'hist_merge':
+            if not local:
+                return False, '只能在运行雾幕的这台电脑上操作', {}
+            if self.demo:
+                return False, '演示模式不改历史', {}
+
+            def merge():
+                with self.history_lock:
+                    return merge_sessions(self.history.dir, c['a'], c['b'], self.write_json)
+            try:
+                m = await asyncio.to_thread(merge)
+            except (OSError, ValueError, KeyError) as e:
+                return False, f'没合成：{e}', {}
+            self.history._viewers, self.history._dm = None, (None, None)
+            self.log.info('历史：%s 和 %s 合成了一场', c['a'], c['b'])
+            return True, '两场合成一场了', {'id': m['id']}
+        if cmd == 'obs_css_set':
+            ok, note = self.save_obs_css(c.get('css'))
+            return ok, note, {}
+        if cmd == 'event_api':
+            mutating = 'on' in c or bool(c.get('reset'))
+            if mutating and not local:
+                return False, '只能在运行雾幕的这台电脑上操作', {'event_api': self.event_view(include_url=False)}
+            if not local:
+                return True, '', {'event_api': self.event_view(include_url=False)}
+            if c.get('reset') or not self.event_cfg.get('token'):
+                self.event_cfg['token'] = secrets.token_urlsafe(18)
+                for ws in list(self.hub.event_socks):  # 换了口令：旧的连接断掉
+                    await ws.close()
+                self.hub.event_socks.clear()
+            if 'on' in c:
+                self.event_cfg['on'] = bool(c['on'])
+                if not self.event_cfg['on']:
+                    for ws in list(self.hub.event_socks):
+                        await ws.close()
+                    self.hub.event_socks.clear()
+            if mutating:
+                try:
+                    self.write_json(self.event_file, self.event_cfg)
+                except OSError as e:
+                    return False, f'没存上：{e}', {}
+            note = '' if not mutating else ('事件接口已打开' if self.event_cfg.get('on') else '事件接口已关掉') + ('，口令换新了' if c.get('reset') else '')
+            return True, note, {'event_api': self.event_view(include_url=True)}
+        return False, '不支持', {}
+

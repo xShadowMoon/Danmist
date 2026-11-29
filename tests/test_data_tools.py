@@ -197,5 +197,55 @@ class VoiceTrainTests(unittest.TestCase):
         self.assertIsNotNone(p.poll())
 
 
+class DataServiceTests(unittest.TestCase):
+    """DataService 权限边界与服务层单测"""
+
+    def test_remote_admin_blocked_from_local_mutations_and_event_token(self):
+        import asyncio
+        import logging
+        import threading
+        import types
+
+        with tempfile.TemporaryDirectory() as app:
+            emitted = []
+            hub = types.SimpleNamespace(state=types.SimpleNamespace(archive_id=''), emit=lambda k, d: emitted.append((k, d)))
+            hist = types.SimpleNamespace(dir=os.path.join(app, 'data', 'history', '1'), _viewers=1, _dm=('a', 'b'))
+            limits = [14, 2.0]
+
+            def set_limits(k, w):
+                limits[:] = [k, w]
+
+            svc = data_tools.DataService(
+                app, 8373, False, hub, hist, threading.Lock(),
+                wj, lambda: tuple(limits), set_limits, logging.getLogger('test'),
+            )
+            # 本机打开事件接口后，本机能拿到 token，远端拿不到 token 也改不了开关
+            ok, _, extra = asyncio.run(svc.handle_cmd({'cmd': 'event_api', 'on': True}, local=True))
+            self.assertTrue(ok)
+            self.assertIn('token=', extra['event_api']['url'])
+
+            ok_r, _, extra_r = asyncio.run(svc.handle_cmd({'cmd': 'event_api'}, local=False))
+            self.assertTrue(ok_r)
+            self.assertTrue(extra_r['event_api']['on'])
+            self.assertEqual(extra_r['event_api']['url'], '')
+
+            ok_mut, msg_mut, _ = asyncio.run(svc.handle_cmd({'cmd': 'event_api', 'on': False}, local=False))
+            self.assertFalse(ok_mut)
+            self.assertIn('这台电脑', msg_mut)
+
+            for cmd in (
+                {'cmd': 'storage_clean', 'kind': 'img'},
+                {'cmd': 'storage_set', 'backup_keep': 2},
+                {'cmd': 'hist_merge', 'a': '20261127-2000', 'b': '20261127-2030'},
+            ):
+                ok_c, _, _ = asyncio.run(svc.handle_cmd(cmd, local=False))
+                self.assertFalse(ok_c)
+
+            ok_css, _, _ = asyncio.run(svc.handle_cmd({'cmd': 'obs_css_set', 'css': '.it{color:red}</style>'}, local=False))
+            self.assertTrue(ok_css)
+            self.assertNotIn('</style>', svc.get_obs_css())
+            self.assertEqual(emitted[-1][0], 'obs_css')
+
+
 if __name__ == '__main__':
     unittest.main()

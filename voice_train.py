@@ -304,3 +304,155 @@ class Installer:
             pass
         progress({'stage': 'done', 'pct': 100, 'msg': '装好了', 'root': root})
         return root
+
+
+class VoiceTrainService:
+    """训练自己的音色命令服务层（从 server.main 拆出，封装下载、打开训练页、拉起与退出清理 api_v2）。"""
+
+    def __init__(self, demo, config_path, load_config, write_json, clean_voice_rows,
+                 voice_box, ai_voice_cls, http_session, hub, log):
+        self.demo = demo
+        self.config_path = config_path
+        self.load_config = load_config
+        self.write_json = write_json
+        self.clean_voice_rows = clean_voice_rows
+        self.voice_box = voice_box
+        self.ai_voice_cls = ai_voice_cls
+        self.http_session = http_session
+        self.hub = hub
+        self.log = log
+        self.installer = Installer()
+        self.api_proc = None
+
+    def close(self):
+        self.installer.cancel()
+        stop_process(self.api_proc)
+        self.api_proc = None
+
+    def train_root(self):
+        conf = self.load_config(self.config_path) if not self.demo else {}
+        av = conf.get('ai_voice') if isinstance(conf.get('ai_voice'), dict) else {}
+        return find_root(av.get('gsv_root', ''))
+
+    def save_gsv(self, root=None, url=None, add_voice=None):
+        conf = self.load_config(self.config_path)
+        av = dict(conf.get('ai_voice') or {}) if isinstance(conf.get('ai_voice'), dict) else {}
+        if root is not None:
+            av['gsv_root'] = root
+        if url is not None:
+            av.update(url=url, api='api_v2')
+        if add_voice:
+            rows = [v for v in (av.get('voices') or []) if isinstance(v, dict) and v.get('name') != add_voice['name']]
+            av['voices'] = self.clean_voice_rows(rows + [add_voice])
+        conf['ai_voice'] = av
+        self.write_json(self.config_path, conf)
+        self.voice_box[0] = self.ai_voice_cls(av)
+
+    def base_url(self):
+        u = str(getattr(self.voice_box[0], 'url', '') or '').rstrip('/')
+        if u.startswith(('http://127.0.0.1:', 'http://localhost:')):
+            return u
+        return 'http://127.0.0.1:9880'
+
+    async def api_up(self):
+        base = self.base_url()
+        try:
+            async with self.http_session.get(f'{base}/openapi.json', timeout=aiohttp.ClientTimeout(total=3)) as r:
+                if r.status == 200:
+                    body = await r.text()
+                    return '"/tts"' in body or '/set_gpt_weights' in body
+                return False
+        except (aiohttp.ClientError, asyncio.TimeoutError, OSError):
+            return False
+
+    async def ensure_api(self, root):
+        """合成接口没开就开（第一次加载模型要等一会儿）"""
+        if await self.api_up():
+            return True
+        if self.api_proc is None or self.api_proc.poll() is not None:
+            m = re.search(r':(\d+)$', self.base_url())
+            port = int(m.group(1)) if m else 9880
+            self.api_proc = await asyncio.to_thread(start_api, root, port)
+        for _ in range(60):
+            await asyncio.sleep(2)
+            if await self.api_up():
+                return True
+            if self.api_proc.poll() is not None:
+                return False
+        return False
+
+    async def handle_cmd(self, c):
+        """返回 (ok, 说明, 额外数据)"""
+        cmd = c['cmd']
+        if self.demo:
+            return False, '演示模式不能装 GPT-SoVITS', {}
+        if sys.platform != 'win32':
+            return False, '训练音色只支持 Windows', {}
+        if cmd == 'train_check':
+            folder = c.get('folder') or ''
+            st = await asyncio.to_thread(check, folder)
+            st['saved_root'] = self.train_root()
+            st['busy'] = self.installer.busy()
+            st['progress'] = self.installer.state
+            st['api'] = await self.api_up()
+            return True, '', {'train': st}
+        if cmd == 'train_install':
+            if self.installer.busy():
+                return False, '已经在下载了', {}
+            folder, kind = c['folder'], c.get('kind') or 'normal'
+
+            def progress(st):
+                self.installer.state = st
+                self.hub.emit_admin('train_progress', st)
+
+            async def job():
+                try:
+                    root = await self.installer.run(self.http_session, folder, kind, progress)
+                    self.save_gsv(root=root)
+                    self.log.info('GPT-SoVITS 装好了：%s', root)
+                except asyncio.CancelledError:
+                    progress({'stage': 'stopped', 'pct': 0, 'msg': '停了，再点「下载安装」会接着下'})
+                except (OSError, ValueError, aiohttp.ClientError, asyncio.TimeoutError) as e:
+                    self.log.warning('GPT-SoVITS 没装好：%s', e)
+                    progress({'stage': 'error', 'pct': 0, 'msg': str(e)})
+            self.installer.task = asyncio.ensure_future(job())
+            return True, '开始下载，可以先干别的，进度在这里看', {}
+        if cmd == 'train_cancel':
+            self.installer.cancel()
+            return True, '已经停了', {}
+        if cmd == 'train_use':
+            root = find_root(c['folder'])
+            if not root:
+                return False, '这个文件夹里没找到 GPT-SoVITS（要有 api_v2.py 和 webui.py）', {}
+            self.save_gsv(root=root)
+            return True, f'用这个：{root}', {'root': root}
+        root = self.train_root()
+        if not root:
+            return False, '还没装 GPT-SoVITS，或者还没选文件夹', {}
+        if cmd == 'train_webui':
+            try:
+                await asyncio.to_thread(open_webui, root)
+            except (OSError, ValueError) as e:
+                return False, f'没打开：{e}', {}
+            return True, '训练页面正在打开（会先弹一个黑窗口，等一会儿浏览器里会出来）', {}
+        if cmd == 'train_scan':
+            return True, '', {'found': await asyncio.to_thread(scan, root), 'root': root}
+        if cmd == 'train_import':
+            v = {'name': c['name'], 'ref_audio': c['ref_audio'], 'ref_text': c.get('ref_text', ''), 'ref_lang': c.get('ref_lang') or 'zh',
+                 'gpt': c.get('gpt', ''), 'sovits': c.get('sovits', '')}
+            for k in ('ref_audio', 'gpt', 'sovits'):
+                if v[k] and not os.path.isfile(v[k]):
+                    return False, f'找不到这个文件：{v[k]}', {}
+            try:
+                self.save_gsv(url='http://127.0.0.1:9880', add_voice=v)
+            except ValueError as e:
+                return False, str(e), {}
+            self.log.info('训练的音色接进来了：%s', v['name'])
+            ok = await self.ensure_api(root)
+            return True, f'「{v["name"]}」接好了' + ('，合成服务也开好了，在上面「声音」里选它' if ok else '；合成服务还没开起来，点「启动合成服务」再试'), {}
+        if cmd == 'train_api':
+            ok = await self.ensure_api(root)
+            if ok and not self.voice_box[0].url:
+                self.save_gsv(url='http://127.0.0.1:9880')
+            return ok, '合成服务开好了' if ok else '合成服务没开起来，看 GPT-SoVITS 文件夹里的 danmist-api.log', {}
+        return False, '不支持', {}
