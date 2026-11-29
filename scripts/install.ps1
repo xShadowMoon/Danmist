@@ -1,4 +1,4 @@
-# 雾幕安装程序里跑的脚本（2026-11-25）。由 build-installer.ps1 和 app.zip 一起打进 Danmist-Setup.exe。
+﻿# 雾幕安装程序里跑的脚本（2026-11-25）。由 build-installer.ps1 和 app.zip 一起打进 Danmist-Setup.exe。
 # 2026-11-26：做成常见软件那样的安装向导：左边看板娘横幅；第一页选装到哪、要不要创建快捷方式；第二页进度条；第三页装好了、要不要启动雾幕。
 # 默认装到 %LOCALAPPDATA%\Programs\Danmist（不用管理员）。已经装过的话就是升级：还装在原来的地方，config.json 和 data\ 不动。
 # 登记到「设置 → 应用」里可以卸载。

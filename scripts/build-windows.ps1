@@ -1,4 +1,4 @@
-# Build the portable Windows package for a GitHub Release.
+﻿# Build the portable Windows package for a GitHub Release.
 # 打包带 Python 的 Windows 版（解压就能用，不用装 Python）。
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1 -Version 0.9.0
@@ -96,7 +96,7 @@ if (Test-Path $launcherC) {
     $extra = @()
     if ($windres -and (Test-Path $launcherRc)) {
       $rcTmp = Join-Path $cache 'launcher_build.rc'
-      $rcBody = (Get-Content $launcherRc -Raw -Encoding utf8) -replace '#define APP_VER_NUM .*', "#define APP_VER_NUM $verNums" -replace '#define APP_VER_STR .*', "#define APP_VER_STR `"$Version`""
+      $rcBody = (Get-Content $launcherRc -Raw -Encoding utf8) -replace '#define APP_VER_NUM .*', "#define APP_VER_NUM $verNums" -replace '#define APP_VER_STR .*', ('#define APP_VER_STR "' + $Version + '"')
       Set-Content $rcTmp -Value $rcBody -Encoding utf8
       Push-Location (Join-Path $root 'scripts')
       try {

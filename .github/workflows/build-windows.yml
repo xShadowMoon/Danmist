@@ -63,7 +63,7 @@ jobs:
         shell: pwsh
         run: |
           $ver = "${{ steps.meta.outputs.version }}"
-          powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1 -Version $ver -SkipTests
+          & .\scripts\build-windows.ps1 -Version $ver -SkipTests
           $exe = "dist\Danmist-v$ver-windows-x64\Danmist.exe"
           if (-not (Test-Path $exe)) { throw "Danmist.exe was not built!" }
           & $exe --check
@@ -74,7 +74,7 @@ jobs:
         shell: pwsh
         run: |
           $ver = "${{ steps.meta.outputs.version }}"
-          powershell -ExecutionPolicy Bypass -File scripts\build-installer.ps1 -Version $ver
+          & .\scripts\build-installer.ps1 -Version $ver
           Get-ChildItem dist\*.zip, dist\*.exe, dist\*.sha256 | Format-Table Name, Length
 
       - name: Upload workflow artifacts
