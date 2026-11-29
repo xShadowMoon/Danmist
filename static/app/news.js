@@ -239,7 +239,7 @@ function applyMascot(v) {
     el.setAttribute(a, el.getAttribute(a).replace(/(\/art\/icon-\d+\.png)(\?v=\d+)?/, '$1' + q));
   });
   if ($('mascotreset')) $('mascotreset').hidden = !S.mascot;
-  if ($('mascotname')) $('mascotname').textContent = S.mascot ? '现在用的是你换的图' : '默认：雾冬Hanaki';
+  if ($('mascotname')) $('mascotname').textContent = S.mascot ? '现在用的是你换的图' : '默认图标';
 }
 // 大图一次缩到 32 像素会很糊、有锯齿：先对半对半地缩，最后一步再缩到目标大小
 function squarePng(img, n) {
