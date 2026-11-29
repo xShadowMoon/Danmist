@@ -12,7 +12,9 @@ import sys
 import threading
 import time
 
-APP = os.path.dirname(os.path.abspath(__file__))
+import paths
+
+APP = paths.APP_DIR
 DATA = os.path.join(APP, 'data')
 STATE = os.path.join(DATA, 'window.json')     # 上次关窗口时的大小和位置
 STORE = os.path.join(DATA, 'webview')         # 网页的设置、登录过的号（localStorage）存在这里

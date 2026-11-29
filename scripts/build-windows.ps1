@@ -44,6 +44,9 @@ $tar = Join-Path $cache 'src.zip'
 git -C $root archive --format=zip -o $tar HEAD
 if ($LASTEXITCODE) { throw 'git archive failed' }
 Expand-Archive $tar $out
+if (Test-Path (Join-Path $out 'scripts\uninstall.ps1')) {
+  Copy-Item (Join-Path $out 'scripts\uninstall.ps1') (Join-Path $out 'uninstall.ps1') -Force
+}
 Remove-Item -Recurse -Force (Join-Path $out 'tests'), (Join-Path $out 'scripts'), (Join-Path $out 'docs'), (Join-Path $out '.github') -ErrorAction SilentlyContinue
 
 # 2. Embeddable Python from python.org
@@ -54,8 +57,8 @@ if (-not (Test-Path $embed)) {
 $py = Join-Path $out 'python'
 Expand-Archive $embed $py
 $tag = ($PythonVersion -split '\.')[0..1] -join ''
-# ._pth: stdlib zip, site-packages, and the app folder (..) so server.py's own modules import.
-Set-Content (Join-Path $py "python$tag._pth") -Encoding ascii -Value @("python$tag.zip", '.', 'Lib\site-packages', '..', 'import site')
+# ._pth: stdlib zip, site-packages, src/danmist package dir, src, and app root (..).
+Set-Content (Join-Path $py "python$tag._pth") -Encoding ascii -Value @("python$tag.zip", '.', 'Lib\site-packages', '..\src\danmist', '..\src', '..', 'import site')
 
 # 3. Dependencies as Windows wheels
 $hostPy = if (Get-Command py -ErrorAction SilentlyContinue) { @('py', '-3') } else { @('python') }

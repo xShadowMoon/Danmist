@@ -285,6 +285,17 @@ def apply(app_dir, say=print, later=()):
                         raise
         except OSError as e:
             say(f'更新时有文件没换上：{name}（{e}）')
+    # 从旧版扁平目录升到 src/danmist 结构时，清掉根目录残留的旧模块文件（保留薄入口 server.py / desktop.py）
+    src_pkg = os.path.join(root, 'src', 'danmist')
+    if os.path.isdir(src_pkg):
+        for fn in os.listdir(src_pkg):
+            if fn.endswith('.py') and fn not in ('server.py', 'desktop.py', '__init__.py'):
+                stale = os.path.join(app_dir, fn)
+                if os.path.isfile(stale):
+                    try:
+                        os.remove(stale)
+                    except OSError:
+                        pass
     shutil.rmtree(update_dir(app_dir), ignore_errors=True)
     say(f'已经换成 v{v}')
     return v
@@ -292,5 +303,6 @@ def apply(app_dir, say=print, later=()):
 
 if __name__ == '__main__':
     import sys
+    import paths
     if sys.argv[1:2] == ['--apply']:
-        apply(os.path.dirname(os.path.abspath(__file__)), later=('start.bat',) if '--from-bat' in sys.argv else ())
+        apply(paths.APP_DIR, later=('start.bat',) if '--from-bat' in sys.argv else ())

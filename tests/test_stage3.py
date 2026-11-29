@@ -8,8 +8,8 @@ import unittest
 from types import SimpleNamespace
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, ROOT)
-sys.path.insert(0, os.path.join(ROOT, 'blivedm-src'))
+sys.path.insert(0, os.path.join(ROOT, 'src', 'danmist'))
+sys.path.insert(0, os.path.join(ROOT, 'third_party', 'blivedm'))
 
 import bili
 import blivedm.models.open_live as open_models

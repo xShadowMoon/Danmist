@@ -7,7 +7,12 @@ from unittest.mock import patch
 
 TESTS = Path(__file__).resolve().parent
 sys.dont_write_bytecode = True
-sys.path[:0] = [str(TESTS.parent), str(TESTS)]
+sys.path[:0] = [
+    str(TESTS.parent / 'src' / 'danmist'),
+    str(TESTS.parent / 'third_party' / 'blivedm'),
+    str(TESTS.parent),
+    str(TESTS),
+]
 
 
 def main():

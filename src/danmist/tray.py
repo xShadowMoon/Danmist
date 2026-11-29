@@ -10,7 +10,9 @@ import os
 import threading
 import time
 
-DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data')
+import paths
+
+DATA = paths.DATA_DIR
 HINT_FILE = os.path.join(DATA, 'tray-hint-shown')  # 「关窗口缩到托盘」的说明只弹一次
 
 
