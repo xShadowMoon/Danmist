@@ -372,6 +372,19 @@
         <div id="kwlist"></div>
         <div class="chips"><button class="btn sm" id="kwadd">＋ 加一条</button><button class="btn sm go" id="kwsave">保存</button><span class="mtip" id="kwtip"></span></div>
       </fieldset>
+      <fieldset class="admin-only" id="emobox"><legend>自定义表情（OBS 同步）</legend>
+        <div class="note">观众发 <code>[关键词]</code> 时，在雾幕和 OBS 弹幕机里自动替换成图片（不用开 B 站官方表情包）。把图片放到存档文件夹里的 <code>emots</code> 目录直接填文件名（如 <code>haha.png</code>），或者填 <code>https://</code> 图片网址。</div>
+        <div id="emolist"></div>
+        <div class="chips"><button class="btn sm" id="emoadd">＋ 加一个</button><button class="btn sm go" id="emosave">保存</button><span class="mtip" id="emotip"></span></div>
+      </fieldset>
+      <fieldset class="admin-only" id="annbox"><legend>定时公告播报</legend>
+        <div class="note">每隔一段时间轮播发一条弹幕（用机器人或连直播间的号）。设了「期间至少收到几条观众弹幕」后，没人说话时不会自己刷屏。</div>
+        <div class="chips"><label class="chip"><input type="checkbox" id="annon"><span>开启定时公告</span></label><label class="chip"><input type="checkbox" id="annlive" checked><span>仅开播时发送</span></label></div>
+        <div class="opt r"><span>播报间隔</span><div class="ctl"><input type="number" id="annint" min="5" max="180" step="1" value="20"><small>分钟（5~180）</small></div><span></span></div>
+        <div class="opt r" title="距离上次公告至少收到这么多条观众弹幕才发下一条；填 0 不限制"><span>防刷屏门槛</span><div class="ctl"><input type="number" id="annmin" min="0" max="200" step="1" value="5"><small>条观众弹幕</small></div><span></span></div>
+        <div class="opt r"><span>轮播文案</span><div class="ctl"><textarea id="annlines" rows="4" placeholder="每行一条公告（每条最多 40 字），按顺序轮流发送&#10;例如：欢迎来到直播间，发「点歌 歌名」可以点歌~"></textarea></div><span></span></div>
+        <div class="chips"><button class="btn sm go" id="annsave">保存</button><span class="mtip" id="anntip"></span></div>
+      </fieldset>
       <button class="btn sm" id="dmreset" hidden>↺ 恢复默认</button>
     </div>
 
@@ -437,7 +450,8 @@
           <label class="chip" title="戴本直播间粉丝牌的、这场里点了关注的才能点（舰长以上不看）"><input type="checkbox" data-mr="follow"><span>要关注</span></label>
           <label class="chip" title="点的歌先等你在歌单里点 ✓ 才放"><input type="checkbox" data-mr="need_ok"><span>要我同意</span></label>
         </div>
-        <div class="opt r" title="主播在页面上随时能切"><span>弹幕「切歌」</span><div class="ctl"><select data-mr="skip"><option value="host">只有我</option><option value="req">点这首的人</option><option value="guard">舰长以上</option></select></div><span></span></div>
+        <div class="opt r" title="主播在页面上随时能切"><span>弹幕「切歌」</span><div class="ctl"><select data-mr="skip"><option value="host">只有我</option><option value="req">点这首的人</option><option value="guard">舰长以上</option></select><small style="margin-left:8px">投票切歌</small><input type="number" min="0" max="20" data-mr="skip_votes" style="width:56px" title="0 = 关；2~20 = 满几名不同观众发「切歌」自动切"><small>人</small></div><span></span></div>
+        <div class="opt r" title="插队的歌排在正在放的歌之后、普通排队之前"><span>自动插队</span><div class="ctl"><label class="chip"><input type="checkbox" data-mr="pri_guard"><span>舰长以上</span></label><small style="margin-left:6px">或单次打赏满</small><input type="number" min="0" max="10000" data-mr="pri_yuan" style="width:64px" title="0 = 关；送礼 / SC / 上舰单次满该金额给一张插队券"><small>元</small></div><span></span></div>
         <div class="opt r" title="队列空了的时候放什么。观众一点歌，空闲时放的那首马上让位"><span>没人点时</span><div class="ctl"><span class="seg" data-mseg="idle"><button type="button" data-val="off">不放</button><button type="button" data-val="lib">曲库里随机</button><button type="button" data-val="list">网易云歌单</button></span></div><span></span></div>
         <div class="opt r" title="0 = 不限"><span>冷却</span><div class="ctl"><small>同一个人隔</small><input type="number" min="0" max="3600" data-mr="cd_user" style="width:64px"><small>秒；同一首放完</small><input type="number" min="0" max="1440" data-mr="cd_song" style="width:64px"><small>分钟内不再点</small></div><span></span></div>
         <div class="chips">
@@ -446,7 +460,8 @@
           <label class="chip" title="观众发「点歌 BV号」（或 av 号、b23.tv 短链）就放那个视频的声音，比如点你的歌切"><input type="checkbox" data-mr="bili"><span>能点 B 站视频</span></label>
         </div>
         <div class="opt r" id="midlerow" hidden><span>歌单链接</span><div class="ctl"><input type="text" id="midlelist" maxlength="300" placeholder="粘网易云歌单的链接" style="flex:1;min-width:0"><button class="btn sm" id="midlesave">保存</button></div><span></span></div>
-        <div class="opt r" title="一般用不到：雾幕自己就会出声。只有想让 OBS 单独放一路歌（比如雾幕不在推流的电脑上）时才加这个浏览器源"><span>OBS 放歌源<small>（可选）</small></span><div class="ctl"><input type="text" id="mobsurl" readonly style="flex:1;min-width:0"><button class="btn sm" id="mobscopy">复制</button></div><span></span></div>
+        <div class="opt r" title="命中这些词的歌名、歌手或用户 UID 不能点歌，逗号隔开"><span>禁点黑名单</span><div class="ctl" style="flex-direction:column;align-items:stretch;gap:6px;flex:1"><input type="text" data-mr="ban_songs" maxlength="2000" placeholder="禁点歌名 / 关键词（逗号隔开）"><input type="text" data-mr="ban_artists" maxlength="2000" placeholder="禁点歌手（逗号隔开）"><input type="text" data-mr="ban_users" maxlength="2000" placeholder="禁点用户 UID（逗号或空格隔开）"></div><span></span></div>
+        <div class="opt r" title="一般用不到：雾幕自己就会出声。只有想让 OBS 单独放一路歌（比如雾幕不在推流的电脑上）时才加这个浏览器源；自带点歌状态浮窗提示（加 ?toast=0 可关）"><span>OBS 放歌源<small>（可选）</small></span><div class="ctl"><input type="text" id="mobsurl" readonly style="flex:1;min-width:0"><button class="btn sm" id="mobscopy">复制</button></div><span></span></div>
         </div>
       </fieldset>
       <fieldset><legend>显示</legend>

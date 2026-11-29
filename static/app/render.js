@@ -3,10 +3,17 @@
 /* ---------- 渲染 ---------- */
 // 弹幕里夹的小表情（[妙]、[哇] 这种）换成图：B 站在每条弹幕里给了图片地址，见过的都记在 EMO 里，旧弹幕也能显示
 const EMO = {};
+function emoSrc(u) {
+  if (!u) return '';
+  if (u.startsWith('/emots/') || u.startsWith('/art/')) return esc(u);
+  if (/^https?:\/\/(?:(?:i[0-2]|s1)\.hdslb\.com|[^/]+\.(?:douyucdn\.cn|msstatic\.com|huya\.com|douyinpic\.com))\//i.test(u))
+    return `img?u=${encodeURIComponent(u)}`;
+  return esc(u);
+}
 function emoText(d) {
   const map = d.emots ? Object.assign(EMO, d.emots) : EMO;
   const s = esc(d.text);
-  return s.includes('[') ? s.replace(/\[[^\[\]\s]{1,12}\]/g, k => map[k] ? `<img class="emo" src="img?u=${encodeURIComponent(map[k])}" alt="${k}" title="${k}">` : k) : s;
+  return s.includes('[') ? s.replace(/\[[^\[\]\s]{1,12}\]/g, k => map[k] ? `<img class="emo" referrerpolicy="no-referrer" src="${emoSrc(map[k])}" alt="${k}" title="${k}">` : k) : s;
 }
 function dmHtml(d) {
   // 禁言提示（2026-11-18）：和 B 站直播间一样，一行粉色小字

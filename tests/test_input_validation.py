@@ -39,6 +39,7 @@ BAD_COMMANDS = {
     'music_vol': {'vol': 101}, 'music_add': {'text': ''}, 'music_alts': {'id': ''}, 'music_swap': {'id': 'a', 'sid': '..'}, 'music_weblogin': {'src': 'kugou'}, 'music_move': {'id': ''},
     'plat_show': {'plat': 'douyu', 'room': '1', 'show': True},
     'tags_set': {'custom': [{'id': 'x', 'name': 'a'}]}, 'tag_user': {'uid': 'abc'}, 'room_set': {'plat': 'x', 'room': 1},
+    'emots_set': {'items': 'x'}, 'announce_set': {'on': True, 'lines': []},
 }
 
 

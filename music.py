@@ -47,12 +47,42 @@ DEFAULTS = {
     'cd_song': 10,      # 同一首歌放完几分钟内不再点（0 = 不限）
     'norm': True,       # 响度均衡：太响的压一点、太小的抬一点
     'bili': True,       # 能点 B 站视频（点歌 BV号）
+    # 2026-11-29 阶段 3：投票切歌、打赏/舰长插队、黑名单
+    'skip_votes': 0,    # 观众投票切歌人数（0 = 关，2~20 = 满几名不同观众发「切歌」自动切）
+    'pri_guard': False, # 舰长及以上点歌自动插到普通队列前面
+    'pri_yuan': 0,      # 单次送礼 / SC / 上舰满多少元获得一次插队机会（0 = 关）
+    'ban_songs': '',    # 禁点歌名 / 关键词（逗号或换行隔开）
+    'ban_artists': '',  # 禁点歌手（逗号或换行隔开）
+    'ban_users': '',    # 禁点用户 UID（逗号、空格或换行隔开）
 }
 OTHER = {'163': 'qq', 'qq': '163'}
 SRC_WORDS = {'qq': 'qq', 'QQ': 'qq', 'qq音乐': 'qq', 'QQ音乐': 'qq', '网易': '163', '网易云': '163', 'wy': '163', '163': '163'}
 BV_RE = re.compile(r'(BV[0-9A-Za-z]{10})|(?<![0-9A-Za-z])av(\d{1,12})|(b23\.tv/[0-9A-Za-z]{4,12})')
 IDLE_NAME = '空闲时'
 TITLE_SHORT = 10   # 自动回的那句话里歌名最多几个字（B 站弹幕 20 个字以内最稳）
+
+
+def split_terms(raw, max_items=100):
+    """把逗号 / 顿号 / 换行分隔的屏蔽词或名单拆成小写词表"""
+    parts = re.split(r'[,，、;\n\r]+', str(raw or ''))
+    out = []
+    for p in parts:
+        t = p.strip()
+        if t and t not in out:
+            out.append(t)
+        if len(out) >= max_items:
+            break
+    return out
+
+
+def split_uids(raw, max_items=200):
+    """把逗号 / 空格 / 换行分隔的 UID 名单解析成整数集合"""
+    out = set()
+    for m in re.findall(r'\d{1,20}', str(raw or '')):
+        out.add(int(m))
+        if len(out) >= max_items:
+            break
+    return out
 
 
 def open_quiet(uri, exes=()):
@@ -96,8 +126,11 @@ def clean_rules(c, old):
             if type(x) is not bool:
                 raise ValueError(f'{k} 只能是开或关')
         elif isinstance(v, int):
-            if type(x) is not int or not 0 <= x <= {'maxdur': 3600, 'cd_user': 3600, 'cd_song': 1440}.get(k, 100):
+            hi = {'maxdur': 3600, 'cd_user': 3600, 'cd_song': 1440, 'skip_votes': 20, 'pri_yuan': 10000}.get(k, 100)
+            if type(x) is not int or not 0 <= x <= hi:
                 raise ValueError(f'{k} 数字不对')
+            if k == 'skip_votes' and x == 1:
+                x = 2  # 投票切歌至少需要 2 人，0 表示关闭
         elif k == 'idle_list':
             if not isinstance(x, str) or len(x) > 300:
                 raise ValueError('歌单链接不对')
@@ -105,6 +138,10 @@ def clean_rules(c, old):
             if x.strip() and not m:
                 raise ValueError('认不出歌单：粘网易云歌单的链接，或者歌单 id（一串数字）')
             x = m.group(1) if m else ''
+        elif k in ('ban_songs', 'ban_artists', 'ban_users'):
+            if not isinstance(x, str) or len(x) > 2000:
+                raise ValueError('黑名单太长或格式不对')
+            x = x.strip()
         else:
             allowed = {'mode': ('web', 'app'), 'src': ('163', 'qq'), 'skip': ('host', 'req', 'guard'), 'idle': ('off', 'lib', 'list')}[k]
             if x not in allowed:
@@ -475,6 +512,8 @@ class MusicService:
         self.app_client = ''     # 现在在用哪个音乐客户端放（163 / qq），点的歌放完要叫它暂停（2026-11-28）
         self.app_tipped = False  # 「把客户端放到副屏」每次打开雾幕后第一次用客户端放歌时提醒一次
         self.bg_tasks = set()
+        self.skip_voters = set() # 当前这首歌的投票切歌 UID 集合（切歌或放完清空）
+        self.pri_tickets = {}    # uid -> 剩余打赏插队次数
         try:
             with open(self.file, encoding='utf-8') as f:
                 j = json.load(f)
@@ -562,12 +601,49 @@ class MusicService:
         self.save()
         self.emit('music', self.view())
 
+    def toast(self, kind, title, sub=''):
+        """推一条点歌状态轻提示给 OBS 放歌源（/obs-music）"""
+        self.emit('music_toast', {'kind': kind, 'title': str(title or '')[:60], 'sub': str(sub or '')[:80], 't': int(time.time())})
+
+    def grant_priority(self, uid, yuan):
+        """单次送礼 / SC / 上舰满 pri_yuan 元时，给这位观众记一张插队券"""
+        need = int(self.rules.get('pri_yuan') or 0)
+        if not self.rules.get('on') or need <= 0 or not uid:
+            return False
+        try:
+            amt = float(yuan or 0)
+        except (TypeError, ValueError):
+            return False
+        if amt < need:
+            return False
+        if len(self.pri_tickets) > 2000:
+            self.pri_tickets.clear()
+        self.pri_tickets[int(uid)] = min(10, self.pri_tickets.get(int(uid), 0) + 1)
+        return True
+
     def current(self):
         return next((x for x in self.queue if x['state'] == 'play'), None)
 
+    def _banned_text(self, text, artist=''):
+        low_t = str(text or '').lower()
+        for w in split_terms(self.rules.get('ban_songs')):
+            if w.lower() in low_t:
+                return f'这首歌在禁点名单里（{w}）'
+        low_a = str(artist or '').lower()
+        if low_a:
+            for w in split_terms(self.rules.get('ban_artists')):
+                if w.lower() in low_a:
+                    return f'这位歌手在禁点名单里（{w}）'
+        return ''
+
     # ---------- 弹幕来的 ----------
-    def check(self, d, own_room, followed):
+    def check(self, d, own_room, followed, text=''):
         R = self.rules
+        if d.get('uid') in split_uids(R.get('ban_users')):
+            return '你暂时不能点歌'
+        banned = self._banned_text(text)
+        if banned:
+            return banned
         g = d.get('guard') or 0
         if R['guard'] and not (g and g <= R['guard']):
             return {3: '要舰长以上', 2: '要提督以上', 1: '要总督'}[R['guard']]
@@ -605,12 +681,26 @@ class MusicService:
                 n += 1
         return n
 
+    def _insert_queue(self, item, pri=False):
+        if pri and item['state'] in ('ok', 'wait'):
+            item['pri'] = True
+            # 插在正在放的歌和已有的插队歌之后、普通排队的歌之前
+            pos = len(self.queue)
+            for idx, x in enumerate(self.queue):
+                if x['state'] in ('ok', 'wait') and not x.get('pri') and not x.get('idle'):
+                    pos = idx
+                    break
+            self.queue.insert(pos, item)
+        else:
+            self.queue.append(item)
+
     async def request(self, d, text, own_room, followed, host=False):
         """观众点了一首。找不到、不合规则的也记一条（灰色，写原因），主播看得到。host=True：主播自己在页面上加的，不看规则"""
-        why = '' if host else self.check(d, own_room, followed)
+        why = '' if host else self.check(d, own_room, followed, text)
         item = {'id': uuid.uuid4().hex[:12], 't': int(time.time()), 'uid': d['uid'], 'name': d['name'], 'face': d.get('face', ''),
                 'guard': d.get('guard') or 0, 'src': self.rules['src'], 'sid': '', 'title': text, 'artist': '', 'dur': 0, 'cover': '',
                 'state': 'deny' if why else ('wait' if self.rules['need_ok'] else 'ok')}
+        pri = False
         if why:
             item['why'] = why
         else:
@@ -627,17 +717,29 @@ class MusicService:
                 item.update(song)
                 if host:
                     item['state'] = 'ok'
-                if self.rules['maxdur'] and song['dur'] > self.rules['maxdur'] and not host:
+                banned = '' if host else self._banned_text(song.get('title'), song.get('artist'))
+                if banned:
+                    item.update(state='deny', why=banned)
+                elif self.rules['maxdur'] and song['dur'] > self.rules['maxdur'] and not host:
                     item.update(state='deny', why=f'太长了（{song["dur"] // 60} 分钟）')
                 elif any(x['sid'] == song['sid'] and x['state'] in ('wait', 'ok', 'play') and not x.get('idle') for x in self.queue):
                     self.reply(d, f'{self.short(song["title"])}已经在排了')
                     return  # 已经排着了，不重复
                 elif not host and self.rules['cd_song'] and time.time() - self.played.get(song['sid'], 0) < self.rules['cd_song'] * 60:
                     item.update(state='deny', why=f'这首刚放过，{self.rules["cd_song"]} 分钟内不再点')
+                elif not host:
+                    uid_int = int(d.get('uid') or 0)
+                    if self.rules.get('pri_guard') and (d.get('guard') or 0) > 0:
+                        pri = True
+                    elif self.pri_tickets.get(uid_int, 0) > 0:
+                        self.pri_tickets[uid_int] -= 1
+                        if self.pri_tickets[uid_int] <= 0:
+                            self.pri_tickets.pop(uid_int, None)
+                        pri = True
         cur = self.current()
         if cur and cur.get('idle') and item['state'] == 'ok':  # 空闲时随便放的那首让位给观众点的
             cur['state'] = 'done'
-        self.queue.append(item)
+        self._insert_queue(item, pri=pri)
         self.trim()
         self.push()
         self.wake.set()
@@ -646,9 +748,12 @@ class MusicService:
                 self.reply(d, f'{self.short(text)}：{item.get("why") or "点不了"}')
             elif item['state'] == 'wait':
                 self.reply(d, f'已点{self.short(item["title"])}，等主播同意')
+                self.toast('wait', f'{d["name"]} 点了《{item["title"]}》', '等待主播同意')
             else:
                 n = self.ahead(item)
-                self.reply(d, f'已点{self.short(item["title"])}' + (f'，前面还有{n}首' if n else '，马上放'))
+                tag = '插队点歌' if pri else '已点'
+                self.reply(d, f'{tag}{self.short(item["title"])}' + (f'，前面还有{n}首' if n else '，马上放'))
+                self.toast('pri' if pri else 'ok', f'{"⚡ 插队：" if pri else ""}{d["name"]} 点了《{item["title"]}》', f'前面还有 {n} 首' if n else '马上播放')
 
     def cancel_by(self, d):
         """弹幕「取消点歌」：撤掉这个人最后点的、还没开始放的那首"""
@@ -801,15 +906,31 @@ class MusicService:
             self.queue = [x for x in self.queue if id(x) not in drop]
 
     def skip_by(self, d):
-        """弹幕「切歌」：按规则看这个人能不能切"""
+        """弹幕「切歌」：按规则看这个人能不能直接切，或者计入投票切歌"""
         cur = self.current()
         if not cur:
             return False
         R = self.rules
         ok = (R['skip'] == 'req' and cur['uid'] == d['uid']) or (R['skip'] == 'guard' and (d.get('guard') or 0) > 0)
         if ok:
+            self.toast('skip', f'{d.get("name") or "观众"} 切掉了《{cur.get("title") or ""}》')
             self.next('skip')
-        return ok
+            return True
+        need = int(R.get('skip_votes') or 0)
+        uid = d.get('uid')
+        if need >= 2 and uid:
+            if uid not in self.skip_voters:
+                self.skip_voters.add(uid)
+                got = len(self.skip_voters)
+                if got >= need:
+                    self.toast('skip', f'投票切歌通过（{got}/{need}）', f'跳过《{cur.get("title") or ""}》')
+                    self.reply(d, f'切歌投票已满{need}人，已切歌')
+                    self.next('skip')
+                    return True
+                self.toast('vote', f'切歌投票 {got}/{need}', f'当前：《{cur.get("title") or ""}》')
+                self.reply(d, f'切歌投票 {got}/{need}')
+            return True
+        return False
 
     # ---------- 主播在页面上点的 ----------
     def command(self, c):
@@ -850,6 +971,7 @@ class MusicService:
         if cur:
             cur['state'] = 'done' if how == 'done' else 'skip'
             self.played[cur.get('sid', '')] = time.time()
+        self.skip_voters.clear()
         self.wake.set()
 
     def move(self, iid, before):
@@ -921,6 +1043,7 @@ class MusicService:
                         except asyncio.TimeoutError:
                             pass
                         continue
+                    self.skip_voters.clear()
                     nxt['state'], nxt['start'] = 'play', time.time() + 1.5  # 给播放页一点时间拿地址
                     if self.rules['mode'] == 'app':
                         try:
@@ -936,6 +1059,7 @@ class MusicService:
                 if left <= 0:
                     cur['state'] = 'done'
                     self.played[cur.get('sid', '')] = time.time()
+                    self.skip_voters.clear()
                     self.push()
                     continue
                 self.wake.clear()
@@ -947,6 +1071,7 @@ class MusicService:
                 if c2 is cur and time.time() >= cur['start'] + cur['dur'] + 1:
                     cur['state'] = 'done'
                     self.played[cur.get('sid', '')] = time.time()
+                    self.skip_voters.clear()
                     self.push()
                 elif c2 is not cur:
                     self.push()

@@ -141,8 +141,10 @@ function sendRules(patch) { window._ws?.send(JSON.stringify({ cmd: 'music_rules'
 document.addEventListener('change', e => {
   const el = e.target.closest('#msetbox [data-mr]'); if (!el) return;
   const k = el.dataset.mr;
-  const hi = { max: 20, cd_user: 3600, cd_song: 1440 }[k] ?? 100;
-  sendRules({ [k]: el.type === 'checkbox' ? el.checked : k === 'skip' ? el.value : Math.max(0, Math.min(hi, parseInt(el.value, 10) || 0)) });
+  if (el.type === 'checkbox') { sendRules({ [k]: el.checked }); return; }
+  if (k === 'skip' || k === 'ban_songs' || k === 'ban_artists' || k === 'ban_users') { sendRules({ [k]: el.value.trim() }); return; }
+  const hi = { max: 20, cd_user: 3600, cd_song: 1440, skip_votes: 20, pri_yuan: 10000 }[k] ?? 100;
+  sendRules({ [k]: Math.max(0, Math.min(hi, parseInt(el.value, 10) || 0)) });
 });
 document.addEventListener('click', e => {
   const sb = e.target.closest('#msetbox [data-mseg] button');

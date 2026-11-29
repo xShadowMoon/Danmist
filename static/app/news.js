@@ -408,11 +408,62 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', e => { if (e.target.closest('#kwlist [data-kf]') && e.target.type === 'checkbox') e.target.dispatchEvent(new Event('input', { bubbles: true })); });
 document.addEventListener('click', e => {
-  if (e.target.closest('[data-st="dm"]')) drawKw();
+  if (e.target.closest('[data-st="dm"]')) { drawKw(); drawEmots(); drawAnn(); }
   if (e.target.closest('#kwadd')) { if (!kwDraft) kwDraft = []; kwDraft.push({ words: [], reply: '', say: false, read: true, exact: false, on: true, cd: 30 }); kwDirty = true; drawKw(); $('kwlist').querySelector('.kwrow:last-child [data-kf="words"]')?.focus(); }
   const d = e.target.closest('[data-kwdel]');
   if (d) { kwDraft.splice(+d.dataset.kwdel, 1); kwDirty = true; drawKw(); $('kwtip').textContent = '改了还没保存'; }
   if (e.target.closest('#kwsave')) window._ws?.send(JSON.stringify({ cmd: 'kw_set', rules: kwDraft || [] }));
+  if (e.target.closest('#emoadd')) { if (!emoDraft) emoDraft = []; emoDraft.push({ key: '', url: '' }); emoDirty = true; drawEmots(); $('emolist').querySelector('.kwrow:last-child [data-ef="key"]')?.focus(); }
+  const ed = e.target.closest('[data-emodel]');
+  if (ed) { emoDraft.splice(+ed.dataset.emodel, 1); emoDirty = true; drawEmots(); $('emotip').textContent = '改了还没保存'; }
+  if (e.target.closest('#emosave')) window._ws?.send(JSON.stringify({ cmd: 'emots_set', items: emoDraft || [] }));
+  if (e.target.closest('#annsave')) {
+    const lines = ($('annlines')?.value || '').split('\n').map(x => x.trim()).filter(Boolean);
+    window._ws?.send(JSON.stringify({
+      cmd: 'announce_set',
+      on: !!$('annon')?.checked,
+      only_live: !!$('annlive')?.checked,
+      interval: Math.max(5, Math.min(180, parseInt($('annint')?.value, 10) || 20)),
+      min_dm: Math.max(0, Math.min(200, parseInt($('annmin')?.value, 10) || 0)),
+      lines,
+    }));
+  }
+});
+// 自定义表情（2026-11-29 阶段 3）
+let emoDraft = null, emoDirty = false;
+function drawEmots(force) {
+  const box = $('emolist');
+  if (!box || !S.admin) return;
+  if (!emoDraft || force || !emoDirty) emoDraft = JSON.parse(JSON.stringify(S.custom_emots || []));
+  box.innerHTML = emoDraft.length ? emoDraft.map((r, i) => `<div class="kwrow" data-em="${i}">
+    <input type="text" data-ef="key" value="${esc(r.key || '')}" placeholder="[关键词]" maxlength="14" style="max-width:120px">
+    <input type="text" data-ef="url" value="${esc(r.url || '')}" placeholder="haha.png 或 https://..." maxlength="400">
+    ${r.url ? `<img class="emo" referrerpolicy="no-referrer" src="${emoSrc(r.url)}" alt="" style="height:24px">` : ''}
+    <button class="btn sm" data-emodel="${i}" title="删掉这个">✕</button></div>`).join('') : '<div class="empty" style="padding:8px">还没有自定义表情，点「加一个」</div>';
+}
+document.addEventListener('input', e => {
+  const f = e.target.closest('#emolist [data-ef]'); if (!f) return;
+  const r = emoDraft[+f.closest('[data-em]').dataset.em]; if (!r) return;
+  r[f.dataset.ef] = f.value;
+  emoDirty = true; $('emotip').textContent = '改了还没保存';
+});
+// 定时公告播报（2026-11-29 阶段 3）
+let annDirty = false;
+function drawAnn(force) {
+  const box = $('annbox');
+  if (!box || !S.admin || (annDirty && !force)) return;
+  const a = S.announce || { on: false, interval: 20, min_dm: 5, only_live: true, lines: [] };
+  if ($('annon')) $('annon').checked = !!a.on;
+  if ($('annlive')) $('annlive').checked = a.only_live !== false;
+  if ($('annint')) $('annint').value = a.interval ?? 20;
+  if ($('annmin')) $('annmin').value = a.min_dm ?? 5;
+  if ($('annlines')) $('annlines').value = (a.lines || []).join('\n');
+}
+document.addEventListener('input', e => {
+  if (e.target.closest('#annbox')) { annDirty = true; if ($('anntip')) $('anntip').textContent = '改了还没保存'; }
+});
+document.addEventListener('change', e => {
+  if (e.target.closest('#annbox') && e.target.type === 'checkbox') { annDirty = true; if ($('anntip')) $('anntip').textContent = '改了还没保存'; }
 });
 // 事件接口（2026-11-28）：设置 → 链接 最下面
 function drawEv(v) {

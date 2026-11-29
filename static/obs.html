@@ -697,10 +697,17 @@ const recent = new Map();  // 弹幕内容 -> 屏幕上那一条，用来合并�
 const blocked = text => opt.block.length > 0 && opt.block.some(w => String(text ?? '').toLowerCase().includes(w));
 // 弹幕里夹的小表情（[妙]、[哇] 这种）换成图：B 站在每条弹幕里给了图片地址，见过的都记在 EMO 里，旧弹幕也能显示
 const EMO = {};
+function emoSrc(u) {
+  if (!u) return '';
+  if (u.startsWith('/emots/') || u.startsWith('/art/')) return esc(u);
+  if (/^https?:\/\/(?:(?:i[0-2]|s1)\.hdslb\.com|[^/]+\.(?:douyucdn\.cn|msstatic\.com|huya\.com|douyinpic\.com))\//i.test(u))
+    return `img?u=${encodeURIComponent(u)}`;
+  return esc(u);
+}
 function emoText(d) {
   const map = d.emots ? Object.assign(EMO, d.emots) : EMO;
   const s = esc(d.text);
-  return s.includes('[') ? s.replace(/\[[^\[\]\s]{1,12}\]/g, k => map[k] ? `<img class="emo" src="img?u=${encodeURIComponent(map[k])}" alt="${k}" title="${k}">` : k) : s;
+  return s.includes('[') ? s.replace(/\[[^\[\]\s]{1,12}\]/g, k => map[k] ? `<img class="emo" referrerpolicy="no-referrer" src="${emoSrc(map[k])}" alt="${k}" title="${k}">` : k) : s;
 }
 const SA = () => window.BRAND?.short || '主播', SM = () => window.BRAND?.medal || '粉丝团';  // 示例里怎么称呼主播、粉丝牌叫什么（2026-11-26）
 function showDm(d, quiet) {
@@ -832,7 +839,7 @@ function checkVer(v) {
 let curUid = 0, curPlat = '';  // curPlat：其他平台（斗鱼 / 虎牙）的，名字后面标一下（2026-11-25）
 const PLAT_LABEL = { douyu: '斗鱼', huya: '虎牙', douyin: '抖音' };  // 正在上屏的这条是谁的：没头像的话，后台查到会推 face 过来补（2026-11-25）
 function handle(type, data) {
-  if (type === 'emots') { Object.assign(EMO, data); return; }
+  if (type === 'emots') { for (const [k, v] of Object.entries(data || {})) if (v) EMO[k] = v; else delete EMO[k]; return; }
   if (type === 'face') {
     $list.querySelectorAll(`[data-uid="${Number(data.uid) || 0}"] span.av`).forEach(sp => { sp.outerHTML = `<img class="av" src="img?u=${encodeURIComponent(data.face)}" alt="">`; });
     return;

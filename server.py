@@ -43,6 +43,7 @@ from public_limits import PublicLimits, client_ip
 import history_maintenance
 import data_tools
 import keywords
+import live_extras
 import voice_train
 import sys_tts
 import secrets
@@ -67,7 +68,7 @@ DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(DIR, 'blivedm-src'))
 import blivedm  # noqa: E402
 import blivedm.models.web as web_models  # noqa: E402
-from bili import live_ts, TrackedClient, Handler, poll_room, backfill_side_room  # noqa: E402,F401  （B 站连接这一层，2026-11-26 搬到 bili.py）
+from bili import live_ts, TrackedClient, TrackedOpenLiveClient, open_live_config, Handler, poll_room, backfill_side_room  # noqa: E402,F401  （B 站连接这一层，2026-11-26 搬到 bili.py）
 
 # 用来连直播间的 B 站账号登录信息（{"cookie": "..."}），不填用户名会打码。可在 config.json 的 login_file 改位置
 LOGIN_FILE = os.path.join(DIR, 'data', 'bili-login.json')
@@ -2842,7 +2843,7 @@ def apply_pack_config(cfg):
     MANAGED_RESTART = cfg.get('managed_restart') is True
 
 
-SECRET_WORDS = ('webhook', 'key', 'cookie', 'token', 'password', 'secret', 'sessdata')
+SECRET_WORDS = ('webhook', 'key', 'cookie', 'token', 'password', 'secret', 'sessdata', 'auth_code')
 
 
 def redact(obj):
@@ -2995,13 +2996,21 @@ async def main():
         finally:
             reply_busy[0] = False
     hub.music.say = auto_say
+    # 送礼 / SC / 上舰满额自动赋予点歌插队券（2026-11-29 阶段 3）
+    hub.bus.on('gift', lambda it: hub.music.grant_priority(it.get('uid'), it.get('yuan')))
+    hub.bus.on('sc', lambda it: hub.music.grant_priority(it.get('uid'), it.get('price')))
+    hub.bus.on('guard', lambda it: hub.music.grant_priority(it.get('uid'), it.get('yuan')))
     # 关键词回应（2026-11-28）：弹幕里有某个词就自动回一句 / 念出来
     hub.keywords = keywords.Keywords('' if args.demo else os.path.join(DIR, 'data', 'keywords.json'), write_json)
+    # 自定义表情与定时公告（2026-11-29 阶段 3）
+    hub.custom_emots = live_extras.CustomEmots('' if args.demo else os.path.join(DIR, 'data', 'custom-emots.json'), write_json)
+    hub.announcer = live_extras.Announcer('' if args.demo else os.path.join(DIR, 'data', 'announce.json'), write_json)
 
     def keyword_hit(item):
         s = hub.state
         if item.get('emoticon') or item.get('kind') or item.get('uid') in s.bot_uids or (s.room.get('uid') and item.get('uid') == s.room.get('uid')):
             return  # 表情、系统消息、机器人、主播自己不算（免得自己回自己）
+        hub.announcer.on_dm()
         for rule, text in hub.keywords.match(item):
             if rule['say'] and not item.get('plat'):  # 其他平台（斗鱼/虎牙/抖音）的弹幕不往 B 站回
                 say_text = keywords.fit_danmaku(rule['reply'], item.get('name') or '')
@@ -3522,10 +3531,12 @@ async def main():
             snap['mascot'] = mascot_ver(mascot_dir)  # 换过看板娘时网页拿它刷新图标
             if admin:
                 snap['keywords'] = hub.keywords.rules  # 关键词回应（2026-11-28）
+                snap['custom_emots'] = hub.custom_emots.items  # 自定义表情（2026-11-29 阶段 3）
+                snap['announce'] = hub.announcer.cfg  # 定时公告播报（2026-11-29 阶段 3）
                 snap['update'] = new_release[0]  # GitHub 上有新版本时：{'v', 'url', 'name'}，没有就是 None
                 snap['songbook'] = hub.songbook_list()
                 snap['library'] = hub.library_list()
-            snap['emots'] = {**hub.emots, **h.emots}
+            snap['emots'] = {**hub.emots, **h.emots, **hub.custom_emots.as_map()}
             if not viewer:
                 snap['req_rules'] = hub.req_rules
             snap['music'] = hub.music.view()
@@ -3621,6 +3632,28 @@ async def main():
                                 hub.keywords.set(c['rules'])
                                 hub.emit_admin('keywords', hub.keywords.rules)
                                 await ws.send_json({'type': 'result', 'data': {**operation_info(c), 'ok': True, 'msg': '关键词回应已保存'}})
+                            except (ValueError, OSError) as e:
+                                await ws.send_json({'type': 'result', 'data': {**operation_info(c), 'ok': False, 'msg': str(e)}})
+                            continue
+                        if cmd == 'emots_set':  # 自定义表情（2026-11-29 阶段 3）
+                            try:
+                                old_keys = set(hub.custom_emots.as_map())
+                                items = hub.custom_emots.set(c.get('items') or [])
+                                new_map = hub.custom_emots.as_map()
+                                diff = {k: hub.emots.get(k, '') for k in old_keys - set(new_map)}
+                                diff.update(new_map)
+                                if diff:
+                                    hub.emit('emots', diff)
+                                hub.emit_admin('custom_emots', items)
+                                await ws.send_json({'type': 'result', 'data': {**operation_info(c), 'ok': True, 'msg': f'自定义表情已保存（共 {len(items)} 个）'}})
+                            except (ValueError, OSError) as e:
+                                await ws.send_json({'type': 'result', 'data': {**operation_info(c), 'ok': False, 'msg': str(e)}})
+                            continue
+                        if cmd == 'announce_set':  # 定时公告播报（2026-11-29 阶段 3）
+                            try:
+                                cfg_a = hub.announcer.set(c)
+                                hub.emit_admin('announce', cfg_a)
+                                await ws.send_json({'type': 'result', 'data': {**operation_info(c), 'ok': True, 'msg': '定时公告已保存'}})
                             except (ValueError, OSError) as e:
                                 await ws.send_json({'type': 'result', 'data': {**operation_info(c), 'ok': False, 'msg': str(e)}})
                             continue
@@ -4463,6 +4496,17 @@ async def main():
         url = official_art[m.group(1)][int(m.group(2))]
         raise web.HTTPFound('/img?u=' + urllib.parse.quote(url, safe='') + '&s=big', headers={'Cache-Control': 'max-age=3600'})
 
+    emot_dir = os.path.join(DIR, 'data', 'emots')
+
+    async def emot_file(request):
+        name = request.match_info.get('name', '')
+        if not live_extras.EMOT_FILE_RE.fullmatch(name) or name.startswith('.') or '..' in name:
+            raise web.HTTPNotFound()
+        path = os.path.join(emot_dir, name)
+        if not os.path.isfile(path):
+            raise web.HTTPNotFound()
+        return web.FileResponse(path, headers={'Cache-Control': 'public, max-age=300'})
+
     async def mascot_put(request):
         """传一个尺寸的看板娘图标（网页一次传 5 个尺寸）。只给管理身份"""
         if not is_admin(request, links, args.port):
@@ -5072,6 +5116,7 @@ async def main():
     app.router.add_get('/ws', ws_handler)
     app.router.add_get('/img', img_proxy)
     app.router.add_get('/art/{name}', art_file)
+    app.router.add_get('/emots/{name}', emot_file)
     app.router.add_get('/api/art', art_list)
     app.router.add_post('/api/launcher/quit', launcher_quit)
     app.router.add_get('/api/launcher/status', launcher_status)
@@ -5177,6 +5222,17 @@ async def main():
             await asyncio.sleep(10 if args.demo else 60)
     tasks.append(asyncio.create_task(sample_series()))
     tasks.append(asyncio.create_task(storage_watch()))  # 占用太大时提醒（2026-11-28）
+
+    async def announce_loop():
+        """定时公告播报（2026-11-29 阶段 3）：按间隔分钟数 + 最少观众弹幕门槛轮播发送"""
+        while True:
+            await asyncio.sleep(30)
+            if args.demo or args.plat != 'bili':
+                continue
+            text = hub.announcer.due(live=bool(hub.state.room.get('live')))
+            if text:
+                asyncio.ensure_future(auto_say(text, 0, '', ''))
+    tasks.append(asyncio.create_task(announce_loop()))
     # 有新版本就在管理页面上提示（只读 GitHub 最新 Release 的版本号，不下载任何东西）；演示模式只在测试时查
     if not args.no_update_check and (not args.demo or args.update_url):
         def on_new_release(info):
@@ -5198,19 +5254,25 @@ async def main():
         tasks.append(asyncio.create_task(daily_backup(hub)))
         log.info('主直播间：%s %s', platforms.PLATS[args.plat][0], args.room)
     else:
-        if not cookies:
+        ol = open_live_config(cfg)
+        if not ol and not cookies:
             log.warning('没读到 B 站登录信息（%s），用户名会打码', LOGIN_FILE)
         # 2026-11-25 用户：连直播间的号多半是主播自己扫码登录的号，不能当成机器人（以前自己发的弹幕都标「机器人」、还不朗读）。
         # 只有在 config.json 里接了单独的机器人（bot_say_url）时，连直播间的这个号才算机器人
         set_bots(state, [u for u in [uid_of(load_cookie())] if u] if BOT_SAY_URL else [])
         state.enters = [e for e in state.enters if e.get('uid') not in state.bot_uids]  # 以前记下的机器人「进房」清掉
-        client = TrackedClient(hub, args.room, session)
+        if ol:
+            client = TrackedOpenLiveClient(hub, ol['access_key_id'], ol['access_key_secret'], ol['app_id'], ol['auth_code'], bare)
+            log.info('B 站连接模式：直播开放平台（主播身份码，无需登录小号）')
+        else:
+            client = TrackedClient(hub, args.room, session)
         client.set_reconnect_policy(connection_recovery.retry_delay)
         client.set_handler(Handler(hub))
         client.start()
         hub.client = client
         tasks.append(asyncio.create_task(poll_room(hub, session, args.room)))
-        tasks.append(asyncio.create_task(watch_login(session, state)))
+        if not ol:
+            tasks.append(asyncio.create_task(watch_login(session, state)))
         tasks.append(asyncio.create_task(watch_bili(hub, session)))
         tasks.append(asyncio.create_task(connection_recovery.watch_recovery(hub, session)))
         tasks.append(asyncio.create_task(poll_guards()))
