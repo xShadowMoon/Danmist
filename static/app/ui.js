@@ -552,9 +552,136 @@ setInterval(drawStart, 5000);  // 登录、开朗读这些在别处做完也能�
   }
 })();
 
-/* ---------- 软件窗口更像软件（2026-11-26）：右键出自己的菜单、关掉浏览器那些快捷键（打印、保存、看源码、新窗口…） ---------- */
+/* ---------- 软件窗口更像软件（2026-11-26 / 2026-11-29 路线 A）：深色标题栏同步、置顶、游戏穿透弹幕小窗、可自定义全局快捷键、桌面右键菜单 ---------- */
+let desktopTopmost = false;
+let desktopHotkeys = { pop_toggle: 'Ctrl+Alt+P', pop_through: 'Ctrl+Alt+T', music_next: 'Ctrl+Alt+N', tts_toggle: 'Ctrl+Alt+M' };
+let desktopHkFailed = [];
+let hkRecording = '';
+const HK_LABELS = [['pop_toggle', '悬浮弹幕窗'], ['pop_through', '小窗鼠标穿透'], ['music_next', '点歌姬切下一首'], ['tts_toggle', '暂停 / 恢复朗读']];
+function drawHotkeys() {
+  const box = $('dkhklist');
+  if (!box) return;
+  box.innerHTML = HK_LABELS.map(([act, name]) => {
+    const val = desktopHotkeys[act] || '';
+    const rec = hkRecording === act;
+    const bad = desktopHkFailed.includes(act);
+    return `<div class="hkrow"><span class="hkname">${esc(name)}</span>`
+      + `<button type="button" class="btn sm hkbtn${rec ? ' rec' : ''}${bad ? ' bad' : ''}" data-hkrec="${act}" title="点一下，然后直接按下你想设的组合键（Esc 取消）">${esc(rec ? '请按下快捷键…' : (val || '未设置'))}</button>`
+      + `<button type="button" class="btn sm" data-hkclr="${act}" title="关闭这项快捷键"${val ? '' : ' disabled'}>✕</button>`
+      + (bad ? '<small class="hkbad">已被其他软件占用</small>' : '') + '</div>';
+  }).join('');
+}
+function fmtHotkeyEvent(e) {
+  const ignore = new Set(['Control', 'Alt', 'Shift', 'Meta', 'Dead', 'Process', 'Unidentified']);
+  if (ignore.has(e.key)) return '';
+  let k = '';
+  if (/^F([1-9]|1[0-2])$/i.test(e.key)) k = e.key.toUpperCase();
+  else if (/^Key[A-Z]$/.test(e.code)) k = e.code.slice(3);
+  else if (/^Digit[0-9]$/.test(e.code)) k = e.code.slice(5);
+  else if (e.code === 'Space') k = 'Space';
+  else if ({ Tab: 1, Insert: 1, Delete: 1, Home: 1, End: 1, PageUp: 1, PageDown: 1 }[e.key]) k = e.key;
+  else if (/^Arrow(Up|Down|Left|Right)$/.test(e.key)) k = e.key.slice(5);
+  else if (['`', '-', '=', '[', ']', '\\', ';', "'", ',', '.', '/'].includes(e.key)) k = e.key;
+  if (!k) return '';
+  const mods = [];
+  if (e.ctrlKey) mods.push('Ctrl');
+  if (e.altKey) mods.push('Alt');
+  if (e.shiftKey) mods.push('Shift');
+  if (e.metaKey) mods.push('Win');
+  if (!mods.length && !/^F([1-9]|1[0-2])$/.test(k)) return 'NEED_MOD';
+  return [...mods, k].join('+');
+}
+async function saveDesktopHotkeys(next) {
+  const tip = $('dkhktip');
+  if (!window.pywebview?.api?.set_hotkeys) { if (tip) tip.textContent = '仅在桌面客户端窗口内生效'; return; }
+  try {
+    const r = await window.pywebview.api.set_hotkeys(next);
+    if (!r?.ok) { if (tip) tip.textContent = r?.msg || '保存失败'; note(r?.msg || '快捷键保存失败', false); return; }
+    desktopHotkeys = r.hotkeys || next;
+    desktopHkFailed = r.failed || [];
+    drawHotkeys();
+    const warn = desktopHkFailed.length ? '（有快捷键被其他软件占用，请换一个组合）' : '';
+    if (tip) tip.textContent = '已保存并立即生效' + warn;
+    note('快捷键已更新' + warn, !desktopHkFailed.length);
+  } catch { if (tip) tip.textContent = '保存失败'; }
+}
+window.onDesktopState = st => {
+  if (!st) return;
+  desktopTopmost = !!st.topmost;
+  const pin = $('pinbtn');
+  if (pin) {
+    pin.classList.toggle('on', desktopTopmost);
+    pin.title = desktopTopmost ? '已置顶（点一下取消）' : '窗口置顶：钉在所有窗口最上面';
+  }
+  const op = $('popop');
+  if (op && typeof st.pop_opacity === 'number' && document.activeElement !== op) op.value = String(Math.round(st.pop_opacity * 100));
+  const thru = $('popthru');
+  if (thru) {
+    thru.classList.toggle('on', !!st.pop_through);
+    thru.textContent = st.pop_through ? '已穿透' : '穿透';
+  }
+  if (st.hotkeys && typeof st.hotkeys === 'object' && !Array.isArray(st.hotkeys)) desktopHotkeys = { ...desktopHotkeys, ...st.hotkeys };
+  if (Array.isArray(st.hotkey_failed)) desktopHkFailed = st.hotkey_failed;
+  drawHotkeys();
+  if (POP) document.body.classList.toggle('pop-through', !!st.pop_through);
+};
+window.desktopHotkey = action => {
+  if (action === 'music_next') {
+    window._ws?.send(JSON.stringify({ cmd: 'music_next' }));
+    note('快捷键：已切下一首', true);
+  } else if (action === 'tts_toggle') {
+    $('ttsbtn')?.click();
+  }
+};
 if (APPWIN) {
   document.documentElement.classList.add('appwin');
+  drawHotkeys();
+  document.addEventListener('click', e => {
+    const rec = e.target.closest('[data-hkrec]');
+    if (rec) { hkRecording = hkRecording === rec.dataset.hkrec ? '' : rec.dataset.hkrec; drawHotkeys(); return; }
+    const clr = e.target.closest('[data-hkclr]');
+    if (clr) { hkRecording = ''; saveDesktopHotkeys({ ...desktopHotkeys, [clr.dataset.hkclr]: '' }); return; }
+    if (e.target.closest('#dkhkreset')) {
+      hkRecording = '';
+      if (window.pywebview?.api?.reset_hotkeys) {
+        window.pywebview.api.reset_hotkeys().then(r => {
+          if (r?.ok) { desktopHotkeys = r.hotkeys; desktopHkFailed = r.failed || []; drawHotkeys(); if ($('dkhktip')) $('dkhktip').textContent = '已恢复默认快捷键'; note('已恢复默认快捷键', true); }
+        });
+      }
+    }
+  });
+  addEventListener('keydown', e => {
+    if (!hkRecording) return;
+    e.preventDefault(); e.stopPropagation();
+    if (e.key === 'Escape') { hkRecording = ''; drawHotkeys(); return; }
+    const combo = fmtHotkeyEvent(e);
+    if (!combo) return;
+    if (combo === 'NEED_MOD') { if ($('dkhktip')) $('dkhktip').textContent = '普通按键请配合 Ctrl / Alt / Shift（F1~F12 可单设）'; return; }
+    const act = hkRecording;
+    hkRecording = '';
+    saveDesktopHotkeys({ ...desktopHotkeys, [act]: combo });
+  }, true);
+  const pinBtn = $('pinbtn');
+  if (pinBtn && !POP) {
+    pinBtn.hidden = false;
+    pinBtn.onclick = () => window.pywebview?.api?.set_topmost?.(!desktopTopmost);
+  }
+  if (POP) {
+    const popCtl = $('popctl');
+    if (popCtl) popCtl.hidden = false;
+    $('popop')?.addEventListener('input', e => window.pywebview?.api?.set_pop_opacity?.(Number(e.target.value) / 100));
+    $('popthru')?.addEventListener('click', () => window.pywebview?.api?.toggle_pop_through?.());
+  }
+  const initNativeDesktop = () => {
+    syncNativeTheme();
+    try {
+      const r = window.pywebview?.api?.get_desktop_state?.();
+      if (r && typeof r.then === 'function') r.then(st => window.onDesktopState(st));
+    } catch {}
+  };
+  addEventListener('pywebviewready', initNativeDesktop);
+  if (window.pywebview?.api) initNativeDesktop();
+
   const BLOCK = new Set(['p', 's', 'u', 'o', 'n', 't', 'h', 'j', 'd', 'g']);
   addEventListener('keydown', e => {
     if ((e.ctrlKey || e.metaKey) && !e.altKey && BLOCK.has(e.key.toLowerCase())) { e.preventDefault(); }
@@ -568,8 +695,11 @@ if (APPWIN) {
     const sel = String(getSelection() || '').trim();
     const items = [];
     if (sel) items.push(['复制', () => navigator.clipboard?.writeText(sel).then(() => note('已复制'))]);
-    items.push(['刷新', () => location.reload()]);
+    if (!POP && window.pywebview?.api?.set_topmost) items.push([desktopTopmost ? '取消窗口置顶' : '窗口置顶', () => window.pywebview.api.set_topmost(!desktopTopmost)]);
+    if (!POP && window.pywebview?.api?.popout) items.push(['悬浮弹幕小窗', () => window.pywebview.api.popout()]);
+    if (POP && window.pywebview?.api?.toggle_pop_through) items.push(['切换鼠标穿透 (Ctrl+Alt+T)', () => window.pywebview.api.toggle_pop_through()]);
     items.push(['设置', () => openSettings()]);
+    items.push(['重新加载界面', () => location.reload()]);
     cm = document.createElement('div');
     cm.className = 'ctxmenu';
     cm.innerHTML = items.map(([n], i) => `<button data-i="${i}">${esc(n)}</button>`).join('');

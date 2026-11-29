@@ -38,7 +38,11 @@ if exist "python\pythonw.exe" (
     if not exist data mkdir data
     echo.> "data\shortcut-made"
   )
-  start "" "python\pythonw.exe" desktop.py
+  if exist "Danmist.exe" (
+    start "" "Danmist.exe"
+  ) else (
+    start "" "python\pythonw.exe" desktop.py
+  )
   exit /b 0
 )
 start "" %PY% desktop.py
@@ -53,7 +57,7 @@ set BDB_LAUNCHER=1
 %PY% server.py
 rem 页面上点了「重启生效」（软件内更新）：退出码 75，换上新版本再开
 if errorlevel 75 if not errorlevel 76 (
-  %PY% updates.py --apply --from-bat
+  %PY% src\danmist\updates.py --apply --from-bat
   goto run
 )
 rem 连续连不上 B 站时它会自己退出（退出码 3）让人重开：这里直接重开

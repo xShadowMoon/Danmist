@@ -9,31 +9,37 @@ function fillVoices() {
   const sel = $('voicesel');
   const zh = voices.filter(v => /^zh|cmn/i.test(v.lang));
   const rest = voices.filter(v => !/^zh|cmn/i.test(v.lang));
-  // AI 音色（2026-11-24）：服务器上的 GPT-SoVITS，值写成 ai:名字；只有管理身份看得到
+  // AI 音色（2026-11-24）：服务器上的 GPT-SoVITS，值写成 ai:名字；内置系统语音（2026-11-29）：Windows SAPI，值写成 sys:名字
   const cur = cfg.tts.voice, ais = AI.voices.map(v => [v.id, v.name + (AI.online ? '' : '（服务没开）')]);
   if (isAiVoice(cur) && !ais.some(([id]) => 'ai:' + id === cur)) ais.push([cur.slice(3), cur.slice(3) + '（暂时用不了）']);
+  const syss = AI.sysVoices.map(v => [v.id, v.name]);
+  if (isSysVoice(cur) && !syss.some(([id]) => 'sys:' + id === cur)) syss.push([cur.slice(4), cur.slice(4) + '（暂时用不了）']);
   sel.innerHTML = '<option value="">自动（优先中文女声）</option>' +
     (ais.length ? '<optgroup label="AI 音色">' + ais.map(([id, n]) => `<option value="ai:${esc(id)}">${esc(n)}</option>`).join('') + '</optgroup>' : '') +
+    (syss.length ? '<optgroup label="内置系统语音（免浏览器）">' + syss.map(([id, n]) => `<option value="sys:${esc(id)}">${esc(n)}</option>`).join('') + '</optgroup>' : '') +
     zh.map(v => `<option value="${esc(v.name)}">${esc(v.name)}${v.localService ? '' : '（要联网）'}</option>`).join('') +
     (rest.length ? '<optgroup label="其它语言">' + rest.map(v => `<option value="${esc(v.name)}">${esc(v.name)}</option>`).join('') + '</optgroup>' : '');
   sel.value = cur;
   if (sel.value !== cur) sel.value = '';
   drawAiRows();
 }
-/* AI 音色：网页把要念的字发给服务器（/api/tts），服务器交给本机的 GPT-SoVITS 合成，拿回 wav 播放。
+/* AI 音色 / 内置系统语音：网页把要念的字发给服务器（/api/tts），拿到 wav 用 <audio> 播放。
    正在念这一句时就把后面两句先合成好；合成失败、太慢（AI_WAIT）就这一句改用浏览器语音，不会卡住。 */
-const AI = { voices: [], online: false, failAt: 0 };
+const AI = { voices: [], sysVoices: [], online: false, failAt: 0 };
 const AI_WAIT = 10000;
 const isAiVoice = v => String(v || '').startsWith('ai:');
+const isSysVoice = v => String(v || '').startsWith('sys:');
 const aiId = () => isAiVoice(cfg.tts.voice) ? cfg.tts.voice.slice(3) : '';
-// 浏览器语音的语速默认 1.15 倍，AI 声音 1 倍就是正常说话的速度，所以按比例换算
+// 浏览器语音的语速默认 1.15 倍，AI / 内置语音 1 倍就是正常说话的速度，所以按比例换算
 const aiSpeed = () => Math.min(1.6, Math.max(0.6, Math.round(cfg.tts.rate / 1.15 * 100) / 100));
 function loadAiVoices() {
-  if (!S.admin) { if (AI.voices.length) { AI.voices = []; fillVoices(); } return; }
+  if (!S.admin) { if (AI.voices.length || AI.sysVoices.length) { AI.voices = []; AI.sysVoices = []; fillVoices(); } return; }
   fetch('api/tts/voices', { cache: 'no-store' }).then(r => r.json()).then(j => {
-    const was = JSON.stringify([AI.voices, AI.online]);
-    AI.voices = Array.isArray(j.voices) ? j.voices : []; AI.online = !!j.online;
-    if (JSON.stringify([AI.voices, AI.online]) !== was) fillVoices();
+    const was = JSON.stringify([AI.voices, AI.sysVoices, AI.online]);
+    AI.voices = Array.isArray(j.voices) ? j.voices : [];
+    AI.sysVoices = Array.isArray(j.sys_voices) ? j.sys_voices : [];
+    AI.online = !!j.online;
+    if (JSON.stringify([AI.voices, AI.sysVoices, AI.online]) !== was) fillVoices();
   }).catch(() => {});
 }
 setTimeout(loadAiVoices, 1500); setTimeout(loadAiVoices, 6000);  // 刚打开时还不知道是不是管理身份，多问一次
@@ -44,16 +50,24 @@ function useAi(it) {
   if (!id || !AI.online || !AI.voices.some(v => v.id === id) || Date.now() - AI.failAt < 20000) return false;
   return cfg.tts.aiScope === 'all' || !it.free;
 }
+function serverTtsVoice(it) {
+  if (useAi(it)) return aiId();
+  if (isSysVoice(cfg.tts.voice) && AI.sysVoices.length && Date.now() - AI.failAt >= 20000) return cfg.tts.voice;
+  // 浏览器自身没有任何语音时（部分精简 Windows / WebView2），自动退到内置系统语音
+  if (!cfg.tts.voice && !voices.length && AI.sysVoices.length && Date.now() - AI.failAt >= 20000) return 'sys:' + AI.sysVoices[0].id;
+  return '';
+}
 function aiFetch(it) {
   if (it.ai !== undefined) return;
   it.ai = false;
-  if (!useAi(it)) return;
+  const targetVoice = serverTtsVoice(it);
+  if (!targetVoice) return;
   const ctl = new AbortController();
   it.abort = () => ctl.abort();
-  it.ai = fetch('api/tts?' + new URLSearchParams({ voice: aiId(), text: it.text, speed: aiSpeed() }), { signal: ctl.signal })
+  it.ai = fetch('api/tts?' + new URLSearchParams({ voice: targetVoice, text: it.text, speed: aiSpeed() }), { signal: ctl.signal })
     .then(r => { if (!r.ok) throw new Error(r.status); return r.blob(); })
     .then(b => it.dropped ? null : (it.url = URL.createObjectURL(b)))
-    .catch(e => { if (e.name !== 'AbortError') { AI.failAt = Date.now(); if (String(e.message) === '403') AI.voices = []; } return null; });
+    .catch(e => { if (e.name !== 'AbortError') { AI.failAt = Date.now(); if (String(e.message) === '403') { AI.voices = []; AI.sysVoices = []; } } return null; });
 }
 const prefetch = () => tts.queue.slice(0, 2).forEach(aiFetch);
 function dropItem(it) { it.dropped = true; it.abort?.(); if (it.url) URL.revokeObjectURL(it.url); it.url = null; }
@@ -69,7 +83,7 @@ function drawAiRows() {
 document.addEventListener('change', e => { if (e.target.id === 'voicesel' || e.target.dataset?.k === 'tts.aiScope') drawAiRows(); });
 if (synth) { loadVoices(); synth.onvoiceschanged = loadVoices; }
 function pickVoice() {
-  if (cfg.tts.voice && !isAiVoice(cfg.tts.voice)) { const v = voices.find(x => x.name === cfg.tts.voice); if (v) return v; }
+  if (cfg.tts.voice && !isAiVoice(cfg.tts.voice) && !isSysVoice(cfg.tts.voice)) { const v = voices.find(x => x.name === cfg.tts.voice); if (v) return v; }
   const zh = voices.filter(v => /^zh[-_]CN|cmn/i.test(v.lang));
   return zh.find(v => /Xiaoxiao|晓晓/.test(v.name)) || zh.find(v => /Natural/.test(v.name)) || zh.find(v => /Huihui|慧慧|Yaoyao|瑶瑶/.test(v.name))
     || zh.find(v => v.localService) || zh[0] || voices.find(v => /^zh/i.test(v.lang)) || null;
@@ -99,7 +113,7 @@ function blocked(text) {
 }
 // prio：2 = SC/上舰，1 = 礼物，0 = 弹幕/进房；free：里面有观众自己写的字（弹幕、SC）
 function say(text, prio = 0, force = false, free = false) {
-  if ((!synth && !aiId()) || (!cfg.tts.on && !force) || !text) return;
+  if ((!synth && !aiId() && !isSysVoice(cfg.tts.voice) && !AI.sysVoices.length) || (!cfg.tts.on && !force) || !text) return;
   if (S.side && !force) return;  // 正在看别的直播间：不读（2026-11-21 用户要求；回到主播自动恢复，设置不变）
   const item = { text, prio, free };
   const i = tts.queue.findIndex(x => x.prio < prio);
@@ -120,7 +134,7 @@ function pump() {
   aiFetch(it);
   prefetch();
   if (it.ai) {
-    // 等 AI 合成好再念；等太久就这一句改用浏览器语音
+    // 等 AI / 内置系统语音合成好再念；等太久就这一句改用浏览器语音
     const late = setTimeout(() => { if (tts.cur === it && !it.started) { dropItem(it); speakBrowser(it); } }, AI_WAIT);
     it.ai.then(url => {
       clearTimeout(late);

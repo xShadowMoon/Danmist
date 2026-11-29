@@ -18,7 +18,7 @@ import zipfile
 
 import aiohttp
 
-VERSION = '0.9.17'
+VERSION = '0.9.19'
 REPO = 'xShadowMoon/Danmist'  # 2026-11-25 仓库从 bili-danmaku-board 改名成 Danmist（旧地址 GitHub 会自动转过来）
 REPOS = ('xshadowmoon/bili-danmaku-board', 'xshadowmoon/danmist')  # 下载地址认这两个名字（比的时候不分大小写）
 LATEST_API = f'https://api.github.com/repos/{REPO}/releases/latest'
@@ -274,9 +274,28 @@ def apply(app_dir, say=print, later=()):
             if os.path.isdir(src):
                 shutil.copytree(src, dst, dirs_exist_ok=True)
             else:
-                shutil.copy2(src, dst)
+                try:
+                    shutil.copy2(src, dst)
+                except PermissionError:
+                    if name.lower().endswith('.exe') and os.path.isfile(dst):
+                        # Windows 上正在运行的 exe 可以改名再放入新版，下次启动清掉 .old
+                        os.replace(dst, dst + '.old')
+                        shutil.copy2(src, dst)
+                    else:
+                        raise
         except OSError as e:
             say(f'更新时有文件没换上：{name}（{e}）')
+    # 从旧版扁平目录升到 src/danmist 结构时，清掉根目录残留的旧模块文件（保留薄入口 server.py / desktop.py）
+    src_pkg = os.path.join(root, 'src', 'danmist')
+    if os.path.isdir(src_pkg):
+        for fn in os.listdir(src_pkg):
+            if fn.endswith('.py') and fn not in ('server.py', 'desktop.py', '__init__.py'):
+                stale = os.path.join(app_dir, fn)
+                if os.path.isfile(stale):
+                    try:
+                        os.remove(stale)
+                    except OSError:
+                        pass
     shutil.rmtree(update_dir(app_dir), ignore_errors=True)
     say(f'已经换成 v{v}')
     return v
@@ -284,5 +303,6 @@ def apply(app_dir, say=print, later=()):
 
 if __name__ == '__main__':
     import sys
+    import paths
     if sys.argv[1:2] == ['--apply']:
-        apply(os.path.dirname(os.path.abspath(__file__)), later=('start.bat',) if '--from-bat' in sys.argv else ())
+        apply(paths.APP_DIR, later=('start.bat',) if '--from-bat' in sys.argv else ())

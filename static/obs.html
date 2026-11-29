@@ -697,10 +697,17 @@ const recent = new Map();  // 弹幕内容 -> 屏幕上那一条，用来合并�
 const blocked = text => opt.block.length > 0 && opt.block.some(w => String(text ?? '').toLowerCase().includes(w));
 // 弹幕里夹的小表情（[妙]、[哇] 这种）换成图：B 站在每条弹幕里给了图片地址，见过的都记在 EMO 里，旧弹幕也能显示
 const EMO = {};
+function emoSrc(u) {
+  if (!u) return '';
+  if (u.startsWith('/emots/') || u.startsWith('/art/')) return esc(u);
+  if (/^https?:\/\/(?:(?:i[0-2]|s1)\.hdslb\.com|[^/]+\.(?:douyucdn\.cn|msstatic\.com|huya\.com|douyinpic\.com))\//i.test(u))
+    return `img?u=${encodeURIComponent(u)}`;
+  return esc(u);
+}
 function emoText(d) {
   const map = d.emots ? Object.assign(EMO, d.emots) : EMO;
   const s = esc(d.text);
-  return s.includes('[') ? s.replace(/\[[^\[\]\s]{1,12}\]/g, k => map[k] ? `<img class="emo" src="img?u=${encodeURIComponent(map[k])}" alt="${k}" title="${k}">` : k) : s;
+  return s.includes('[') ? s.replace(/\[[^\[\]\s]{1,12}\]/g, k => map[k] ? `<img class="emo" referrerpolicy="no-referrer" src="${emoSrc(map[k])}" alt="${k}" title="${k}">` : k) : s;
 }
 const SA = () => window.BRAND?.short || '主播', SM = () => window.BRAND?.medal || '粉丝团';  // 示例里怎么称呼主播、粉丝牌叫什么（2026-11-26）
 function showDm(d, quiet) {
@@ -741,16 +748,39 @@ function giftHtml(g) {
 }
 function showGift(g) {
   if (!opt.gifts || g.gm_ok === false || (g.yuan != null && g.yuan < opt.giftMin)) return;
-  // 连击：同一个礼物的那条还在屏幕上就只改数量，跳一下
-  const old = $list.querySelector(`[data-k="g${CSS.escape(String(g.id))}"]`);
+  const now = Number(g.t) || Math.floor(Date.now() / 1000);
+  // 连击：同一个礼物的那条还在屏幕上就只改数量，跳一下；开了合并时同一个人 10 秒内连送同一个礼物也合在一起
+  let old = $list.querySelector(`[data-k="g${CSS.escape(String(g.id))}"]`), merged = g;
+  if (!old && opt.merge && !g.blind) {
+    for (let el = $list.lastElementChild; el; el = el.previousElementSibling) {
+      if (el.dataset.gkey === `${g.uid}\0${g.gift}\0${g.plat || ''}` && now - Number(el.dataset.gt || 0) <= 10 && now >= Number(el.dataset.gt || 0)) {
+        old = el;
+        const prevNum = Number(el.dataset.gnum || 0), prevYuan = el.dataset.gyuan === '' ? null : Number(el.dataset.gyuan);
+        merged = { ...g, num: prevNum + (Number(g.num) || 1),
+          yuan: prevYuan == null || g.yuan == null ? g.yuan : Math.round((prevYuan + Number(g.yuan)) * 100) / 100 };
+        break;
+      }
+    }
+  }
+  const big = merged.big ?? (merged.yuan != null && merged.yuan >= 50);
   if (old) {
-    old.innerHTML = giftHtml(g);
+    old.dataset.k = 'g' + merged.id;
+    old.dataset.gt = String(now);
+    old.dataset.gnum = String(merged.num || 1);
+    old.dataset.gyuan = merged.yuan == null ? '' : String(merged.yuan);
+    old.classList.toggle('big', !!big);
+    old.innerHTML = giftHtml(merged);
     bump(old.querySelector('.num'));
     $list.append(old);  // 挪到最下面（最新）
     return;
   }
-  const big = g.big ?? g.yuan >= 50;
-  add(giftHtml(g), (LUNA ? 'lcard ' : XW ? 'xgift ' : '') + 'gift' + (big ? ' big' : '') + (g.guard ? ' g' + g.guard : ''), 'g' + g.id, big ? 2 : 1);
+  const el = add(giftHtml(merged), (LUNA ? 'lcard ' : XW ? 'xgift ' : '') + 'gift' + (big ? ' big' : '') + (merged.guard ? ' g' + merged.guard : ''), 'g' + merged.id, big ? 2 : 1);
+  if (!merged.blind) {
+    el.dataset.gkey = `${merged.uid}\0${merged.gift}\0${merged.plat || ''}`;
+    el.dataset.gt = String(now);
+    el.dataset.gnum = String(merged.num || 1);
+    el.dataset.gyuan = merged.yuan == null ? '' : String(merged.yuan);
+  }
 }
 const hexRgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)).join(' ');
 function showSc(s) {
@@ -809,7 +839,7 @@ function checkVer(v) {
 let curUid = 0, curPlat = '';  // curPlat：其他平台（斗鱼 / 虎牙）的，名字后面标一下（2026-11-25）
 const PLAT_LABEL = { douyu: '斗鱼', huya: '虎牙', douyin: '抖音' };  // 正在上屏的这条是谁的：没头像的话，后台查到会推 face 过来补（2026-11-25）
 function handle(type, data) {
-  if (type === 'emots') { Object.assign(EMO, data); return; }
+  if (type === 'emots') { for (const [k, v] of Object.entries(data || {})) if (v) EMO[k] = v; else delete EMO[k]; return; }
   if (type === 'face') {
     $list.querySelectorAll(`[data-uid="${Number(data.uid) || 0}"] span.av`).forEach(sp => { sp.outerHTML = `<img class="av" src="img?u=${encodeURIComponent(data.face)}" alt="">`; });
     return;

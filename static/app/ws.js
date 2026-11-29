@@ -53,7 +53,7 @@ function connect() {
     if (window.workbenchMessage?.(type, data)) return;
     if (msg.uc) S.userCount = msg.uc;
     if (/^(gift|sc|guard|enter|room)$/.test(type)) soon(renderExtra, 'x');
-    if (type === 'emots') { Object.assign(EMO, data); return; }
+    if (type === 'emots') { for (const [k, v] of Object.entries(data || {})) if (v) EMO[k] = v; else delete EMO[k]; return; }
     if (type === 'ver') { checkVer(data); return; }
     if (type === 'songbook') { S.songbook = data; return; }
     if (type === 'snapshot') {
@@ -68,7 +68,7 @@ function connect() {
       S.userCount = data.user_count;
       S.dmTotal = data.dm_total ?? (data.users || []).reduce((a, u) => a + (u.dm || 0), 0);
       $('roomid').textContent = data.room_id ? '' : '演示';
-      if (!S.admin) { S.notes = null; for (const k of ['sc_read', 'admin_links', 'connections', 'library', 'songbook', 'profiles', 'title_presets', 'lan', 'music_rules', 'desktop', 'platforms']) delete S[k]; }  // 切到普通视角时，把管理身份才有的东西从页面里清掉
+      if (!S.admin) { S.notes = null; for (const k of ['sc_read', 'admin_links', 'connections', 'library', 'songbook', 'profiles', 'title_presets', 'lan', 'music_rules', 'desktop', 'platforms', 'custom_emots', 'announce']) delete S[k]; }  // 切到普通视角时，把管理身份才有的东西从页面里清掉
       document.body.classList.toggle('nomoney', !S.admin);
       setViewer(!S.admin);
       document.body.classList.toggle('host', !!S.host);  // 主播专属链接：藏掉普通视角、链接管理、清零这些后台的东西
@@ -163,6 +163,8 @@ function connect() {
       if (data.cmd === 'obs_css_set') { note(data.msg, data.ok); return; }
       if (String(data.cmd).startsWith('train_')) { if (typeof trainResult === 'function') trainResult(data); return; }
       if (data.cmd === 'kw_set') { $('kwtip').textContent = data.msg; note(data.msg, data.ok); if (data.ok) kwDirty = false; return; }
+      if (data.cmd === 'emots_set') { $('emotip').textContent = data.msg; note(data.msg, data.ok); if (data.ok) { emoDirty = false; drawEmots(true); } return; }
+      if (data.cmd === 'announce_set') { $('anntip').textContent = data.msg; note(data.msg, data.ok); if (data.ok) { annDirty = false; drawAnn(true); } return; }
       if (data.cmd === 'hist_merge') { note(data.msg, data.ok); if (data.ok && typeof loadHistList === 'function') loadHistList(); return; }
       if (['update_check', 'update_download', 'update_restart', 'open_mode', 'close_mode', 'autostart', 'make_shortcut'].includes(data.cmd)) { if (data.cmd === 'update_check' && S.update?.v) { $('updbar').hidden = false; try { localStorage.removeItem('xw-upd-skip'); } catch {} drawUpd(); } note(data.msg, data.ok); if (!data.ok && data.cmd === 'update_download') { updPct = -1; drawUpd(); } return; }
       if (['music_qr', 'music_poll', 'music_logout', 'music_cookie'].includes(data.cmd)) { musicLoginResult(data); return; }
@@ -195,6 +197,10 @@ function connect() {
       if (typeof drawTrainProg === 'function') drawTrainProg(data);
     } else if (type === 'keywords') {  // 关键词回应（2026-11-28）
       S.keywords = data; drawKw();
+    } else if (type === 'custom_emots') {  // 自定义表情（2026-11-29 阶段 3）
+      S.custom_emots = data; drawEmots();
+    } else if (type === 'announce') {  // 定时公告播报（2026-11-29 阶段 3）
+      S.announce = data; drawAnn();
     } else if (type === 'kw_read') {
       if (typeof say === 'function') say(data.text, 1, true);
     } else if (type === 'app_tip') {  // 给主播的提醒：点歌姬、数据占用太大（2026-11-28）

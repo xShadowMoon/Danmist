@@ -43,6 +43,22 @@ def clean_rules(rules):
     return out
 
 
+def fit_danmaku(template, name, limit=20):
+    """拼出适合 B 站发弹幕的回复：优先缩短 {name}，尽量不超普通号 20 字上限"""
+    tpl = str(template or '')
+    nm = str(name or '')
+    full = tpl.replace('{name}', nm)
+    if len(full) <= limit or '{name}' not in tpl:
+        return full[:limit]
+    count = tpl.count('{name}')
+    base_len = len(tpl) - count * len('{name}')
+    budget = max(0, (limit - base_len) // count)
+    if budget <= 0:
+        return tpl.replace('{name}', '')[:limit]
+    short_name = nm if len(nm) <= budget else (nm[:budget - 1] + '…' if budget > 1 else nm[:1])
+    return tpl.replace('{name}', short_name)[:limit]
+
+
 class Keywords:
     def __init__(self, path, write_json):
         self.path, self.write_json = path, write_json

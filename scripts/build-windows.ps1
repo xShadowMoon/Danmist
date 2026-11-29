@@ -44,7 +44,10 @@ $tar = Join-Path $cache 'src.zip'
 git -C $root archive --format=zip -o $tar HEAD
 if ($LASTEXITCODE) { throw 'git archive failed' }
 Expand-Archive $tar $out
-Remove-Item -Recurse -Force (Join-Path $out 'tests'), (Join-Path $out 'scripts'), (Join-Path $out 'docs') -ErrorAction SilentlyContinue
+if (Test-Path (Join-Path $out 'scripts\uninstall.ps1')) {
+  Copy-Item (Join-Path $out 'scripts\uninstall.ps1') (Join-Path $out 'uninstall.ps1') -Force
+}
+Remove-Item -Recurse -Force (Join-Path $out 'tests'), (Join-Path $out 'scripts'), (Join-Path $out 'docs'), (Join-Path $out '.github') -ErrorAction SilentlyContinue
 
 # 2. Embeddable Python from python.org
 $embed = Join-Path $cache "python-$PythonVersion-embed-amd64.zip"
@@ -54,8 +57,8 @@ if (-not (Test-Path $embed)) {
 $py = Join-Path $out 'python'
 Expand-Archive $embed $py
 $tag = ($PythonVersion -split '\.')[0..1] -join ''
-# ._pth: stdlib zip, site-packages, and the app folder (..) so server.py's own modules import.
-Set-Content (Join-Path $py "python$tag._pth") -Encoding ascii -Value @("python$tag.zip", '.', 'Lib\site-packages', '..', 'import site')
+# ._pth: stdlib zip, site-packages, src/danmist package dir, src, and app root (..).
+Set-Content (Join-Path $py "python$tag._pth") -Encoding ascii -Value @("python$tag.zip", '.', 'Lib\site-packages', '..\src\danmist', '..\src', '..', 'import site')
 
 # 3. Dependencies as Windows wheels
 $hostPy = if (Get-Command py -ErrorAction SilentlyContinue) { @('py', '-3') } else { @('python') }
@@ -77,6 +80,53 @@ if ($LASTEXITCODE) { throw 'pip wheel proxy_tools failed' }
 & $hostPy[0] $hostPy[1..9] -m pip install --disable-pip-version-check --no-compile --upgrade --target $site --no-deps (Get-ChildItem $wheels -Filter 'proxy_tools-*.whl' | Select-Object -First 1).FullName
 if ($LASTEXITCODE) { throw 'pip install proxy_tools failed' }
 Get-ChildItem (Join-Path $py 'Lib\site-packages') -Directory -Filter 'bin' | Remove-Item -Recurse -Force
+
+# 3c. Native Danmist.exe launcher (2026-11-29): runs desktop.py in-process with bundled python3XX.dll so Task Manager,
+#     Volume Mixer and OBS Application Audio Capture see Danmist.exe instead of pythonw.exe.
+$launcherC = Join-Path $root 'scripts\launcher.c'
+$launcherRc = Join-Path $root 'scripts\launcher.rc'
+$exeOut = Join-Path $out 'Danmist.exe'
+$verNums = (($Version -replace '[^0-9.]', '').Split('.') + @('0', '0', '0', '0'))[0..3] -join ','
+$builtExe = $false
+if (Test-Path $launcherC) {
+  $gcc = Get-Command gcc -ErrorAction SilentlyContinue
+  $windres = Get-Command windres -ErrorAction SilentlyContinue
+  $zig = Get-Command zig -ErrorAction SilentlyContinue
+  $cl = Get-Command cl -ErrorAction SilentlyContinue
+  $rcTool = Get-Command rc -ErrorAction SilentlyContinue
+  if ($gcc) {
+    $resObj = Join-Path $cache 'launcher.res.o'
+    $extra = @()
+    if ($windres -and (Test-Path $launcherRc)) {
+      $rcTmp = Join-Path $cache 'launcher_build.rc'
+      $rcBody = (Get-Content $launcherRc -Raw -Encoding utf8) -replace '#define APP_VER_NUM .*', "#define APP_VER_NUM $verNums" -replace '#define APP_VER_STR .*', ('#define APP_VER_STR "' + $Version + '"')
+      Set-Content $rcTmp -Value $rcBody -Encoding utf8
+      Push-Location (Join-Path $root 'scripts')
+      try {
+        & $windres -I (Join-Path $root 'scripts') -i $rcTmp -o $resObj -O coff
+      } finally { Pop-Location }
+      if ($LASTEXITCODE -eq 0 -and (Test-Path $resObj)) { $extra = @($resObj) }
+    }
+    & $gcc -O2 -municode -mwindows $launcherC @extra -o $exeOut -lshell32 -luser32
+    if ($LASTEXITCODE -eq 0 -and (Test-Path $exeOut)) { $builtExe = $true }
+  } elseif ($zig) {
+    & $zig cc -target x86_64-windows-gnu -O2 -municode -mwindows $launcherC -o $exeOut -lshell32 -luser32
+    if ($LASTEXITCODE -eq 0 -and (Test-Path $exeOut)) { $builtExe = $true }
+  } elseif ($cl) {
+    $resFile = Join-Path $cache 'launcher.res'
+    $extra = @()
+    if ($rcTool -and (Test-Path $launcherRc)) {
+      Push-Location (Join-Path $root 'scripts')
+      try {
+        & $rcTool /nologo "/dAPP_VER_NUM=$verNums" "/dAPP_VER_STR=\`"$Version\`"" "/fo$resFile" $launcherRc
+      } finally { Pop-Location }
+      if ($LASTEXITCODE -eq 0 -and (Test-Path $resFile)) { $extra = @($resFile) }
+    }
+    & $cl /nologo /O2 /W3 $launcherC @extra /Fe:$exeOut /link /SUBSYSTEM:WINDOWS user32.lib shell32.lib
+    if ($LASTEXITCODE -eq 0 -and (Test-Path $exeOut)) { $builtExe = $true }
+  }
+}
+if ($builtExe) { "Built native launcher: $exeOut" } else { 'Note: no C compiler (gcc/zig/cl) found; package will launch via python\pythonw.exe' }
 
 # 4. Zip
 $zip = Join-Path $dist "$name.zip"

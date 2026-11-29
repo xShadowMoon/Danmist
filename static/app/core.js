@@ -265,6 +265,12 @@ for (const [k, n] of Object.entries(window.EXT?.palLabel || {})) if (PALS[k]) PA
 $('pals').innerHTML = Object.entries(PALS).map(([k, [n, a, b]]) => `<button data-pal="${k}" style="--a:${a};--b:${b}" title="${n}"><i></i>${n}</button>`).join('');
 $('pals').onclick = e => { const b = e.target.closest('[data-pal]'); if (!b) return; cfg.pal = b.dataset.pal; cfg.accent = ''; saveCfg(); applyCfg(); fillSettings(); };
 const effTheme = () => cfg.theme === 'auto' ? (darkMQ.matches ? 'dark' : 'light') : cfg.theme;
+function syncNativeTheme() {
+  if (!APPWIN || !window.pywebview?.api?.set_theme) return;
+  const dark = effTheme() === 'dark';
+  const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+  try { window.pywebview.api.set_theme(dark, bg); } catch {}
+}
 function applyTheme() {
   const t = effTheme();
   document.documentElement.dataset.theme = t;
@@ -272,6 +278,7 @@ function applyTheme() {
   $('pals').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.pal === (PALS[cfg.pal] ? cfg.pal : '')));
   $('themebtn').innerHTML = icon(t === 'dark' ? 'sun' : 'moon') + `<span class="lbl"> ${t === 'dark' ? '浅色' : '深色'}</span>`;
   $('themebtn').title = t === 'dark' ? '换成浅色' : '换成深色';
+  syncNativeTheme();
 }
 darkMQ.addEventListener?.('change', () => { if (cfg.theme === 'auto') applyTheme(); });
 $('themebtn').onclick = () => { cfg.theme = effTheme() === 'dark' ? 'light' : 'dark'; saveCfg(); applyTheme(); };

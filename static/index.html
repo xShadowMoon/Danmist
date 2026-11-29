@@ -68,6 +68,7 @@
     <button class="btn" id="layoutbtn" title="布局"><i class="ic" data-ic="grid"></i><span class="lbl"> 布局</span></button>
     <button class="btn" id="compactbtn" title="紧凑模式"><i class="ic" data-ic="compact"></i><span class="lbl"> 紧凑</span></button>
     <button class="btn" id="themebtn" title="切换深色 / 浅色"><i class="ic" data-ic="moon"></i><span class="lbl"> 深浅色</span></button>
+    <button class="btn" id="pinbtn" title="窗口置顶：钉在所有窗口最上面" hidden><i class="ic" data-ic="pin"></i><span class="lbl"> 置顶</span></button>
     <i class="tsep"></i>
     <button class="btn" id="ttsbtn" title="弹幕、SC、礼物朗读"><i class="ic" data-ic="volume"></i><span class="lbl"> 朗读：关</span></button>
     <button class="btn admin-only" id="copylink" title="复制普通链接：发给别人看的那个网址（只能看弹幕、SC、礼物、歌单）"><i class="ic" data-ic="link"></i><span class="lbl"> 普通链接</span></button>
@@ -96,7 +97,7 @@
 <!-- 面板先放在这里，按布局搬到 #main 里 -->
 <div id="pool">
   <section class="panel" id="p-dm" data-id="dm">
-    <header><span class="ttl"><i class="ic" data-ic="p-dm"></i>弹幕</span> <span class="count" id="dmn"></span><select class="dmfilter" id="dmfilter" title="只看哪些弹幕"><option value="all">全部</option><option value="guard">舰长</option><option value="medal">粉丝牌</option><option value="hl">高亮</option><option value="nobot">不看机器人弹幕</option></select><input class="search" id="dmsearch" placeholder="" title="搜本场全部弹幕"><button class="btn sm" id="dmpop" title="弹幕小窗：浮在最上面"><i class="ic" data-ic="popout"></i></button><span class="ptools"><button class="btn sm" data-hide="dm" title="移除这个模块">✕ 移除</button></span></header>
+    <header><span class="ttl"><i class="ic" data-ic="p-dm"></i>弹幕</span> <span class="count" id="dmn"></span><select class="dmfilter" id="dmfilter" title="只看哪些弹幕"><option value="all">全部</option><option value="guard">舰长</option><option value="medal">粉丝牌</option><option value="hl">高亮</option><option value="nobot">不看机器人弹幕</option></select><input class="search" id="dmsearch" placeholder="" title="搜本场全部弹幕"><span class="popctl" id="popctl" hidden><input type="range" id="popop" min="30" max="100" value="92" title="小窗透明度"><button class="btn sm" id="popthru" title="鼠标穿透（游戏模式）：开启后鼠标直接点穿打游戏，按 Ctrl+Alt+T 或右键托盘解除">穿透</button></span><button class="btn sm" id="dmpop" title="悬浮弹幕小窗：置顶透明、支持游戏鼠标穿透 (Ctrl+Alt+P)"><i class="ic" data-ic="popout"></i></button><span class="ptools"><button class="btn sm" data-hide="dm" title="移除这个模块">✕ 移除</button></span></header>
     <div class="list" id="dmlist"></div><div class="entbar" id="entertip" aria-live="polite"></div>
     <div class="newbar" id="newbar">↓ 新弹幕</div>
     <div class="saybar admin-only"><button class="btn sm" id="sayas" title="换账号"></button><input id="sayinput" maxlength="40" placeholder="发弹幕"><button class="btn sm" id="saybtn">发送</button></div>
@@ -372,6 +373,19 @@
         <div id="kwlist"></div>
         <div class="chips"><button class="btn sm" id="kwadd">＋ 加一条</button><button class="btn sm go" id="kwsave">保存</button><span class="mtip" id="kwtip"></span></div>
       </fieldset>
+      <fieldset class="admin-only" id="emobox"><legend>自定义表情（OBS 同步）</legend>
+        <div class="note">观众发 <code>[关键词]</code> 时，在雾幕和 OBS 弹幕机里自动替换成图片（不用开 B 站官方表情包）。把图片放到存档文件夹里的 <code>emots</code> 目录直接填文件名（如 <code>haha.png</code>），或者填 <code>https://</code> 图片网址。</div>
+        <div id="emolist"></div>
+        <div class="chips"><button class="btn sm" id="emoadd">＋ 加一个</button><button class="btn sm go" id="emosave">保存</button><span class="mtip" id="emotip"></span></div>
+      </fieldset>
+      <fieldset class="admin-only" id="annbox"><legend>定时公告播报</legend>
+        <div class="note">每隔一段时间轮播发一条弹幕（用机器人或连直播间的号）。设了「期间至少收到几条观众弹幕」后，没人说话时不会自己刷屏。</div>
+        <div class="chips"><label class="chip"><input type="checkbox" id="annon"><span>开启定时公告</span></label><label class="chip"><input type="checkbox" id="annlive" checked><span>仅开播时发送</span></label></div>
+        <div class="opt r"><span>播报间隔</span><div class="ctl"><input type="number" id="annint" min="5" max="180" step="1" value="20"><small>分钟（5~180）</small></div><span></span></div>
+        <div class="opt r" title="距离上次公告至少收到这么多条观众弹幕才发下一条；填 0 不限制"><span>防刷屏门槛</span><div class="ctl"><input type="number" id="annmin" min="0" max="200" step="1" value="5"><small>条观众弹幕</small></div><span></span></div>
+        <div class="opt r"><span>轮播文案</span><div class="ctl"><textarea id="annlines" rows="4" placeholder="每行一条公告（每条最多 40 字），按顺序轮流发送&#10;例如：欢迎来到直播间，发「点歌 歌名」可以点歌~"></textarea></div><span></span></div>
+        <div class="chips"><button class="btn sm go" id="annsave">保存</button><span class="mtip" id="anntip"></span></div>
+      </fieldset>
       <button class="btn sm" id="dmreset" hidden>↺ 恢复默认</button>
     </div>
 
@@ -437,7 +451,8 @@
           <label class="chip" title="戴本直播间粉丝牌的、这场里点了关注的才能点（舰长以上不看）"><input type="checkbox" data-mr="follow"><span>要关注</span></label>
           <label class="chip" title="点的歌先等你在歌单里点 ✓ 才放"><input type="checkbox" data-mr="need_ok"><span>要我同意</span></label>
         </div>
-        <div class="opt r" title="主播在页面上随时能切"><span>弹幕「切歌」</span><div class="ctl"><select data-mr="skip"><option value="host">只有我</option><option value="req">点这首的人</option><option value="guard">舰长以上</option></select></div><span></span></div>
+        <div class="opt r" title="主播在页面上随时能切"><span>弹幕「切歌」</span><div class="ctl"><select data-mr="skip"><option value="host">只有我</option><option value="req">点这首的人</option><option value="guard">舰长以上</option></select><small style="margin-left:8px">投票切歌</small><input type="number" min="0" max="20" data-mr="skip_votes" style="width:56px" title="0 = 关；2~20 = 满几名不同观众发「切歌」自动切"><small>人</small></div><span></span></div>
+        <div class="opt r" title="插队的歌排在正在放的歌之后、普通排队之前"><span>自动插队</span><div class="ctl"><label class="chip"><input type="checkbox" data-mr="pri_guard"><span>舰长以上</span></label><small style="margin-left:6px">或单次打赏满</small><input type="number" min="0" max="10000" data-mr="pri_yuan" style="width:64px" title="0 = 关；送礼 / SC / 上舰单次满该金额给一张插队券"><small>元</small></div><span></span></div>
         <div class="opt r" title="队列空了的时候放什么。观众一点歌，空闲时放的那首马上让位"><span>没人点时</span><div class="ctl"><span class="seg" data-mseg="idle"><button type="button" data-val="off">不放</button><button type="button" data-val="lib">曲库里随机</button><button type="button" data-val="list">网易云歌单</button></span></div><span></span></div>
         <div class="opt r" title="0 = 不限"><span>冷却</span><div class="ctl"><small>同一个人隔</small><input type="number" min="0" max="3600" data-mr="cd_user" style="width:64px"><small>秒；同一首放完</small><input type="number" min="0" max="1440" data-mr="cd_song" style="width:64px"><small>分钟内不再点</small></div><span></span></div>
         <div class="chips">
@@ -446,7 +461,8 @@
           <label class="chip" title="观众发「点歌 BV号」（或 av 号、b23.tv 短链）就放那个视频的声音，比如点你的歌切"><input type="checkbox" data-mr="bili"><span>能点 B 站视频</span></label>
         </div>
         <div class="opt r" id="midlerow" hidden><span>歌单链接</span><div class="ctl"><input type="text" id="midlelist" maxlength="300" placeholder="粘网易云歌单的链接" style="flex:1;min-width:0"><button class="btn sm" id="midlesave">保存</button></div><span></span></div>
-        <div class="opt r" title="一般用不到：雾幕自己就会出声。只有想让 OBS 单独放一路歌（比如雾幕不在推流的电脑上）时才加这个浏览器源"><span>OBS 放歌源<small>（可选）</small></span><div class="ctl"><input type="text" id="mobsurl" readonly style="flex:1;min-width:0"><button class="btn sm" id="mobscopy">复制</button></div><span></span></div>
+        <div class="opt r" title="命中这些词的歌名、歌手或用户 UID 不能点歌，逗号隔开"><span>禁点黑名单</span><div class="ctl" style="flex-direction:column;align-items:stretch;gap:6px;flex:1"><input type="text" data-mr="ban_songs" maxlength="2000" placeholder="禁点歌名 / 关键词（逗号隔开）"><input type="text" data-mr="ban_artists" maxlength="2000" placeholder="禁点歌手（逗号隔开）"><input type="text" data-mr="ban_users" maxlength="2000" placeholder="禁点用户 UID（逗号或空格隔开）"></div><span></span></div>
+        <div class="opt r" title="一般用不到：雾幕自己就会出声。只有想让 OBS 单独放一路歌（比如雾幕不在推流的电脑上）时才加这个浏览器源；自带点歌状态浮窗提示（加 ?toast=0 可关）"><span>OBS 放歌源<small>（可选）</small></span><div class="ctl"><input type="text" id="mobsurl" readonly style="flex:1;min-width:0"><button class="btn sm" id="mobscopy">复制</button></div><span></span></div>
         </div>
       </fieldset>
       <fieldset><legend>显示</legend>
@@ -467,21 +483,28 @@
 
     <div class="spage admin-only" data-sp="link">
       <h2 class="ptitle">链接</h2>
-      <div class="note">只在自己电脑上用雾幕的话，这一页不用管。想让房管、朋友或者手机也打开雾幕时才用得到：普通链接只能看，管理链接能管。</div>
-      <fieldset><legend>普通链接</legend>
-        <div class="opt" title="发给别人看的网址"><input type="text" id="lk-public" readonly style="flex:1;min-width:0"><button class="btn sm" id="lk-copy">复制</button></div>
+      <div class="note">
+        只在自己电脑上用雾幕，这一页完全不用管。<br>
+        • <b>同一个 Wi-Fi 的手机 / 平板 / 副机</b>：直接开下面的「手机打开」，<b>不需要服务器</b>。<br>
+        • <b>异地房管 / 外网朋友</b>：雾幕跑在你本地电脑上，默认 <code>127.0.0.1</code> 发给别人是<b>打不开</b>的；必须先做内网穿透（有免费方案，不用买服务器）并在 <code>config.json</code> 填好 <code>public_url</code>。
+        <a href="https://github.com/xShadowMoon/Danmist/blob/main/docs/zh/remote-access.md" target="_blank" rel="noopener">查看保姆级联机 / 内网穿透教程 →</a>
+      </div>
+      <fieldset><legend>普通链接（只读）</legend>
+        <div class="opt" title="发给别人看的只读网址（看不到收益、备注和历史）"><input type="text" id="lk-public" readonly style="flex:1;min-width:0"><button class="btn sm" id="lk-copy">复制</button></div>
+        <div class="lkwarn" id="lk-localwarn" hidden>⚠ 当前是本机地址 <code>127.0.0.1</code>，发给异地房管或手机是打不开的。同 Wi-Fi 请打开下方「手机打开」；异地房管请看 <a href="https://github.com/xShadowMoon/Danmist/blob/main/docs/zh/remote-access.md" target="_blank" rel="noopener">内网穿透教学文档</a>。</div>
         <div class="opt"><span>现在在看</span><b id="lk-online">-</b></div>
         <label class="chip" id="rmopenrow"><input type="checkbox" id="rmopen"><span>拿普通链接的人也能切到「设置 → 直播间 → 切换直播间」名单里的直播间</span></label>
       </fieldset>
-      <fieldset id="lk-lanbox"><legend>手机打开</legend>
+      <fieldset id="lk-lanbox"><legend>手机打开（同一个 Wi-Fi，无需服务器）</legend>
         <div class="chips"><label class="chip" title="同一个 Wi-Fi 的手机、平板也能打开雾幕。只有拿到管理链接的人才能管理"><input type="checkbox" id="lk-lan"><span><i class="ic" data-ic="phone"></i> 同一个 Wi-Fi 能打开</span></label></div>
         <div class="opt" id="lk-lanrow" hidden><input type="text" id="lk-lanurl" readonly style="flex:1;min-width:0"><button class="btn sm" id="lk-lancopy">复制</button></div>
-        <small class="lk-tip" id="lk-lantip" hidden>手机上要管理：下面新建一个管理链接，用手机扫码</small>
+        <small class="lk-tip" id="lk-lantip" hidden>手机上要管理：下面新建一个管理链接，用手机扫二维码即可</small>
       </fieldset>
-      <fieldset><legend>管理链接</legend>
+      <fieldset><legend>管理链接（给房管或手机控制）</legend>
+        <div class="note">本机直接打开雾幕就已经是最高权限，不需要新建链接。需要给房管或手机控制权时，填个备注点「新建」，链接只在生成时显示一次，可随时作废。</div>
         <div id="lk-list"></div>
-        <div class="opt"><input type="text" id="lk-name" maxlength="12" placeholder="备注，比如「手机」" style="flex:1;min-width:0"><select id="lk-days" title="多久以后失效"><option value="1">1 天</option><option value="7">7 天</option><option value="30" selected>30 天</option><option value="0">长期</option></select><button class="btn sm" id="lk-new">新建</button></div>
-        <div class="chips"><label class="chip" title="给主播直播用：不显示普通视角、链接管理、清零这些后台的东西；会记下每次打开"><input type="checkbox" id="lk-host"><span><i class="ic" data-ic="user"></i> 主播专属</span></label></div>
+        <div class="opt"><input type="text" id="lk-name" maxlength="12" placeholder="备注（如：房管小王 / 我的手机）" style="flex:1;min-width:120px"><select id="lk-days" style="flex:none;width:auto" title="多久以后失效"><option value="1">1 天</option><option value="7">7 天</option><option value="30" selected>30 天</option><option value="0">长期</option></select><button class="btn sm go" id="lk-new">新建</button></div>
+        <div class="chips"><label class="chip" title="给主播副机/平板用：隐藏链接管理、清零等危险后台按钮，并记录每次打开的时间和来源"><input type="checkbox" id="lk-host"><span><i class="ic" data-ic="user"></i> 主播专属（精简界面，隐藏危险按钮）</span></label></div>
         <div class="chips"><button class="btn sm danger" id="lk-rotate" title="所有管理链接马上失效，换一把新的。在这台电脑上直接打开的不受影响">全部作废，换新的</button></div>
       </fieldset>
       <fieldset id="evbox"><legend>事件接口（给别的程序用）</legend>
@@ -555,6 +578,7 @@ type 有：dm 弹幕、gift 礼物、sc 醒目留言、guard 上舰、enter 进�
         <div class="opt r" title="下次双击桌面上的「雾幕」时，是开软件窗口，还是在平时用的浏览器里打开"><span>打开方式</span><div class="ctl"><span class="seg" id="dkmode"><button type="button" data-val="app">软件窗口</button><button type="button" data-val="web">浏览器</button></span></div><span></span></div>
         <div class="opt r dkapp-only" title="点窗口右上角的 ✕ 时：缩到右下角托盘（弹幕、朗读、点歌照常），还是直接退出雾幕"><span>关窗口时</span><div class="ctl"><span class="seg" id="dkclose"><button type="button" data-val="ask">每次问</button><button type="button" data-val="tray">缩到托盘</button><button type="button" data-val="quit">直接退出</button></span></div><span></span></div>
         <div class="opt r dkapp-only" title="开电脑后雾幕自己打开，缩在右下角托盘里，不弹窗口"><span>开机自动启动</span><div class="ctl"><label class="switch"><input type="checkbox" id="dkauto"><i></i></label></div><span></span></div>
+        <div class="opt r dkapp-only" title="打游戏不切屏也能直接操控雾幕；点击按键框后直接按下新的组合键即可修改，立即生效"><span>全局快捷键</span><div class="ctl"><div id="dkhklist" class="dkhk-edit"></div><div class="chips" style="padding:4px 0 0"><button type="button" class="btn sm" id="dkhkreset">恢复默认快捷键</button><span class="mtip" id="dkhktip"></span></div></div><span></span></div>
         <div class="chips"><button class="btn sm" id="dkshortcut" title="桌面上没有「雾幕」的话，点这个建一个"><i class="ic" data-ic="download"></i> 建桌面快捷方式</button><button class="btn sm" id="dkcheck" title="去 GitHub 看有没有新版本">检查更新</button><span class="mtip" id="dkver"></span></div>
       </fieldset>
       <fieldset><legend>其它</legend>

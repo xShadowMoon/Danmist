@@ -3,10 +3,12 @@ blivedm 收到的消息怎么交给 Hub（Handler）、每分钟查一次直播�
 import aiohttp
 import asyncio
 import blivedm
+import blivedm.models.open_live as open_models
 import blivedm.models.web as web_models
 import collections
 import connection_recovery
 import datetime
+import hashlib
 import json
 import re
 import time
@@ -24,10 +26,47 @@ def live_ts(s):
         return 0
 
 
+def open_uid(open_id):
+    """开放平台不返回数字 UID，用 open_id 稳定映射一个独立号段（4×10^14 起），避免与 B 站数字 UID 及其他平台冲突。"""
+    s = str(open_id or '').strip()
+    if not s:
+        return 0
+    return 4 * 10 ** 14 + int(hashlib.md5(s.encode('utf-8')).hexdigest()[:12], 16) % (10 ** 14)
+
+
+def open_live_config(conf):
+    """从 config.json 读取 B 站直播开放平台配置（主播身份码模式）。4 项齐全且未关闭时返回字典，否则返回 None。"""
+    ol = conf.get('open_live') if isinstance(conf, dict) else None
+    if not isinstance(ol, dict) or ol.get('enabled') is False:
+        return None
+    ak = str(ol.get('access_key_id') or '').strip()
+    sk = str(ol.get('access_key_secret') or '').strip()
+    code = str(ol.get('auth_code') or ol.get('room_owner_auth_code') or '').strip()
+    try:
+        app_id = int(ol.get('app_id') or 0)
+    except (TypeError, ValueError):
+        app_id = 0
+    if not (ak and sk and code and app_id > 0):
+        return None
+    return {'access_key_id': ak, 'access_key_secret': sk, 'app_id': app_id, 'auth_code': code}
+
+
 class TrackedClient(blivedm.BLiveClient):
     """使用现有库的关闭回调记录短断线，不必总等到 75 秒心跳超时。"""
     def __init__(self, hub, room_id, session):
         super().__init__(room_id, session=session)
+        self.hub = hub
+
+    async def _on_ws_close(self):
+        await super()._on_ws_close()
+        if not self.hub.stopping:
+            connection_recovery.connection_state(self.hub, False)
+
+
+class TrackedOpenLiveClient(blivedm.OpenLiveClient):
+    """B 站直播开放平台（主播身份码）客户端：免小号 Cookie 登录、官方合规、用户名不打码。"""
+    def __init__(self, hub, access_key_id, access_key_secret, app_id, auth_code, session):
+        super().__init__(access_key_id, access_key_secret, app_id, auth_code, session=session)
         self.hub = hub
 
     async def _on_ws_close(self):
@@ -208,6 +247,61 @@ class Handler(blivedm.BaseHandler):
         kind = {1: 'enter', 2: 'follow', 3: 'share', 5: 'follow'}.get(m.msg_type)
         if kind:
             self.hub.enter(m.uid, m.username, m.face, kind)
+
+    # ---------- B 站直播开放平台（主播身份码模式）消息适配（2026-11-29 阶段 3） ----------
+    def _on_open_live_danmaku(self, client, m: open_models.DanmakuMessage):
+        uid = open_uid(m.open_id or m.union_id)
+        emo = m.emoji_img_url if m.dm_type == 1 else ''
+        medal_room = m.room_id if m.fans_medal_wearing_status else 0
+        self.hub.danmaku(uid, m.uname, m.uface, m.msg, m.fans_medal_name, m.fans_medal_level,
+                         m.guard_level, bool(m.is_admin), emo, medal_room, {}, 1 if m.fans_medal_wearing_status else 0,
+                         int(m.glory_level or 0), m.reply_uname or '', m.msg_id or '')
+
+    def _on_open_live_gift(self, client, m: open_models.GiftMessage):
+        if not m.paid:
+            return  # 免费礼物不算收益
+        if m.msg_id:
+            if m.msg_id in self.seen:
+                return
+            self.seen.append(m.msg_id)
+        uid = open_uid(m.open_id or m.union_id)
+        blind = '盲盒' if (m.blind_gift and m.blind_gift.status) else ''
+        unit_price = m.price if blind else (m.r_price or m.price)
+        yuan = unit_price * m.gift_num / 1000
+        self.hub.gift(uid, m.uname, m.uface, m.gift_name, m.gift_num, yuan,
+                      m.gift_icon, m.guard_level, blind, m.gift_id)
+
+    def _on_open_live_buy_guard(self, client, m: open_models.GuardBuyMessage):
+        if m.msg_id:
+            if m.msg_id in self.seen:
+                return
+            self.seen.append(m.msg_id)
+        u = m.user_info
+        uid = open_uid(u.open_id or u.union_id)
+        self.hub.guard_buy(uid, u.uname, m.guard_level, max(1, int(m.guard_num or 1)),
+                           m.price / 1000, m.guard_unit or '月', op='开通')
+
+    def _on_open_live_super_chat(self, client, m: open_models.SuperChatMessage):
+        uid = open_uid(m.open_id or m.union_id)
+        self.hub.super_chat(m.message_id, uid, m.uname, m.uface, m.rmb, m.message, m.guard_level, m.end_time)
+
+    def _on_open_live_like(self, client, m: open_models.LikeMessage):
+        uid = open_uid(m.open_id or m.union_id)
+        self.hub.enter(uid, m.uname, m.uface, 'like')
+
+    def _on_open_live_enter_room(self, client, m: open_models.RoomEnterMessage):
+        uid = open_uid(m.open_id or m.union_id)
+        self.hub.enter(uid, m.uname, m.uface, 'enter')
+
+    def _on_open_live_start_live(self, client, m: open_models.LiveStartMessage):
+        self.hub.room_update(live=1, title=m.title or '', area=m.area_name or '')
+        self.hub.wake.set()
+
+    def _on_open_live_end_live(self, client, m: open_models.LiveEndMessage):
+        prev = self.hub.state.room.get('live')
+        self.hub.room_update(live=0)
+        if prev == 1:
+            self.hub.close_broadcast('下播')
 
 
 async def poll_room(hub, session, room_id):

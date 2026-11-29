@@ -67,7 +67,9 @@ function Install-App([string]$dir, [bool]$desk, [bool]$menu, $step) {
   Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
 
   & $step 92 '正在创建快捷方式…'
+  $exe = Join-Path $dir 'Danmist.exe'
   $pyw = Join-Path $dir 'python\pythonw.exe'
+  $useExe = Test-Path -LiteralPath $exe
   $icon = Join-Path $dir 'static\art\icon.ico'
   # 换过看板娘的话，升级以后快捷方式还用换的那个图标（2026-11-26）
   $mine = Get-ChildItem (Join-Path $dir 'data\mascot') -Filter 'mascot-*.ico' -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -Last 1
@@ -77,7 +79,9 @@ function Install-App([string]$dir, [bool]$desk, [bool]$menu, $step) {
     $lnk = $pair[0]
     if ($pair[1]) {
       $s = $sh.CreateShortcut($lnk)
-      $s.TargetPath = $pyw; $s.Arguments = '"' + (Join-Path $dir 'desktop.py') + '"'; $s.WorkingDirectory = $dir
+      if ($useExe) { $s.TargetPath = $exe; $s.Arguments = '' }
+      else { $s.TargetPath = $pyw; $s.Arguments = '"' + (Join-Path $dir 'desktop.py') + '"' }
+      $s.WorkingDirectory = $dir
       $s.IconLocation = $lnkIcon; $s.Description = '雾幕 Danmist'; $s.Save()
     } elseif (Test-Path -LiteralPath $lnk) {  # 没勾：以前建过的（指向这份雾幕的）删掉
       if ($sh.CreateShortcut($lnk).WorkingDirectory.TrimEnd('\') -ieq $dir) { Remove-Item -LiteralPath $lnk -Force -ErrorAction SilentlyContinue }
@@ -100,7 +104,12 @@ function Install-App([string]$dir, [bool]$desk, [bool]$menu, $step) {
   & $step 100 '装好了'
 }
 function Start-App([string]$dir) {
-  Start-Process -FilePath (Join-Path $dir 'python\pythonw.exe') -ArgumentList ('"' + (Join-Path $dir 'desktop.py') + '"') -WorkingDirectory $dir
+  $exe = Join-Path $dir 'Danmist.exe'
+  if (Test-Path -LiteralPath $exe) {
+    Start-Process -FilePath $exe -WorkingDirectory $dir
+  } else {
+    Start-Process -FilePath (Join-Path $dir 'python\pythonw.exe') -ArgumentList ('"' + (Join-Path $dir 'desktop.py') + '"') -WorkingDirectory $dir
+  }
 }
 
 if ($Quiet) {

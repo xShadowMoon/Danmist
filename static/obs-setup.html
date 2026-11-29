@@ -782,11 +782,19 @@ fetch('api/xrooms').then(r => r.json()).then(j => {
 (function () {
   const t = document.getElementById('ucsstext'), tip = document.getElementById('ucsstip');
   if (!t) return;
-  fetch('api/obs_css', { cache: 'no-store' }).then(r => r.json()).then(j => { t.value = j.css || ''; if (j.css) document.getElementById('ucss').open = true; }).catch(() => {});
+  const sp = new URLSearchParams(location.search), qs = new URLSearchParams();
+  if (sp.get('admin')) qs.set('admin', sp.get('admin'));
+  if (sp.get('key')) qs.set('key', sp.get('key'));
+  const api = 'api/obs_css' + (qs.toString() ? '?' + qs.toString() : '');
+  fetch(api, { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(j => { if (!j) return; t.value = j.css || ''; if (j.css) document.getElementById('ucss').open = true; }).catch(() => {});
   const save = async css => {
     tip.textContent = '正在存…';
-    try { const j = await (await fetch('api/obs_css', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ css }) })).json(); tip.textContent = j.msg; }
-    catch { tip.textContent = '没存上（只有管理链接能改）'; }
+    try {
+      const r = await fetch(api, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ css }) });
+      if (!r.ok) throw new Error(String(r.status));
+      const j = await r.json();
+      tip.textContent = j.msg || '已保存';
+    } catch { tip.textContent = '没存上（只有管理链接能改）'; }
   };
   document.getElementById('ucsssave').onclick = () => save(t.value);
   document.getElementById('ucssclear').onclick = () => { t.value = ''; save(''); };

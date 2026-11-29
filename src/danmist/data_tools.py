@@ -12,8 +12,8 @@ import re
 import stat
 import time
 
-# 浏览器自己的缓存目录名（软件窗口 data/webview、抖音 / 网易云登录用的浏览器）：清掉不影响登录和设置
-BROWSER_DIRS = ('webview', 'music-browser', 'douyin-browser', 'desktop-browser')
+# 浏览器自己的缓存目录名（软件窗口 data/webview、抖音 / 网易云登录用的内置窗口或浏览器）：清掉不影响登录和设置
+BROWSER_DIRS = ('webview', 'music-webview', 'douyin-webview', 'music-browser', 'douyin-browser', 'desktop-browser')
 CACHE_NAMES = {'Cache', 'Code Cache', 'GPUCache', 'DawnCache', 'DawnGraphiteCache', 'DawnWebGPUCache', 'GrShaderCache',
                'ShaderCache', 'GraphiteDawnCache', 'CacheStorage', 'ScriptCache', 'Crashpad', 'BrowserMetrics',
                'component_crx_cache', 'extensions_crx_cache', 'Safe Browsing', 'optimization_guide_model_store', 'WasmTtsEngine',
@@ -188,7 +188,8 @@ def clean(app_dir, key, keep=3, days=90, protect=()):
             for name in os.listdir(h):
                 m = DM_RE.match(name)
                 p = os.path.join(h, name)
-                if not m or m.group(1) in protect or not plain(p) or sid_time(m.group(1)) > cutoff:
+                ts = sid_time(m.group(1)) if m else 0
+                if not m or not ts or m.group(1) in protect or not plain(p) or ts > cutoff:
                     continue
                 try:
                     freed += os.path.getsize(p)
@@ -229,6 +230,26 @@ def _merge_by(rows_a, rows_b, key, add, keep_last=()):
     return [out[k] for k in order]
 
 
+def _viewer_row(v):
+    """兼容老存档里少列的情况，补齐成 [uid, name, dm, spend, guard_or_cnt]"""
+    return [v[0], v[1] if len(v) > 1 else '', v[2] if len(v) > 2 else 0,
+            v[3] if len(v) > 3 else 0, v[4] if len(v) > 4 else 0]
+
+
+def _dedupe_events(rows_a, rows_b):
+    """合并两场事件列表：带 id 的按 id 去重，避免重叠时间段重复记两遍"""
+    seen = set()
+    out = []
+    for r in list(rows_a or []) + list(rows_b or []):
+        if isinstance(r, dict) and r.get('id') is not None:
+            k = str(r['id'])
+            if k in seen:
+                continue
+            seen.add(k)
+        out.append(r)
+    return out
+
+
 def merge_summaries(a, b):
     """两场的总结合成一场（a 是先开始的那场，用它的编号）"""
     if b['start'] < a['start']:
@@ -236,13 +257,13 @@ def merge_summaries(a, b):
     flow = {k: round((a.get('flow') or {}).get(k, 0) + (b.get('flow') or {}).get(k, 0), 2)
             for k in set(a.get('flow') or {}) | set(b.get('flow') or {})}
     total = round(sum(flow.values()), 2)
-    va = {v[0]: v for v in a.get('viewers') or [] if isinstance(v, list) and v}
-    vb = {v[0]: v for v in b.get('viewers') or [] if isinstance(v, list) and v}
+    va = {v[0]: _viewer_row(v) for v in a.get('viewers') or [] if isinstance(v, list) and v}
+    vb = {v[0]: _viewer_row(v) for v in b.get('viewers') or [] if isinstance(v, list) and v}
     viewers = []
     for uid in list(va) + [u for u in vb if u not in va]:
         x, y = va.get(uid), vb.get(uid)
         if x and y:
-            viewers.append([uid, y[1], x[2] + y[2], round(x[3] + y[3], 2), x[4] + y[4]])
+            viewers.append([uid, y[1] or x[1], (x[2] or 0) + (y[2] or 0), round((x[3] or 0) + (y[3] or 0), 2), (x[4] or 0) + (y[4] or 0)])
         else:
             viewers.append(list(x or y))
     overlap = len(set(va) & set(vb))
@@ -253,6 +274,9 @@ def merge_summaries(a, b):
     rank = sorted(rank, key=lambda r: -(r.get('spend') or 0))[:100]
     gifts = sorted(_merge_by(a.get('gift_stats'), b.get('gift_stats'), 'name', ('num', 'yuan', 'count')),
                    key=lambda g: -(g.get('yuan') or 0))
+    scs = _dedupe_events(a.get('scs'), b.get('scs'))
+    guards = _dedupe_events(a.get('guards'), b.get('guards'))
+    big_gifts = _dedupe_events(a.get('big_gifts'), b.get('big_gifts'))
     sa, sb = a.get('stats') or {}, b.get('stats') or {}
     stats = {k: max(sa.get(k) or 0, sb.get(k) or 0) if isinstance(sa.get(k, sb.get(k)), (int, float)) else (sb.get(k) or sa.get(k))
              for k in set(sa) | set(sb)}
@@ -260,13 +284,13 @@ def merge_summaries(a, b):
              'total': total, 'income': round(total / 2, 2), 'flow': flow,
              'dm_total': (a.get('dm_total') or 0) + (b.get('dm_total') or 0),
              'user_count': max(len(viewers), (a.get('user_count') or 0) + (b.get('user_count') or 0) - overlap),
-             'sc_count': (a.get('sc_count') or 0) + (b.get('sc_count') or 0),
-             'guard_count': (a.get('guard_count') or 0) + (b.get('guard_count') or 0),
+             'sc_count': max(len(scs), (a.get('sc_count') or 0) + (b.get('sc_count') or 0) - (len(a.get('scs') or []) + len(b.get('scs') or []) - len(scs))),
+             'guard_count': max(len(guards), (a.get('guard_count') or 0) + (b.get('guard_count') or 0) - (len(a.get('guards') or []) + len(b.get('guards') or []) - len(guards))),
              'peak_online': max(a.get('peak_online') or 0, b.get('peak_online') or 0), 'reason': b.get('reason') or a.get('reason') or ''}
     out = {**a, **brief, 'brief': brief, 'stats': stats,
            'outages': (a.get('outages') or []) + (b.get('outages') or []),
-           'rank': rank, 'scs': (a.get('scs') or []) + (b.get('scs') or []), 'guards': (a.get('guards') or []) + (b.get('guards') or []),
-           'gift_stats': gifts, 'big_gifts': (a.get('big_gifts') or []) + (b.get('big_gifts') or []), 'viewers': viewers,
+           'rank': rank, 'scs': scs, 'guards': guards,
+           'gift_stats': gifts, 'big_gifts': big_gifts, 'viewers': viewers,
            'merged': sorted(set((a.get('merged') or []) + (b.get('merged') or []) + [b['id']]))}
     if 'dm_log_count' in a or 'dm_log_count' in b:
         out['dm_log_count'] = (a.get('dm_log_count') or 0) + (b.get('dm_log_count') or 0)
@@ -304,11 +328,18 @@ def merge_sessions(folder, sid_a, sid_b, write_json):
     first, second = (a, b) if m['id'] == a['id'] else (b, a)
     rows = read_dm(folder, first['id']) + read_dm(folder, second['id'])
     if rows:
+        # 重排逐条弹幕序号 i，避免两场拼接后序号从头重复
+        reindexed = []
+        for idx_i, r in enumerate(rows):
+            if isinstance(r, dict) and 'i' in r:
+                r = {**r, 'i': idx_i}
+            reindexed.append(r)
         tmp = os.path.join(folder, first['id'] + '.dm.jsonl.tmp')
         with open(tmp, 'w', encoding='utf-8') as f:
-            for r in rows:
+            for r in reindexed:
                 f.write(json.dumps(r, ensure_ascii=False) + '\n')
         os.replace(tmp, os.path.join(folder, first['id'] + '.dm.jsonl'))
+        m['dm_log_count'] = len(reindexed)
         try:
             os.remove(os.path.join(folder, first['id'] + '.dm.jsonl.gz'))
         except OSError:
@@ -328,4 +359,150 @@ def merge_sessions(folder, sid_a, sid_b, write_json):
         except OSError:
             pass
     return m
+
+
+def _read_json_file(path, default):
+    try:
+        with open(path, encoding='utf-8') as f:
+            v = json.load(f)
+        return v if isinstance(v, type(default)) else default
+    except (OSError, ValueError):
+        return default
+
+
+class DataService:
+    """数据管理、两场合一场、OBS 自定义样式与事件转发接口的服务层（从 server.main 拆出，便于单测）。"""
+
+    def __init__(self, app_dir, port, demo, hub, history, history_lock,
+                 write_json, get_limits, set_limits, log):
+        self.app_dir = app_dir
+        self.port = port
+        self.demo = demo
+        self.hub = hub
+        self.history = history
+        self.history_lock = history_lock
+        self.write_json = write_json
+        self.get_limits = get_limits
+        self.set_limits = set_limits
+        self.log = log
+        self.obs_css_file = os.path.join(app_dir, 'data', 'obs-css.json')
+        self.event_file = os.path.join(app_dir, 'data', 'event-api.json')
+        self.event_cfg = _read_json_file(self.event_file, {})
+        self.hub.event_socks = set()
+
+    def event_token(self):
+        return str(self.event_cfg.get('token') or '')
+
+    def event_on(self):
+        return bool(self.event_cfg.get('on'))
+
+    def event_view(self, include_url=True):
+        on = self.event_on()
+        return {'on': on,
+                'url': f"ws://127.0.0.1:{self.port}/api/events?token={self.event_token()}" if (on and include_url) else '',
+                'clients': len(self.hub.event_socks)}
+
+    def storage_extra(self, rows):
+        keep, warn_gb = self.get_limits()
+        return {'storage': {'rows': rows, 'backup_keep': keep, 'warn_gb': warn_gb}}
+
+    def get_obs_css(self):
+        return _read_json_file(self.obs_css_file, {}).get('css', '')
+
+    def save_obs_css(self, css):
+        css = str(css or '').replace('</', '<\\/')[:20000]  # 只是样式：不让它把 <style> 提前关掉
+        try:
+            self.write_json(self.obs_css_file, {'css': css, 't': int(time.time())})
+        except OSError as e:
+            return False, f'没存上：{e}'
+        self.hub.emit('obs_css', {'css': css})
+        return True, ('已保存，开着的 OBS 页面马上换上' if css.strip() else '已清空自定义样式')
+
+    async def handle_cmd(self, c, local=True):
+        """返回 (ok, 说明, 额外数据)"""
+        import asyncio
+        import secrets
+        cmd = c['cmd']
+        if cmd == 'storage_get':
+            return True, '', self.storage_extra(await asyncio.to_thread(report, self.app_dir))
+        if cmd == 'storage_clean':
+            if not local:
+                return False, '只能在运行雾幕的这台电脑上操作', {}
+            if self.demo:
+                return False, '演示模式不清理', {}
+            protect = (self.hub.state.archive_id,) if getattr(self.hub.state, 'archive_id', '') else ()
+            kind = c['kind']
+
+            def run_clean():
+                if kind == 'dm':
+                    with self.history_lock:
+                        return clean(self.app_dir, kind, int(c.get('keep') or 3), int(c.get('days') or 90), protect)
+                return clean(self.app_dir, kind, int(c.get('keep') or 3), int(c.get('days') or 90), protect)
+            try:
+                freed, note = await asyncio.to_thread(run_clean)
+            except (OSError, ValueError) as e:
+                return False, f'没清成：{e}', {}
+            if kind == 'dm':
+                self.history._dm = (None, None)
+            self.log.info('数据清理（%s）：%s，腾出 %.1f MB', kind, note, freed / 1048576)
+            return True, f'{note}，腾出 {freed / 1048576:.1f} MB', self.storage_extra(await asyncio.to_thread(report, self.app_dir))
+        if cmd == 'storage_set':
+            if not local:
+                return False, '只能在运行雾幕的这台电脑上操作', {}
+            if self.demo:
+                return False, '演示模式不改设置', {}
+            keep, warn_gb = self.get_limits()
+            if 'backup_keep' in c:
+                keep = int(c['backup_keep'])
+            if 'warn_gb' in c:
+                warn_gb = float(c['warn_gb'])
+            try:
+                self.set_limits(keep, warn_gb)
+            except (OSError, SystemExit, ValueError) as e:
+                return False, f'没存上：{e}', {}
+            return True, f'备份留最近 {keep} 份；' + (f'超过 {warn_gb:g} GB 提醒' if warn_gb else '不提醒占用'), {}
+        if cmd == 'hist_merge':
+            if not local:
+                return False, '只能在运行雾幕的这台电脑上操作', {}
+            if self.demo:
+                return False, '演示模式不改历史', {}
+
+            def merge():
+                with self.history_lock:
+                    return merge_sessions(self.history.dir, c['a'], c['b'], self.write_json)
+            try:
+                m = await asyncio.to_thread(merge)
+            except (OSError, ValueError, KeyError) as e:
+                return False, f'没合成：{e}', {}
+            self.history._viewers, self.history._dm = None, (None, None)
+            self.log.info('历史：%s 和 %s 合成了一场', c['a'], c['b'])
+            return True, '两场合成一场了', {'id': m['id']}
+        if cmd == 'obs_css_set':
+            ok, note = self.save_obs_css(c.get('css'))
+            return ok, note, {}
+        if cmd == 'event_api':
+            mutating = 'on' in c or bool(c.get('reset'))
+            if mutating and not local:
+                return False, '只能在运行雾幕的这台电脑上操作', {'event_api': self.event_view(include_url=False)}
+            if not local:
+                return True, '', {'event_api': self.event_view(include_url=False)}
+            if c.get('reset') or not self.event_cfg.get('token'):
+                self.event_cfg['token'] = secrets.token_urlsafe(18)
+                for ws in list(self.hub.event_socks):  # 换了口令：旧的连接断掉
+                    await ws.close()
+                self.hub.event_socks.clear()
+            if 'on' in c:
+                self.event_cfg['on'] = bool(c['on'])
+                if not self.event_cfg['on']:
+                    for ws in list(self.hub.event_socks):
+                        await ws.close()
+                    self.hub.event_socks.clear()
+            if mutating:
+                try:
+                    self.write_json(self.event_file, self.event_cfg)
+                except OSError as e:
+                    return False, f'没存上：{e}', {}
+            note = '' if not mutating else ('事件接口已打开' if self.event_cfg.get('on') else '事件接口已关掉') + ('，口令换新了' if c.get('reset') else '')
+            return True, note, {'event_api': self.event_view(include_url=True)}
+        return False, '不支持', {}
 

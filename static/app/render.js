@@ -3,10 +3,17 @@
 /* ---------- 渲染 ---------- */
 // 弹幕里夹的小表情（[妙]、[哇] 这种）换成图：B 站在每条弹幕里给了图片地址，见过的都记在 EMO 里，旧弹幕也能显示
 const EMO = {};
+function emoSrc(u) {
+  if (!u) return '';
+  if (u.startsWith('/emots/') || u.startsWith('/art/')) return esc(u);
+  if (/^https?:\/\/(?:(?:i[0-2]|s1)\.hdslb\.com|[^/]+\.(?:douyucdn\.cn|msstatic\.com|huya\.com|douyinpic\.com))\//i.test(u))
+    return `img?u=${encodeURIComponent(u)}`;
+  return esc(u);
+}
 function emoText(d) {
   const map = d.emots ? Object.assign(EMO, d.emots) : EMO;
   const s = esc(d.text);
-  return s.includes('[') ? s.replace(/\[[^\[\]\s]{1,12}\]/g, k => map[k] ? `<img class="emo" src="img?u=${encodeURIComponent(map[k])}" alt="${k}" title="${k}">` : k) : s;
+  return s.includes('[') ? s.replace(/\[[^\[\]\s]{1,12}\]/g, k => map[k] ? `<img class="emo" referrerpolicy="no-referrer" src="${emoSrc(map[k])}" alt="${k}" title="${k}">` : k) : s;
 }
 function dmHtml(d) {
   // 禁言提示（2026-11-18）：和 B 站直播间一样，一行粉色小字
@@ -495,26 +502,51 @@ $('giftlist').addEventListener('click', e => {
   rankRange = t.dataset.rr;
   renderGifts();
 });
-// 礼物 / 上舰「已感谢」打勾（2026-11-18）：点一下这一条变淡，再点取消
-const thxBtn = g => S.admin && g.id ? `<button class="gthx${g.thanked ? ' on' : ''}" data-thx="${esc(String(g.id))}" title="${g.thanked ? '已感谢（点一下取消）' : '标成已感谢'}">✓</button>` : '';
+// 礼物 / 上舰「已感谢」打勾（2026-11-18）：点一下这一条变淡，再点取消；合并后的连送一次同步全部子记录
+const thxBtn = g => {
+  const ids = (g._ids && g._ids.length ? g._ids : g.id ? [g.id] : []).map(String);
+  return S.admin && ids.length ? `<button class="gthx${g.thanked ? ' on' : ''}" data-thx="${esc(ids.join(','))}" title="${g.thanked ? '已感谢（点一下取消）' : '标成已感谢'}">✓</button>` : '';
+};
 $('giftlist').addEventListener('click', e => {
   const b = e.target.closest('[data-thx]'); if (!b) return;
   e.stopPropagation();
-  const it = [...S.gifts, ...S.guards].find(x => String(x.id) === b.dataset.thx); if (!it) return;
-  const done = !it.thanked; if (done) it.thanked = true; else delete it.thanked; renderGifts();
-  window._ws?.send(JSON.stringify({ cmd: 'gift_thank', id: String(it.id), done }));
+  const ids = b.dataset.thx.split(',').filter(Boolean);
+  const all = [...S.gifts, ...S.guards];
+  const matched = ids.map(id => all.find(x => String(x.id) === id)).filter(Boolean);
+  if (!matched.length) return;
+  const done = !matched.every(x => !!x.thanked);
+  matched.forEach(it => {
+    if (done) it.thanked = true; else delete it.thanked;
+    window._ws?.send(JSON.stringify({ cmd: 'gift_thank', id: String(it.id), done }));
+  });
+  renderGifts();
 }, true);
 // 礼物合并（2026-11-28，blivechat 那种）：同一个人连着送同一个礼物，10 秒内的合成一条「× 总数」，不刷满礼物栏。
-// 只是显示时合，存的记录不动；下播期间送的不合（每条要单独点感谢）
+// 只是显示时合，存的记录不动；下播期间送的不合（每条要单独点感谢）；中间插了别人的礼物也能合
 function mergeGifts(list) {
   if (!cfg.giftMerge) return list;
-  const out = [];
+  const out = [], recent = new Map();
   for (const g of list) {
-    const last = out[out.length - 1];
-    if (last && !g.blind && !last.blind && g.source !== '下播' && last.source !== '下播' && last.uid === g.uid && last.gift === g.gift
-        && (last.plat || '') === (g.plat || '') && g.t - last.t <= 10 && g.t >= last.t) {
-      out[out.length - 1] = { ...g, num: (last.num || 1) + (g.num || 1), yuan: last.yuan == null || g.yuan == null ? g.yuan : Math.round((last.yuan + g.yuan) * 100) / 100, big: last.big || g.big };
-    } else out.push(g);
+    if (!g.blind && g.source !== '下播') {
+      const key = `${g.uid}\0${g.gift}\0${g.plat || ''}`;
+      const prevIdx = recent.get(key);
+      const prev = prevIdx != null ? out[prevIdx] : null;
+      if (prev && g.t - prev.t <= 10 && g.t >= prev.t) {
+        const ids = [...(prev._ids || (prev.id ? [prev.id] : [])), ...(g.id ? [g.id] : [])];
+        const merged = {
+          ...g,
+          num: (prev.num || 1) + (g.num || 1),
+          yuan: prev.yuan == null || g.yuan == null ? g.yuan : Math.round((prev.yuan + g.yuan) * 100) / 100,
+          big: prev.big || g.big,
+          thanked: !!prev.thanked && !!g.thanked,
+          _ids: ids,
+        };
+        out[prevIdx] = merged;
+        continue;
+      }
+      recent.set(key, out.length);
+    }
+    out.push(g);
   }
   return out;
 }

@@ -120,9 +120,38 @@ class DataToolsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             data_tools.merge_sessions(self.h, a, a, writer)
 
+    def test_clean_skips_invalid_sid_timestamp(self):
+        bad = os.path.join(self.h, '99999999-9999.dm.jsonl')
+        write(bad, b'{"t":1}\n')
+        data_tools.clean(self.app, 'dm', days=0)
+        self.assertTrue(os.path.exists(bad))
 
-if __name__ == '__main__':
-    unittest.main()
+    def test_merge_dedupes_events_reindexes_dm_and_handles_short_viewers(self):
+        a, b = '20261127-2000-aaaaaaaaaaaa', '20261127-2030-bbbbbbbbbbbb'
+        sa = summary(a, 1000, 2000, dm=2, viewers=[[1, '甲'], [2, '乙', 1, 0, 1]])
+        sa['scs'] = [{'id': 'sc1', 'price': 30, 'text': 'hi'}]
+        sa['sc_count'] = 1
+        sa['guards'] = [{'id': 'g1', 'uid': 1}]
+        sa['guard_count'] = 1
+        sb = summary(b, 2001, 3000, dm=2, viewers=[[1, '甲新名', 3, 2.5, 1]])
+        sb['scs'] = [{'id': 'sc1', 'price': 30, 'text': 'hi'}, {'id': 'sc2', 'price': 50, 'text': 'yo'}]
+        sb['sc_count'] = 2
+        sb['guards'] = [{'id': 'g1', 'uid': 1}]
+        sb['guard_count'] = 1
+        wj(os.path.join(self.h, a + '.json'), sa)
+        wj(os.path.join(self.h, b + '.json'), sb)
+        write(os.path.join(self.h, a + '.dm.jsonl'), '{"i":0,"t":1,"text":"a0"}\n{"i":1,"t":2,"text":"a1"}\n'.encode())
+        write(os.path.join(self.h, b + '.dm.jsonl'), '{"i":0,"t":3,"text":"b0"}\n{"i":1,"t":4,"text":"b1"}\n'.encode())
+        m = data_tools.merge_sessions(self.h, a, b, wj)
+        v = {x[0]: x for x in m['viewers']}
+        self.assertEqual(v[1], [1, '甲新名', 3, 2.5, 1])
+        self.assertEqual([x['id'] for x in m['scs']], ['sc1', 'sc2'])
+        self.assertEqual(m['sc_count'], 2)
+        self.assertEqual([x['id'] for x in m['guards']], ['g1'])
+        self.assertEqual(m['guard_count'], 1)
+        self.assertEqual(m['dm_log_count'], 4)
+        rows = data_tools.read_dm(self.h, a)
+        self.assertEqual([r['i'] for r in rows], [0, 1, 2, 3])
 
 
 class KeywordTests(unittest.TestCase):
@@ -147,3 +176,76 @@ class KeywordTests(unittest.TestCase):
             self.assertEqual(len(kw.match({'uid': 3, 'name': '丙', 'text': '签到'}, now=2000)), 1)
             with self.assertRaises(ValueError):
                 kw.set([{'words': ['x'], 'reply': ''}])
+
+    def test_fit_danmaku_shortens_long_name(self):
+        import keywords
+        self.assertEqual(keywords.fit_danmaku('欢迎 {name} 来到直播间', '小鱼'), '欢迎 小鱼 来到直播间')
+        out = keywords.fit_danmaku('欢迎 {name} 来到直播间，祝开心', '名字超级无敌特别长的观众一号')
+        self.assertLessEqual(len(out), 20)
+        self.assertTrue(out.startswith('欢迎 '))
+        self.assertTrue(out.endswith('来到直播间，祝开心'))
+
+
+class VoiceTrainTests(unittest.TestCase):
+    def test_stop_process_terminates_running_child(self):
+        import subprocess
+        import voice_train
+        voice_train.stop_process(None)
+        p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])
+        self.assertIsNone(p.poll())
+        voice_train.stop_process(p, timeout=3)
+        self.assertIsNotNone(p.poll())
+
+
+class DataServiceTests(unittest.TestCase):
+    """DataService 权限边界与服务层单测"""
+
+    def test_remote_admin_blocked_from_local_mutations_and_event_token(self):
+        import asyncio
+        import logging
+        import threading
+        import types
+
+        with tempfile.TemporaryDirectory() as app:
+            emitted = []
+            hub = types.SimpleNamespace(state=types.SimpleNamespace(archive_id=''), emit=lambda k, d: emitted.append((k, d)))
+            hist = types.SimpleNamespace(dir=os.path.join(app, 'data', 'history', '1'), _viewers=1, _dm=('a', 'b'))
+            limits = [14, 2.0]
+
+            def set_limits(k, w):
+                limits[:] = [k, w]
+
+            svc = data_tools.DataService(
+                app, 8373, False, hub, hist, threading.Lock(),
+                wj, lambda: tuple(limits), set_limits, logging.getLogger('test'),
+            )
+            # 本机打开事件接口后，本机能拿到 token，远端拿不到 token 也改不了开关
+            ok, _, extra = asyncio.run(svc.handle_cmd({'cmd': 'event_api', 'on': True}, local=True))
+            self.assertTrue(ok)
+            self.assertIn('token=', extra['event_api']['url'])
+
+            ok_r, _, extra_r = asyncio.run(svc.handle_cmd({'cmd': 'event_api'}, local=False))
+            self.assertTrue(ok_r)
+            self.assertTrue(extra_r['event_api']['on'])
+            self.assertEqual(extra_r['event_api']['url'], '')
+
+            ok_mut, msg_mut, _ = asyncio.run(svc.handle_cmd({'cmd': 'event_api', 'on': False}, local=False))
+            self.assertFalse(ok_mut)
+            self.assertIn('这台电脑', msg_mut)
+
+            for cmd in (
+                {'cmd': 'storage_clean', 'kind': 'img'},
+                {'cmd': 'storage_set', 'backup_keep': 2},
+                {'cmd': 'hist_merge', 'a': '20261127-2000', 'b': '20261127-2030'},
+            ):
+                ok_c, _, _ = asyncio.run(svc.handle_cmd(cmd, local=False))
+                self.assertFalse(ok_c)
+
+            ok_css, _, _ = asyncio.run(svc.handle_cmd({'cmd': 'obs_css_set', 'css': '.it{color:red}</style>'}, local=False))
+            self.assertTrue(ok_css)
+            self.assertNotIn('</style>', svc.get_obs_css())
+            self.assertEqual(emitted[-1][0], 'obs_css')
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -181,11 +181,12 @@ COMMAND_FIELDS = {
     'update_check': set(), 'update_download': set(), 'update_restart': set(), 'open_mode': {'mode'}, 'close_mode': {'mode'}, 'autostart': {'on'}, 'make_shortcut': set(),
     'storage_get': set(), 'storage_clean': {'kind', 'keep', 'days'}, 'storage_set': {'backup_keep', 'warn_gb'}, 'hist_merge': {'a', 'b'},
     'obs_css_set': {'css'}, 'event_api': {'on', 'reset'}, 'kw_set': {'rules'},
+    'emots_set': {'items'}, 'announce_set': {'on', 'interval', 'min_dm', 'only_live', 'lines'},
     'train_check': {'folder'}, 'train_install': {'folder', 'kind'}, 'train_cancel': set(), 'train_use': {'folder'},
     'train_webui': set(), 'train_scan': set(), 'train_api': set(),
     'train_import': {'name', 'ref_audio', 'ref_text', 'ref_lang', 'gpt', 'sovits'},
     'music_rules': {'on', 'mode', 'src', 'need_ok', 'skip', 'max', 'medal', 'guard', 'wealth', 'follow', 'maxdur', 'reply', 'idle', 'idle_list', 'vol',
-                    'fallback', 'cd_user', 'cd_song', 'norm', 'bili'},
+                    'fallback', 'cd_user', 'cd_song', 'norm', 'bili', 'skip_votes', 'pri_guard', 'pri_yuan', 'ban_songs', 'ban_artists', 'ban_users'},
     'music_next': set(), 'music_ok': {'id'}, 'music_del': {'id'}, 'music_top': {'id'},
     'music_vol': {'vol'}, 'music_add': {'text'}, 'music_alts': {'id'}, 'music_swap': {'id', 'sid'}, 'music_weblogin': {'src'}, 'music_move': {'id', 'before'},
     'music_qr': {'src'}, 'music_poll': {'src', 'key'}, 'music_logout': {'src'}, 'music_cookie': {'src', 'cookie'},
@@ -316,6 +317,18 @@ def validate_command(c, clean_rules):
         import keywords
         try:
             keywords.clean_rules(c.get('rules'))
+        except ValueError as e:
+            raise InputError(str(e))
+    elif cmd == 'emots_set':
+        import live_extras
+        try:
+            live_extras.clean_emots(c.get('items'))
+        except ValueError as e:
+            raise InputError(str(e))
+    elif cmd == 'announce_set':
+        import live_extras
+        try:
+            live_extras.clean_announce(c)
         except ValueError as e:
             raise InputError(str(e))
     elif cmd == 'obs_css_set':
