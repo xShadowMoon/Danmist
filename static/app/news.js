@@ -418,9 +418,9 @@ document.addEventListener('click', e => {
 function drawEv(v) {
   if (!$('evbox')) return;
   $('evon').checked = !!v.on;
-  $('evrow').hidden = !v.on;
+  $('evrow').hidden = !(v.on && v.url);
   $('evurl').value = v.url || '';
-  $('evclients').textContent = v.on ? (v.clients ? `现在有 ${v.clients} 个程序连着` : '还没有程序连上') : '';
+  $('evclients').textContent = v.on ? (!v.url ? '接口开着（地址只能在运行雾幕的电脑上看）' : v.clients ? `现在有 ${v.clients} 个程序连着` : '还没有程序连上') : '';
 }
 document.addEventListener('click', e => {
   if (e.target.id === 'evcopy') navigator.clipboard?.writeText($('evurl').value).then(() => note('已复制', true)).catch(() => $('evurl').select());

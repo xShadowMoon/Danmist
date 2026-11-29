@@ -741,16 +741,39 @@ function giftHtml(g) {
 }
 function showGift(g) {
   if (!opt.gifts || g.gm_ok === false || (g.yuan != null && g.yuan < opt.giftMin)) return;
-  // 连击：同一个礼物的那条还在屏幕上就只改数量，跳一下
-  const old = $list.querySelector(`[data-k="g${CSS.escape(String(g.id))}"]`);
+  const now = Number(g.t) || Math.floor(Date.now() / 1000);
+  // 连击：同一个礼物的那条还在屏幕上就只改数量，跳一下；开了合并时同一个人 10 秒内连送同一个礼物也合在一起
+  let old = $list.querySelector(`[data-k="g${CSS.escape(String(g.id))}"]`), merged = g;
+  if (!old && opt.merge && !g.blind) {
+    for (let el = $list.lastElementChild; el; el = el.previousElementSibling) {
+      if (el.dataset.gkey === `${g.uid}\0${g.gift}\0${g.plat || ''}` && now - Number(el.dataset.gt || 0) <= 10 && now >= Number(el.dataset.gt || 0)) {
+        old = el;
+        const prevNum = Number(el.dataset.gnum || 0), prevYuan = el.dataset.gyuan === '' ? null : Number(el.dataset.gyuan);
+        merged = { ...g, num: prevNum + (Number(g.num) || 1),
+          yuan: prevYuan == null || g.yuan == null ? g.yuan : Math.round((prevYuan + Number(g.yuan)) * 100) / 100 };
+        break;
+      }
+    }
+  }
+  const big = merged.big ?? (merged.yuan != null && merged.yuan >= 50);
   if (old) {
-    old.innerHTML = giftHtml(g);
+    old.dataset.k = 'g' + merged.id;
+    old.dataset.gt = String(now);
+    old.dataset.gnum = String(merged.num || 1);
+    old.dataset.gyuan = merged.yuan == null ? '' : String(merged.yuan);
+    old.classList.toggle('big', !!big);
+    old.innerHTML = giftHtml(merged);
     bump(old.querySelector('.num'));
     $list.append(old);  // 挪到最下面（最新）
     return;
   }
-  const big = g.big ?? g.yuan >= 50;
-  add(giftHtml(g), (LUNA ? 'lcard ' : XW ? 'xgift ' : '') + 'gift' + (big ? ' big' : '') + (g.guard ? ' g' + g.guard : ''), 'g' + g.id, big ? 2 : 1);
+  const el = add(giftHtml(merged), (LUNA ? 'lcard ' : XW ? 'xgift ' : '') + 'gift' + (big ? ' big' : '') + (merged.guard ? ' g' + merged.guard : ''), 'g' + merged.id, big ? 2 : 1);
+  if (!merged.blind) {
+    el.dataset.gkey = `${merged.uid}\0${merged.gift}\0${merged.plat || ''}`;
+    el.dataset.gt = String(now);
+    el.dataset.gnum = String(merged.num || 1);
+    el.dataset.gyuan = merged.yuan == null ? '' : String(merged.yuan);
+  }
 }
 const hexRgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)).join(' ');
 function showSc(s) {

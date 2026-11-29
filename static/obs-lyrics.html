@@ -80,6 +80,10 @@ function setSong(name, lyrics, elapsed) {
   if (name === song && rows.length) { if (typeof elapsed === 'number' && Math.abs((Date.now() - since) / 1000 - elapsed) > 1) since = Date.now() - elapsed * 1000; return; }
   song = name || ''; rows = parse(lyrics); since = typeof elapsed === 'number' ? Date.now() - elapsed * 1000 : Date.now(); draw();
 }
+function userCss(css) { let el = document.getElementById('usercss'); if (!el) { el = document.createElement('style'); el.id = 'usercss'; document.head.appendChild(el); } el.textContent = css || ''; }
+const cssApi = location.pathname.replace(/[^/]*$/, '') + 'api/obs_css' + (P.get('key') ? '?key=' + encodeURIComponent(P.get('key')) : '');
+const loadCss = () => fetch(cssApi, { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(j => j && userCss(j.css)).catch(() => {});
+loadCss();
 async function poll() {
   try {
     const j = await (await fetch('api/lyrics/now', { cache: 'no-store' })).json();
@@ -87,7 +91,7 @@ async function poll() {
   } catch {}
 }
 if (opt.demo) setSong('晴天（示例）', '故事的小黄花\n从出生那年就飘着\n童年的荡秋千\n随记忆一直晃到现在\nRe So So Si Do Si La\nSo La Si Si Si Si La Si La So\n吹着前奏望着天空\n我想起花瓣试着掉落');
-else { poll(); setInterval(poll, 3000); }
+else { poll(); setInterval(poll, 3000); setInterval(loadCss, 15000); }
 setInterval(tick, 250);
 </script>
 </body>

@@ -54,7 +54,10 @@ setInterval(() => {
   const p = Math.max(0, Math.min(1, (Date.now() / 1000 + skew - now.start) / now.dur));
   $('bar').firstElementChild.style.transform = `scaleX(${p})`;
 }, 1000);
+function userCss(css) { let el = document.getElementById('usercss'); if (!el) { el = document.createElement('style'); el.id = 'usercss'; document.head.appendChild(el); } el.textContent = css || ''; }
+fetch(location.pathname.replace(/[^/]*$/, '') + 'api/obs_css' + (P.get('key') ? '?key=' + encodeURIComponent(P.get('key')) : ''), { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(j => j && userCss(j.css)).catch(() => {});
 function handle(type, data) {
+  if (type === 'obs_css') { userCss(data?.css); return; }
   if (type === 'snapshot') data = data.music;
   else if (type !== 'music') return;
   if (!data) return;
@@ -67,8 +70,8 @@ function connect() {
   const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + location.pathname.replace(/[^/]*$/, '') + 'ws?client=obs-music');
   ws.onopen = () => { retry = 0; };
   ws.onclose = () => setTimeout(connect, Math.min(30000, 2000 * 2 ** retry++));
-  // 只关心放歌：别的消息看一眼类型就丢掉，不解析整条
-  ws.onmessage = ev => { if (!/^\{"type": ?"(snapshot|music)"/.test(ev.data)) return; const m = JSON.parse(ev.data); handle(m.type, m.data); };
+  // 只关心放歌和自定义样式：别的消息看一眼类型就丢掉，不解析整条
+  ws.onmessage = ev => { if (!/^\{"type": ?"(snapshot|music|obs_css)"/.test(ev.data)) return; const m = JSON.parse(ev.data); handle(m.type, m.data); };
 }
 connect();
 </script>

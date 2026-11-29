@@ -158,9 +158,23 @@ def start_api(root, port=9880):
     """在后台开 GPT-SoVITS 的合成接口（api_v2.py），雾幕朗读要它。返回进程"""
     if not os.path.isfile(os.path.join(root, 'api_v2.py')):
         raise ValueError('这个文件夹里没有 api_v2.py')
-    log = open(os.path.join(root, 'danmist-api.log'), 'ab')
-    return subprocess.Popen([python_of(root), 'api_v2.py', '-a', '127.0.0.1', '-p', str(port)], cwd=root,
-                            stdout=log, stderr=log, creationflags=NO_WINDOW)
+    with open(os.path.join(root, 'danmist-api.log'), 'ab') as log:
+        return subprocess.Popen([python_of(root), 'api_v2.py', '-a', '127.0.0.1', '-p', str(port)], cwd=root,
+                                stdout=log, stderr=log, creationflags=NO_WINDOW)
+
+
+def stop_process(proc, timeout=5):
+    """雾幕退出时把雾幕自己拉起的 GPT-SoVITS 合成进程停掉，不留着占显存"""
+    if proc is None or proc.poll() is not None:
+        return
+    try:
+        proc.terminate()
+        proc.wait(timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired):
+        try:
+            proc.kill()
+        except OSError:
+            pass
 
 
 class Installer:
@@ -204,13 +218,18 @@ class Installer:
         async with session.get(url, headers=headers, timeout=aiohttp.ClientTimeout(total=None, sock_connect=15, sock_read=60)) as r:
             if have and r.status == 200:
                 have = 0  # 不支持接着下：从头来
+            elif have and r.status == 206:
+                cr = r.headers.get('Content-Range', '')
+                m = re.match(r'^bytes\s+(\d+)-(\d+)/(\d+|\*)$', cr.strip(), re.I)
+                if not m or int(m.group(1)) != have:
+                    raise ValueError('断点续传位置对不上，换源重试')
             elif r.status not in (200, 206):
                 raise ValueError(f'下载地址回了 {r.status}')
             total = have + int(r.headers.get('Content-Length') or 0) or size
             t0, last, done = time.time(), 0.0, have
             with open(part, 'ab' if have else 'wb') as f:
                 async for chunk in r.content.iter_chunked(1 << 20):
-                    f.write(chunk)
+                    await asyncio.to_thread(f.write, chunk)
                     done += len(chunk)
                     if time.time() - last > 1:
                         last = time.time()
@@ -235,8 +254,12 @@ class Installer:
                 if r.status != 200:
                     raise ValueError('解压工具下不下来，看看网络')
                 data = await r.read()
-            with open(sz, 'wb') as f:
+            if len(data) < 100_000 or len(data) > 5_000_000 or not data.startswith(b'MZ'):
+                raise ValueError('下载到的解压工具不对，检查网络或代理后重试')
+            sz_part = sz + '.part'
+            with open(sz_part, 'wb') as f:
                 f.write(data)
+            os.replace(sz_part, sz)
         archive = os.path.join(folder, name)
         if not os.path.isfile(archive):
             progress({'stage': 'probe', 'pct': 0, 'msg': '在测哪个下载源快'})

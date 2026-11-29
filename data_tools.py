@@ -188,7 +188,8 @@ def clean(app_dir, key, keep=3, days=90, protect=()):
             for name in os.listdir(h):
                 m = DM_RE.match(name)
                 p = os.path.join(h, name)
-                if not m or m.group(1) in protect or not plain(p) or sid_time(m.group(1)) > cutoff:
+                ts = sid_time(m.group(1)) if m else 0
+                if not m or not ts or m.group(1) in protect or not plain(p) or ts > cutoff:
                     continue
                 try:
                     freed += os.path.getsize(p)
@@ -229,6 +230,26 @@ def _merge_by(rows_a, rows_b, key, add, keep_last=()):
     return [out[k] for k in order]
 
 
+def _viewer_row(v):
+    """兼容老存档里少列的情况，补齐成 [uid, name, dm, spend, guard_or_cnt]"""
+    return [v[0], v[1] if len(v) > 1 else '', v[2] if len(v) > 2 else 0,
+            v[3] if len(v) > 3 else 0, v[4] if len(v) > 4 else 0]
+
+
+def _dedupe_events(rows_a, rows_b):
+    """合并两场事件列表：带 id 的按 id 去重，避免重叠时间段重复记两遍"""
+    seen = set()
+    out = []
+    for r in list(rows_a or []) + list(rows_b or []):
+        if isinstance(r, dict) and r.get('id') is not None:
+            k = str(r['id'])
+            if k in seen:
+                continue
+            seen.add(k)
+        out.append(r)
+    return out
+
+
 def merge_summaries(a, b):
     """两场的总结合成一场（a 是先开始的那场，用它的编号）"""
     if b['start'] < a['start']:
@@ -236,13 +257,13 @@ def merge_summaries(a, b):
     flow = {k: round((a.get('flow') or {}).get(k, 0) + (b.get('flow') or {}).get(k, 0), 2)
             for k in set(a.get('flow') or {}) | set(b.get('flow') or {})}
     total = round(sum(flow.values()), 2)
-    va = {v[0]: v for v in a.get('viewers') or [] if isinstance(v, list) and v}
-    vb = {v[0]: v for v in b.get('viewers') or [] if isinstance(v, list) and v}
+    va = {v[0]: _viewer_row(v) for v in a.get('viewers') or [] if isinstance(v, list) and v}
+    vb = {v[0]: _viewer_row(v) for v in b.get('viewers') or [] if isinstance(v, list) and v}
     viewers = []
     for uid in list(va) + [u for u in vb if u not in va]:
         x, y = va.get(uid), vb.get(uid)
         if x and y:
-            viewers.append([uid, y[1], x[2] + y[2], round(x[3] + y[3], 2), x[4] + y[4]])
+            viewers.append([uid, y[1] or x[1], (x[2] or 0) + (y[2] or 0), round((x[3] or 0) + (y[3] or 0), 2), (x[4] or 0) + (y[4] or 0)])
         else:
             viewers.append(list(x or y))
     overlap = len(set(va) & set(vb))
@@ -253,6 +274,9 @@ def merge_summaries(a, b):
     rank = sorted(rank, key=lambda r: -(r.get('spend') or 0))[:100]
     gifts = sorted(_merge_by(a.get('gift_stats'), b.get('gift_stats'), 'name', ('num', 'yuan', 'count')),
                    key=lambda g: -(g.get('yuan') or 0))
+    scs = _dedupe_events(a.get('scs'), b.get('scs'))
+    guards = _dedupe_events(a.get('guards'), b.get('guards'))
+    big_gifts = _dedupe_events(a.get('big_gifts'), b.get('big_gifts'))
     sa, sb = a.get('stats') or {}, b.get('stats') or {}
     stats = {k: max(sa.get(k) or 0, sb.get(k) or 0) if isinstance(sa.get(k, sb.get(k)), (int, float)) else (sb.get(k) or sa.get(k))
              for k in set(sa) | set(sb)}
@@ -260,13 +284,13 @@ def merge_summaries(a, b):
              'total': total, 'income': round(total / 2, 2), 'flow': flow,
              'dm_total': (a.get('dm_total') or 0) + (b.get('dm_total') or 0),
              'user_count': max(len(viewers), (a.get('user_count') or 0) + (b.get('user_count') or 0) - overlap),
-             'sc_count': (a.get('sc_count') or 0) + (b.get('sc_count') or 0),
-             'guard_count': (a.get('guard_count') or 0) + (b.get('guard_count') or 0),
+             'sc_count': max(len(scs), (a.get('sc_count') or 0) + (b.get('sc_count') or 0) - (len(a.get('scs') or []) + len(b.get('scs') or []) - len(scs))),
+             'guard_count': max(len(guards), (a.get('guard_count') or 0) + (b.get('guard_count') or 0) - (len(a.get('guards') or []) + len(b.get('guards') or []) - len(guards))),
              'peak_online': max(a.get('peak_online') or 0, b.get('peak_online') or 0), 'reason': b.get('reason') or a.get('reason') or ''}
     out = {**a, **brief, 'brief': brief, 'stats': stats,
            'outages': (a.get('outages') or []) + (b.get('outages') or []),
-           'rank': rank, 'scs': (a.get('scs') or []) + (b.get('scs') or []), 'guards': (a.get('guards') or []) + (b.get('guards') or []),
-           'gift_stats': gifts, 'big_gifts': (a.get('big_gifts') or []) + (b.get('big_gifts') or []), 'viewers': viewers,
+           'rank': rank, 'scs': scs, 'guards': guards,
+           'gift_stats': gifts, 'big_gifts': big_gifts, 'viewers': viewers,
            'merged': sorted(set((a.get('merged') or []) + (b.get('merged') or []) + [b['id']]))}
     if 'dm_log_count' in a or 'dm_log_count' in b:
         out['dm_log_count'] = (a.get('dm_log_count') or 0) + (b.get('dm_log_count') or 0)
@@ -304,11 +328,18 @@ def merge_sessions(folder, sid_a, sid_b, write_json):
     first, second = (a, b) if m['id'] == a['id'] else (b, a)
     rows = read_dm(folder, first['id']) + read_dm(folder, second['id'])
     if rows:
+        # 重排逐条弹幕序号 i，避免两场拼接后序号从头重复
+        reindexed = []
+        for idx_i, r in enumerate(rows):
+            if isinstance(r, dict) and 'i' in r:
+                r = {**r, 'i': idx_i}
+            reindexed.append(r)
         tmp = os.path.join(folder, first['id'] + '.dm.jsonl.tmp')
         with open(tmp, 'w', encoding='utf-8') as f:
-            for r in rows:
+            for r in reindexed:
                 f.write(json.dumps(r, ensure_ascii=False) + '\n')
         os.replace(tmp, os.path.join(folder, first['id'] + '.dm.jsonl'))
+        m['dm_log_count'] = len(reindexed)
         try:
             os.remove(os.path.join(folder, first['id'] + '.dm.jsonl.gz'))
         except OSError:

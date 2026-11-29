@@ -2999,8 +2999,10 @@ async def main():
         if item.get('emoticon') or item.get('kind') or item.get('uid') in s.bot_uids or (s.room.get('uid') and item.get('uid') == s.room.get('uid')):
             return  # 表情、系统消息、机器人、主播自己不算（免得自己回自己）
         for rule, text in hub.keywords.match(item):
-            if rule['say']:
-                asyncio.ensure_future(auto_say(text, item.get('uid') or 0, item.get('dmid') or '', ''))
+            if rule['say'] and not item.get('plat'):  # 其他平台（斗鱼/虎牙/抖音）的弹幕不往 B 站回
+                say_text = keywords.fit_danmaku(rule['reply'], item.get('name') or '')
+                if say_text:
+                    asyncio.ensure_future(auto_say(say_text, item.get('uid') or 0, item.get('dmid') or '', ''))
             if rule['read']:
                 hub.emit_admin('kw_read', {'text': text})
     hub.bus.on('dm', keyword_hit)
@@ -3242,31 +3244,44 @@ async def main():
     event_cfg = read_json_file(event_file, {})
     hub.event_socks = set()
 
-    def event_view():
+    def event_view(include_url=True):
         on = bool(event_cfg.get('on'))
-        return {'on': on, 'url': f"ws://127.0.0.1:{args.port}/api/events?token={event_cfg.get('token', '')}" if on else '',
+        return {'on': on, 'url': f"ws://127.0.0.1:{args.port}/api/events?token={event_cfg.get('token', '')}" if (on and include_url) else '',
                 'clients': len(hub.event_socks)}
 
     def storage_extra(rows):
         return {'storage': {'rows': rows, 'backup_keep': BACKUP_KEEP, 'warn_gb': STORAGE_WARN_GB}}
 
-    async def data_cmd(c):
+    async def data_cmd(c, local=True):
         """返回 (ok, 说明, 额外数据)"""
         global BACKUP_KEEP, STORAGE_WARN_GB
         cmd = c['cmd']
         if cmd == 'storage_get':
             return True, '', storage_extra(await asyncio.to_thread(data_tools.report, DIR))
         if cmd == 'storage_clean':
+            if not local:
+                return False, '只能在运行雾幕的这台电脑上操作', {}
             if args.demo:
                 return False, '演示模式不清理', {}
             protect = (hub.state.archive_id,) if getattr(hub.state, 'archive_id', '') else ()
+            kind = c['kind']
+
+            def run_clean():
+                if kind == 'dm':
+                    with history_maintenance.HISTORY_LOCK:
+                        return data_tools.clean(DIR, kind, int(c.get('keep') or 3), int(c.get('days') or 90), protect)
+                return data_tools.clean(DIR, kind, int(c.get('keep') or 3), int(c.get('days') or 90), protect)
             try:
-                freed, note = await asyncio.to_thread(data_tools.clean, DIR, c['kind'], int(c.get('keep') or 3), int(c.get('days') or 90), protect)
+                freed, note = await asyncio.to_thread(run_clean)
             except (OSError, ValueError) as e:
                 return False, f'没清成：{e}', {}
-            log.info('数据清理（%s）：%s，腾出 %.1f MB', c['kind'], note, freed / 1048576)
+            if kind == 'dm':
+                history._dm = (None, None)
+            log.info('数据清理（%s）：%s，腾出 %.1f MB', kind, note, freed / 1048576)
             return True, f'{note}，腾出 {freed / 1048576:.1f} MB', storage_extra(await asyncio.to_thread(data_tools.report, DIR))
         if cmd == 'storage_set':
+            if not local:
+                return False, '只能在运行雾幕的这台电脑上操作', {}
             if args.demo:
                 return False, '演示模式不改设置', {}
             if 'backup_keep' in c:
@@ -3281,6 +3296,8 @@ async def main():
                 return False, f'没存上：{e}', {}
             return True, f'备份留最近 {BACKUP_KEEP} 份；' + (f'超过 {STORAGE_WARN_GB:g} GB 提醒' if STORAGE_WARN_GB else '不提醒占用'), {}
         if cmd == 'hist_merge':
+            if not local:
+                return False, '只能在运行雾幕的这台电脑上操作', {}
             if args.demo:
                 return False, '演示模式不改历史', {}
 
@@ -3298,6 +3315,11 @@ async def main():
             ok, note = save_obs_css(c.get('css'))
             return ok, note, {}
         if cmd == 'event_api':
+            mutating = 'on' in c or bool(c.get('reset'))
+            if mutating and not local:
+                return False, '只能在运行雾幕的这台电脑上操作', {'event_api': event_view(include_url=False)}
+            if not local:
+                return True, '', {'event_api': event_view(include_url=False)}
             if c.get('reset') or not event_cfg.get('token'):
                 event_cfg['token'] = secrets.token_urlsafe(18)
                 for ws in list(hub.event_socks):  # 换了口令：旧的连接断掉
@@ -3309,13 +3331,13 @@ async def main():
                     for ws in list(hub.event_socks):
                         await ws.close()
                     hub.event_socks.clear()
-            if 'on' in c or c.get('reset'):
+            if mutating:
                 try:
                     write_json(event_file, event_cfg)
                 except OSError as e:
                     return False, f'没存上：{e}', {}
-            note = '' if 'on' not in c and not c.get('reset') else ('事件接口已打开' if event_cfg.get('on') else '事件接口已关掉') + ('，口令换新了' if c.get('reset') else '')
-            return True, note, {'event_api': event_view()}
+            note = '' if not mutating else ('事件接口已打开' if event_cfg.get('on') else '事件接口已关掉') + ('，口令换新了' if c.get('reset') else '')
+            return True, note, {'event_api': event_view(include_url=True)}
         return False, '不支持', {}
 
     def save_obs_css(css):
@@ -3709,7 +3731,7 @@ async def main():
                             await ws.send_json({'type': 'result', 'data': {**operation_info(c), 'ok': ok, 'msg': note, **extra}})
                             continue
                         if cmd in ('storage_get', 'storage_clean', 'storage_set', 'hist_merge', 'obs_css_set', 'event_api'):
-                            ok, note, extra = await data_cmd(c)
+                            ok, note, extra = await data_cmd(c, local=local)
                             await ws.send_json({'type': 'result', 'data': {**operation_info(c), 'ok': ok, 'msg': note, **extra}})
                             continue
                         if cmd == 'tpre_set':
@@ -5046,10 +5068,20 @@ async def main():
         write_json(args.config, conf)
         voice_box[0] = AIVoice(av)
 
+    def gsv_base_url():
+        u = str(getattr(voice_box[0], 'url', '') or '').rstrip('/')
+        if u.startswith(('http://127.0.0.1:', 'http://localhost:')):
+            return u
+        return 'http://127.0.0.1:9880'
+
     async def gsv_up():
+        base = gsv_base_url()
         try:
-            async with bare.get('http://127.0.0.1:9880/docs', timeout=aiohttp.ClientTimeout(total=3)) as r:
-                return r.status < 500
+            async with bare.get(f'{base}/openapi.json', timeout=aiohttp.ClientTimeout(total=3)) as r:
+                if r.status == 200:
+                    body = await r.text()
+                    return '"/tts"' in body or '/set_gpt_weights' in body
+                return False
         except (aiohttp.ClientError, asyncio.TimeoutError, OSError):
             return False
 
@@ -5058,7 +5090,9 @@ async def main():
         if await gsv_up():
             return True
         if gsv_api[0] is None or gsv_api[0].poll() is not None:
-            gsv_api[0] = await asyncio.to_thread(voice_train.start_api, root)
+            m = re.search(r':(\d+)$', gsv_base_url())
+            port = int(m.group(1)) if m else 9880
+            gsv_api[0] = await asyncio.to_thread(voice_train.start_api, root, port)
         for _ in range(60):
             await asyncio.sleep(2)
             if await gsv_up():
@@ -5418,6 +5452,8 @@ async def main():
         raise
     finally:
         hub.stopping = True
+        trainer.cancel()
+        voice_train.stop_process(gsv_api[0])
         state.save()
         hub.dmlog.flush()
         for t in tasks:
