@@ -36,6 +36,17 @@ class StateTests(unittest.TestCase):
                 nw.carry_over_storage()  # 已经有了就不再覆盖
                 self.assertEqual(open(os.path.join(new, '000003.log')).read(), 'x')
 
+    def test_parse_colorref_and_hotkeys(self):
+        self.assertEqual(nw.parse_colorref('#112233'), 0x00332211)
+        self.assertEqual(nw.parse_colorref('#0c131d'), 0x001D130C)
+        self.assertEqual(nw.parse_colorref('#abc'), 0x00CCBBAA)
+        self.assertIsNone(nw.parse_colorref(''))
+        self.assertIsNone(nw.parse_colorref('not-a-color'))
+        actions = [spec[3] for spec in nw.HOTKEY_SPECS]
+        self.assertEqual(actions, ['music_next', 'tts_toggle', 'pop_toggle', 'pop_through'])
+        hk = nw.GlobalHotkeys(lambda a: None)
+        hk.stop()  # 未启动时调用 stop 应安全无报错
+
 
 if __name__ == '__main__':
     unittest.main()

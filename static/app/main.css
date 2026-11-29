@@ -1626,3 +1626,13 @@ body.touring #spot { transition: opacity .3s, left .2s, top .2s, width .2s, heig
 .trimp { border-top: 1px solid var(--line-soft); margin-top: 8px; padding-top: 8px; }
 .trimp select { max-width: 100%; }
 #trainbox [hidden], #evbox [hidden], #databox [hidden] { display: none !important; }  /* .chips 的 display 会盖掉 hidden */
+/* 桌面客户端增强（2026-11-29 路线 A）：悬浮弹幕小窗透明度/游戏穿透 + 全局快捷键说明 */
+.popctl { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+.popctl[hidden] { display: none !important; }
+.popctl input[type=range] { width: 64px; height: 18px; accent-color: var(--mist); cursor: pointer; }
+body.pop.pop-through #p-dm > header { display: none !important; }
+body.pop.pop-through { background: transparent; }
+.dkhk { display: flex; flex-wrap: wrap; gap: 6px 10px; font-size: 12px; color: var(--ink2); padding: 6px 0 4px; }
+.dkhk span { display: inline-flex; align-items: center; gap: 4px; }
+.dkhk kbd { font-family: ui-monospace, Consolas, monospace; font-size: 11px; padding: 1px 5px; border: 1px solid var(--line); border-radius: 5px; background: var(--input); color: var(--ink); }
+

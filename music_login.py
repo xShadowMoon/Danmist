@@ -331,6 +331,7 @@ def _run_webview_worker(src, data_dir):
             import clr  # noqa: F401
             from System.Drawing import Icon
             win.native.Icon = Icon(native_window.icon_path())
+            native_window.apply_titlebar_theme(native_window.hwnd_of(win), True, '#0c131d')
         except Exception:
             pass
 

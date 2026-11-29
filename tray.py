@@ -21,10 +21,11 @@ def short(text, n=63):
 
 
 class Tray:
-    def __init__(self, win, title, icon_path):
+    def __init__(self, win, title, icon_path, actions=None):
         self.win = win
         self.title = title or '雾幕'
         self.icon_path = icon_path
+        self.actions = actions or {}
         self.ni = None
         self.quitting = False
         self.notified_update = ''
@@ -51,7 +52,14 @@ class Tray:
             it.Click += lambda s, e: self.safe(fn)
             menu.Items.Add(it)
         item('打开雾幕', self.open, bold=True)
-        item('弹幕小窗', self.popout)
+        item('悬浮弹幕小窗 (Ctrl+Alt+P)', self.popout)
+        if 'pop_through' in self.actions:
+            item('切换小窗鼠标穿透 (Ctrl+Alt+T)', self.actions['pop_through'])
+        menu.Items.Add(ToolStripSeparator())
+        if 'music_next' in self.actions:
+            item('点歌姬切下一首 (Ctrl+Alt+N)', self.actions['music_next'])
+        if 'tts_toggle' in self.actions:
+            item('暂停 / 恢复朗读 (Ctrl+Alt+M)', self.actions['tts_toggle'])
         item('检查更新', self.check_update)
         menu.Items.Add(ToolStripSeparator())
         item('退出雾幕', self.quit)
@@ -79,6 +87,9 @@ class Tray:
         f.Activate()
 
     def popout(self):
+        if 'pop_toggle' in self.actions:
+            self.actions['pop_toggle']()
+            return
         self.open()
         self.js("document.getElementById('dmpop') && document.getElementById('dmpop').click()")
 
