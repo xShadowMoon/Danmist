@@ -5,6 +5,46 @@ Release notes for each version are taken from this file. Downloads are on the [R
 
 ---
 
+## v0.9.19 · 2026-11-29
+
+### 桌面客户端体验 · Desktop Client
+
+- 新增原生 `Danmist.exe` 启动器：直接加载自带 Python 运行库，任务管理器、系统音量合成器与 OBS「应用程序音频捕获」直接识别为 `Danmist.exe`（不再显示 `pythonw.exe`）。
+  Added native `Danmist.exe` launcher loading the bundled Python runtime in-process so Task Manager, Volume Mixer, and OBS Application Audio Capture recognize `Danmist.exe`.
+- 原生深色/主题联动标题栏（Win10/Win11 DWM），切换深浅色和 5 套配色方案时窗口标题栏实时同步变色；去除 WebView2 底部网址状态栏与浏览器快捷键。
+  Theme-synced Windows dark/colored titlebar (DWM) with browser status bar and accelerator keys disabled.
+- 主窗口顶栏新增一键「置顶」；悬浮弹幕小窗升级支持透明度调节与「游戏鼠标穿透模式」（无边框透明叠加，鼠标直接点穿操作游戏）。
+  Added one-click window pin and upgraded the floating danmaku overlay with opacity control and click-through gaming mode.
+- 新增原生全局快捷键（`Ctrl+Alt+P` 悬浮弹幕窗、`Ctrl+Alt+T` 小窗鼠标穿透、`Ctrl+Alt+N` 点歌姬切下一首、`Ctrl+Alt+M` 开关朗读），支持在「设置 → 更多 → 软件」自由录键自定义并立即热生效，托盘右键菜单同步显示。
+  Added customizable Windows global hotkeys (with live reload in Settings and system tray integration).
+- 网易云 / QQ 音乐网页登录改用内置 WebView2 窗口（不再弹外部 Edge / Chrome），并新增内置 Windows SAPI 系统语音朗读作为免浏览器依赖的 TTS 后端。
+  Switched NetEase / QQ Music web login to built-in WebView2 and added native Windows SAPI TTS voice support.
+
+### 点歌姬与直播互动 · Jukebox & Live Extras
+
+- 点歌姬新增歌名/歌手/用户 UID 黑名单拦截、观众「切歌」投票切歌（同人去重、切歌自动清零）、大航海自动插队与礼物流水满额插队券，以及 `/obs-music` 底部状态 Toast 浮层（`?toast=0` 可关闭）。
+  Added song/artist/UID blacklists, deduplicated vote-to-skip, guard & gift-threshold priority queuing, and an OBS status toast overlay on `/obs-music`.
+- 支持 B 站直播开放平台「主播身份码」模式（在 `config.json` 配置 `open_live` 即可官方合规直连且用户名不打码）。
+  Added Bilibili OpenLive (`auth_code`) client support for cookie-free official connections without masked usernames.
+- 新增「自定义表情（OBS 同步）」（支持 `data/emots/` 本地图片与 `https://` 地址）与「定时公告播报」（按间隔分钟 + 最少观众弹幕数防空房刷屏轮播）。
+  Added custom emote mapping synced across dashboard and OBS, plus anti-spam scheduled live announcements.
+
+### 修复与安全加固 · Fixes & Hardening
+
+- 修复关闭雾幕时 GPT-SoVITS 子进程残留、`voice_train.py` 日志句柄泄漏与 `7zr.exe` 下载校验；收紧远端管理链接权限边界（清理磁盘、合并历史、开关事件接口仅限本机）并对 `auth_code` 与事件接口口令脱敏。
+  Fixed GPT-SoVITS shutdown cleanup and `voice_train.py` safety checks; restricted destructive host commands to localhost and redacted secrets.
+- 修复主界面跨礼物连送合并与多条「已感谢」同步、`/obs` 10 秒连送合并、`/obs-setup` 管理令牌透传、`/obs-lyrics` 与 `/obs-music` 自定义 CSS 支持、关键词 20 字截断与跨平台弹幕过滤。
+  Fixed interleaved gift merging and thank-state sync, OBS 10s gift combo merge, custom CSS on lyrics/music overlays, and cross-platform keyword reply filtering.
+- 优化「设置 → 链接」引导说明与输入框排版，新增保姆级远程联机 / 内网穿透教学文档（`docs/zh/remote-access.md`）。
+  Clarified Links settings with local-only warnings and added a step-by-step remote access & tunneling guide.
+
+### 工程结构与文档 · Repository & Architecture
+
+- 升级为标准 `src/danmist/` 目录结构 + `third_party/blivedm/` + `pyproject.toml`（保留根目录薄入口兼容旧版软件内自动更新）；拆分中英文独立 README 与分层 `docs/` 文档，新增跨平台 GitHub Actions CI。
+  Adopted standard `src/danmist/` layout, split bilingual READMEs with layered `docs/`, and added cross-platform GitHub Actions CI.
+
+---
+
 ## v0.9.17 · 2026-11-29
 
 ### 数据管理 · Data
