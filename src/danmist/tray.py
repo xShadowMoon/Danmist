@@ -23,17 +23,36 @@ def short(text, n=63):
 
 
 class Tray:
-    def __init__(self, win, title, icon_path, actions=None):
+    def __init__(self, win, title, icon_path, actions=None, hotkeys=None):
         self.win = win
         self.title = title or '雾幕'
         self.icon_path = icon_path
         self.actions = actions or {}
+        self.hotkeys = dict(hotkeys or {})
+        self.hk_items = {}
         self.ni = None
         self.quitting = False
         self.notified_update = ''
         self.down_since = 0.0
         self.notified_down = False
         self.toasts = []
+
+    def _hk_label(self, action, base):
+        k = self.hotkeys.get(action, '')
+        return f'{base} ({k})' if k else base
+
+    def update_hotkeys(self, bindings):
+        self.hotkeys = dict(bindings or {})
+        labels = {
+            'pop_toggle': '悬浮弹幕小窗',
+            'pop_through': '切换小窗鼠标穿透',
+            'music_next': '点歌姬切下一首',
+            'tts_toggle': '暂停 / 恢复朗读',
+        }
+        def do():
+            for act, it in self.hk_items.items():
+                it.Text = self._hk_label(act, labels[act])
+        self.ui(do)
 
     # ---------- 下面这些都在窗口的界面线程里跑 ----------
     def build(self):
@@ -47,21 +66,23 @@ class Tray:
         ni.Text = short(self.title)
         menu = ContextMenuStrip()
 
-        def item(text, fn, bold=False):
+        def item(text, fn, bold=False, hk_action=None):
             it = ToolStripMenuItem(text)
             if bold:
                 it.Font = Font(it.Font, FontStyle.Bold)
             it.Click += lambda s, e: self.safe(fn)
             menu.Items.Add(it)
+            if hk_action:
+                self.hk_items[hk_action] = it
         item('打开雾幕', self.open, bold=True)
-        item('悬浮弹幕小窗 (Ctrl+Alt+P)', self.popout)
+        item(self._hk_label('pop_toggle', '悬浮弹幕小窗'), self.popout, hk_action='pop_toggle')
         if 'pop_through' in self.actions:
-            item('切换小窗鼠标穿透 (Ctrl+Alt+T)', self.actions['pop_through'])
+            item(self._hk_label('pop_through', '切换小窗鼠标穿透'), self.actions['pop_through'], hk_action='pop_through')
         menu.Items.Add(ToolStripSeparator())
         if 'music_next' in self.actions:
-            item('点歌姬切下一首 (Ctrl+Alt+N)', self.actions['music_next'])
+            item(self._hk_label('music_next', '点歌姬切下一首'), self.actions['music_next'], hk_action='music_next')
         if 'tts_toggle' in self.actions:
-            item('暂停 / 恢复朗读 (Ctrl+Alt+M)', self.actions['tts_toggle'])
+            item(self._hk_label('tts_toggle', '暂停 / 恢复朗读'), self.actions['tts_toggle'], hk_action='tts_toggle')
         item('检查更新', self.check_update)
         menu.Items.Add(ToolStripSeparator())
         item('退出雾幕', self.quit)

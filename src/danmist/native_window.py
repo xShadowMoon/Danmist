@@ -205,51 +205,195 @@ def set_click_through(hwnd, on):
         return False
 
 
-# 默认全局快捷键：MOD_CONTROL(0x2) | MOD_ALT(0x1) | MOD_NOREPEAT(0x4000)
-HOTKEY_SPECS = (
-    (1, 0x4003, 0x4E, 'music_next', 'Ctrl+Alt+N', '点歌姬切下一首'),
-    (2, 0x4003, 0x4D, 'tts_toggle', 'Ctrl+Alt+M', '暂停 / 恢复朗读'),
-    (3, 0x4003, 0x50, 'pop_toggle', 'Ctrl+Alt+P', '呼出 / 隐藏悬浮弹幕小窗'),
-    (4, 0x4003, 0x54, 'pop_through', 'Ctrl+Alt+T', '切换小窗鼠标穿透（游戏模式）'),
+# 默认全局快捷键：MOD_ALT(0x1) | MOD_CONTROL(0x2) | MOD_SHIFT(0x4) | MOD_WIN(0x8) | MOD_NOREPEAT(0x4000)
+DEFAULT_HOTKEYS = {
+    'pop_toggle': 'Ctrl+Alt+P',
+    'pop_through': 'Ctrl+Alt+T',
+    'music_next': 'Ctrl+Alt+N',
+    'tts_toggle': 'Ctrl+Alt+M',
+}
+HOTKEY_META = (
+    ('pop_toggle', '悬浮弹幕小窗'),
+    ('pop_through', '小窗鼠标穿透（游戏模式）'),
+    ('music_next', '点歌姬切下一首'),
+    ('tts_toggle', '暂停 / 恢复朗读'),
 )
+# 保留旧常量名供兼容引用
+HOTKEY_SPECS = tuple(
+    (i + 1, 0x4003, ord(DEFAULT_HOTKEYS[a][-1]), a, DEFAULT_HOTKEYS[a], desc)
+    for i, (a, desc) in enumerate(HOTKEY_META)
+)
+
+_MOD_MAP = {'CTRL': ('Ctrl', 0x0002), 'CONTROL': ('Ctrl', 0x0002), 'ALT': ('Alt', 0x0001),
+            'SHIFT': ('Shift', 0x0004), 'WIN': ('Win', 0x0008), 'META': ('Win', 0x0008)}
+_SPECIAL_VK = {
+    'SPACE': ('Space', 0x20), 'TAB': ('Tab', 0x09), 'ENTER': ('Enter', 0x0D), 'BACKSPACE': ('Backspace', 0x08),
+    'INSERT': ('Insert', 0x2D), 'DELETE': ('Delete', 0x2E), 'HOME': ('Home', 0x24), 'END': ('End', 0x23),
+    'PAGEUP': ('PageUp', 0x21), 'PAGEDOWN': ('PageDown', 0x22),
+    'UP': ('Up', 0x26), 'DOWN': ('Down', 0x28), 'LEFT': ('Left', 0x25), 'RIGHT': ('Right', 0x27),
+    'ARROWUP': ('Up', 0x26), 'ARROWDOWN': ('Down', 0x28), 'ARROWLEFT': ('Left', 0x25), 'ARROWRIGHT': ('Right', 0x27),
+    '`': ('`', 0xC0), '-': ('-', 0xBD), '=': ('=', 0xBB), '[': ('[', 0xDB), ']': (']', 0xDD),
+    '\\': ('\\', 0xDC), ';': (';', 0xBA), "'": ("'", 0xDE), ',': (',', 0xBC), '.': ('.', 0xBE), '/': ('/', 0xBF),
+}
+
+
+def parse_hotkey(combo):
+    """解析快捷键字符串（如 'Ctrl+Alt+P' / 'F9' / ''），返回 (mod_mask, vk, normalized) 或 None（关闭）。"""
+    s = str(combo or '').strip()
+    if not s:
+        return None
+    parts = [p.strip() for p in s.split('+') if p.strip()]
+    if not parts:
+        return None
+    mods = []
+    mod_mask = 0x4000  # MOD_NOREPEAT
+    key_part = parts[-1]
+    for p in parts[:-1]:
+        hit = _MOD_MAP.get(p.upper())
+        if not hit:
+            raise ValueError(f'不支持的修饰键：{p}')
+        name, bit = hit
+        if name not in mods:
+            mods.append(name)
+            mod_mask |= bit
+    ku = key_part.upper()
+    if ku in _MOD_MAP:
+        raise ValueError('快捷键缺少主键（不能只有 Ctrl/Alt/Shift）')
+    vk = 0
+    norm_key = ''
+    if len(ku) == 1 and ('A' <= ku <= 'Z' or '0' <= ku <= '9'):
+        vk, norm_key = ord(ku), ku
+    elif ku.startswith('F') and ku[1:].isdigit() and 1 <= int(ku[1:]) <= 12:
+        vk, norm_key = 0x6F + int(ku[1:]), ku
+    elif ku in _SPECIAL_VK:
+        norm_key, vk = _SPECIAL_VK[ku]
+    else:
+        raise ValueError(f'不支持的按键：{key_part}')
+    # 非 F1~F12 至少要带一个修饰键，避免全局劫持普通字母/数字打字
+    if not mods and not (0x70 <= vk <= 0x7B):
+        raise ValueError('普通按键必须配合 Ctrl / Alt / Shift 使用（F1~F12 可单设）')
+    order = ('Ctrl', 'Alt', 'Shift', 'Win')
+    mods_sorted = [m for m in order if m in mods]
+    normalized = '+'.join(mods_sorted + [norm_key])
+    return mod_mask, vk, normalized
+
+
+def clean_hotkeys(raw):
+    """校验并规范化 4 项快捷键配置字典；禁止不同操作绑定同一个按键。"""
+    if not isinstance(raw, dict):
+        raise ValueError('快捷键配置格式不对')
+    out = dict(DEFAULT_HOTKEYS)
+    for action in DEFAULT_HOTKEYS:
+        if action in raw:
+            parsed = parse_hotkey(raw[action])
+            out[action] = parsed[2] if parsed else ''
+    seen = {}
+    for action, val in out.items():
+        if not val:
+            continue
+        if val in seen:
+            raise ValueError(f'快捷键 {val} 不能重复绑定到多个操作')
+        seen[val] = action
+    return out
+
+
+def load_hotkeys(config_path=None):
+    path = config_path or os.path.join(APP, 'config.json')
+    try:
+        with open(path, encoding='utf-8-sig') as f:
+            cfg = json.load(f)
+        if isinstance(cfg, dict) and isinstance(cfg.get('hotkeys'), dict):
+            return clean_hotkeys(cfg['hotkeys'])
+    except (OSError, ValueError, TypeError):
+        pass
+    return dict(DEFAULT_HOTKEYS)
+
+
+def save_hotkeys(bindings, config_path=None):
+    cleaned = clean_hotkeys(bindings)
+    path = config_path or os.path.join(APP, 'config.json')
+    try:
+        with open(path, encoding='utf-8-sig') as f:
+            cfg = json.load(f)
+        if not isinstance(cfg, dict):
+            cfg = {}
+    except (OSError, ValueError):
+        cfg = {}
+    cfg['hotkeys'] = cleaned
+    os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
+    with open(path, 'w', encoding='utf-8') as f:
+        json.dump(cfg, f, ensure_ascii=False, indent=2)
+    return cleaned
 
 
 class GlobalHotkeys:
-    """Windows 原生全局快捷键（RegisterHotKey）：打游戏不切屏也能切歌、静音朗读、开关弹幕小窗穿透。"""
+    """Windows 原生全局快捷键（RegisterHotKey）：支持在设置中自定义并即时热重载，无需重启软件。"""
 
-    def __init__(self, on_action):
+    def __init__(self, on_action, bindings=None):
         self.on_action = on_action
+        self.bindings = clean_hotkeys(bindings) if isinstance(bindings, dict) else dict(DEFAULT_HOTKEYS)
         self.tid = 0
         self.active = []
+        self.failed = []
         self._thread = None
+        self._ready = threading.Event()
+        self._lock = threading.Lock()
 
     def start(self):
         if sys.platform != 'win32':
             return
-        self._thread = threading.Thread(target=self._run, daemon=True)
-        self._thread.start()
+        with self._lock:
+            self._ready.clear()
+            self.active = []
+            self.failed = []
+            self._thread = threading.Thread(target=self._run, args=(dict(self.bindings),), daemon=True)
+            self._thread.start()
+        self._ready.wait(1.5)
 
     def stop(self):
-        if sys.platform != 'win32' or not self.tid:
+        if sys.platform != 'win32':
             return
-        try:
-            import ctypes
-            ctypes.windll.user32.PostThreadMessageW(self.tid, 0x0012, 0, 0)  # WM_QUIT
-        except Exception:
-            pass
+        t = None
+        with self._lock:
+            tid, t = self.tid, self._thread
+            self.tid = 0
+            self._thread = None
+        if tid:
+            try:
+                import ctypes
+                ctypes.windll.user32.PostThreadMessageW(tid, 0x0012, 0, 0)  # WM_QUIT
+            except Exception:
+                pass
+        if t is not None and t.is_alive() and t is not threading.current_thread():
+            t.join(1.5)
 
-    def _run(self):
+    def reload(self, new_bindings):
+        self.bindings = clean_hotkeys(new_bindings)
+        self.stop()
+        self.start()
+        return list(self.failed)
+
+    def _run(self, bindings):
         try:
             import ctypes
             from ctypes import wintypes
             u32 = ctypes.windll.user32
             self.tid = ctypes.windll.kernel32.GetCurrentThreadId()
             id_map = {}
-            for hid, mod, vk, action, label, desc in HOTKEY_SPECS:
-                if u32.RegisterHotKey(None, hid, mod, vk):
-                    id_map[hid] = action
+            for idx, (action, desc) in enumerate(HOTKEY_META, 1):
+                combo = bindings.get(action, '')
+                parsed = parse_hotkey(combo) if combo else None
+                if not parsed:
+                    continue
+                mod, vk, label = parsed
+                if u32.RegisterHotKey(None, idx, mod, vk):
+                    id_map[idx] = action
                     self.active.append({'action': action, 'keys': label, 'desc': desc})
+                else:
+                    self.failed.append(action)
+            self._ready.set()
             if not id_map:
+                self.tid = 0
                 return
             msg = wintypes.MSG()
             while u32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
@@ -266,6 +410,7 @@ class GlobalHotkeys:
                 except Exception:
                     pass
         except Exception as e:
+            self._ready.set()
             log(f'全局快捷键未启用：{e}')
 
 
@@ -341,11 +486,14 @@ def show(url, title="雾幕", port=None, hidden=False, status=None, close_mode=N
         return None
 
     def _push_desktop_state():
+        hk = box['hotkeys']
         payload = json.dumps({
             'topmost': bool(box['topmost']),
             'pop_open': _pop_alive() is not None,
             'pop_through': bool(box['pop_through']),
             'pop_opacity': round(float(box['pop_opacity']), 2),
+            'hotkeys': dict(hk.bindings) if hk is not None else load_hotkeys(),
+            'hotkey_failed': list(hk.failed) if hk is not None else [],
         })
         code = f'window.onDesktopState && window.onDesktopState({payload})'
         _eval(win, code)
@@ -483,14 +631,33 @@ def show(url, title="雾幕", port=None, hidden=False, status=None, close_mode=N
             return _toggle_pop_through()
 
         def get_desktop_state(self):
-            hk = box['hotkeys'].active if box['hotkeys'] is not None else []
+            hk = box['hotkeys']
+            bindings = dict(hk.bindings) if hk is not None else load_hotkeys()
+            failed = list(hk.failed) if hk is not None else []
             return {
                 'topmost': bool(box['topmost']),
                 'pop_open': _pop_alive() is not None,
                 'pop_through': bool(box['pop_through']),
                 'pop_opacity': round(float(box['pop_opacity']), 2),
-                'hotkeys': hk,
+                'hotkeys': bindings,
+                'hotkey_failed': failed,
             }
+
+        def set_hotkeys(self, bindings):
+            try:
+                saved = save_hotkeys(bindings)
+            except (ValueError, OSError) as e:
+                return {'ok': False, 'msg': str(e)}
+            failed = []
+            if box['hotkeys'] is not None:
+                failed = box['hotkeys'].reload(saved)
+            if box['tray'] is not None:
+                box['tray'].update_hotkeys(saved)
+            _push_desktop_state()
+            return {'ok': True, 'hotkeys': saved, 'failed': failed}
+
+        def reset_hotkeys(self):
+            return self.set_hotkeys(dict(DEFAULT_HOTKEYS))
 
     api = Api()
     win = webview.create_window(title, url, width=st['width'], height=st['height'], x=st['x'], y=st['y'],
@@ -553,12 +720,13 @@ def show(url, title="雾幕", port=None, hidden=False, status=None, close_mode=N
             pass
         try:
             import tray
+            hk_cur = box['hotkeys'].bindings if box['hotkeys'] is not None else load_hotkeys()
             t = tray.Tray(win, title, icon_path(), actions={
                 'pop_toggle': lambda: _open_or_toggle_pop(toggle=False),
                 'pop_through': _toggle_pop_through,
                 'music_next': lambda: handle_hotkey('music_next'),
                 'tts_toggle': lambda: handle_hotkey('tts_toggle'),
-            })
+            }, hotkeys=hk_cur)
             t.build()
             box['tray'] = t
             win.native.FormClosing += on_form_closing
@@ -635,7 +803,7 @@ def show(url, title="雾幕", port=None, hidden=False, status=None, close_mode=N
         wait_show_requests(port, bring_up)
     if status:
         threading.Thread(target=watch_status, daemon=True).start()
-    hk = GlobalHotkeys(handle_hotkey)
+    hk = GlobalHotkeys(handle_hotkey, load_hotkeys())
     box['hotkeys'] = hk
     hk.start()
     try:

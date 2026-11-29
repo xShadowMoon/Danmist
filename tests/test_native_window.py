@@ -43,7 +43,30 @@ class StateTests(unittest.TestCase):
         self.assertIsNone(nw.parse_colorref(''))
         self.assertIsNone(nw.parse_colorref('not-a-color'))
         actions = [spec[3] for spec in nw.HOTKEY_SPECS]
-        self.assertEqual(actions, ['music_next', 'tts_toggle', 'pop_toggle', 'pop_through'])
+        self.assertEqual(set(actions), {'music_next', 'tts_toggle', 'pop_toggle', 'pop_through'})
+
+        # parse_hotkey & clean_hotkeys
+        self.assertEqual(nw.parse_hotkey('alt+ctrl+p'), (0x4003, ord('P'), 'Ctrl+Alt+P'))
+        self.assertEqual(nw.parse_hotkey('F9'), (0x4000, 0x78, 'F9'))
+        self.assertIsNone(nw.parse_hotkey(''))
+        with self.assertRaises(ValueError):
+            nw.parse_hotkey('A')  # bare letter rejected
+        with self.assertRaises(ValueError):
+            nw.parse_hotkey('Ctrl+Alt')  # modifier only rejected
+        with self.assertRaises(ValueError):
+            nw.clean_hotkeys({'pop_toggle': 'Ctrl+Alt+P', 'music_next': 'ctrl+alt+p'})  # duplicate rejected
+
+        with tempfile.TemporaryDirectory() as d:
+            cfg = os.path.join(d, 'config.json')
+            with open(cfg, 'w', encoding='utf-8') as f:
+                json.dump({'room': 12345}, f)
+            saved = nw.save_hotkeys({'pop_toggle': 'Shift+Alt+P', 'music_next': ''}, cfg)
+            self.assertEqual(saved['pop_toggle'], 'Alt+Shift+P')
+            self.assertEqual(saved['music_next'], '')
+            self.assertEqual(nw.load_hotkeys(cfg), saved)
+            with open(cfg, encoding='utf-8') as f:
+                self.assertEqual(json.load(f)['room'], 12345)  # unrelated config keys preserved
+
         hk = nw.GlobalHotkeys(lambda a: None)
         hk.stop()  # 未启动时调用 stop 应安全无报错
 
