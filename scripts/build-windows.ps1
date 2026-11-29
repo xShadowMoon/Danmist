@@ -44,7 +44,7 @@ $tar = Join-Path $cache 'src.zip'
 git -C $root archive --format=zip -o $tar HEAD
 if ($LASTEXITCODE) { throw 'git archive failed' }
 Expand-Archive $tar $out
-Remove-Item -Recurse -Force (Join-Path $out 'tests'), (Join-Path $out 'scripts'), (Join-Path $out 'docs') -ErrorAction SilentlyContinue
+Remove-Item -Recurse -Force (Join-Path $out 'tests'), (Join-Path $out 'scripts'), (Join-Path $out 'docs'), (Join-Path $out '.github') -ErrorAction SilentlyContinue
 
 # 2. Embeddable Python from python.org
 $embed = Join-Path $cache "python-$PythonVersion-embed-amd64.zip"
@@ -95,7 +95,13 @@ if (Test-Path $launcherC) {
     $resObj = Join-Path $cache 'launcher.res.o'
     $extra = @()
     if ($windres -and (Test-Path $launcherRc)) {
-      & $windres -D "APP_VER_NUM=$verNums" -D "APP_VER_STR=\`"$Version\`"" -i $launcherRc -o $resObj -O coff
+      $rcTmp = Join-Path $cache 'launcher_build.rc'
+      $rcBody = (Get-Content $launcherRc -Raw -Encoding utf8) -replace '#define APP_VER_NUM .*', "#define APP_VER_NUM $verNums" -replace '#define APP_VER_STR .*', "#define APP_VER_STR `"$Version`""
+      Set-Content $rcTmp -Value $rcBody -Encoding utf8
+      Push-Location (Join-Path $root 'scripts')
+      try {
+        & $windres -I (Join-Path $root 'scripts') -i $rcTmp -o $resObj -O coff
+      } finally { Pop-Location }
       if ($LASTEXITCODE -eq 0 -and (Test-Path $resObj)) { $extra = @($resObj) }
     }
     & $gcc -O2 -municode -mwindows $launcherC @extra -o $exeOut -lshell32 -luser32
@@ -107,7 +113,10 @@ if (Test-Path $launcherC) {
     $resFile = Join-Path $cache 'launcher.res'
     $extra = @()
     if ($rcTool -and (Test-Path $launcherRc)) {
-      & $rcTool /nologo "/dAPP_VER_NUM=$verNums" "/dAPP_VER_STR=\`"$Version\`"" "/fo$resFile" $launcherRc
+      Push-Location (Join-Path $root 'scripts')
+      try {
+        & $rcTool /nologo "/dAPP_VER_NUM=$verNums" "/dAPP_VER_STR=\`"$Version\`"" "/fo$resFile" $launcherRc
+      } finally { Pop-Location }
       if ($LASTEXITCODE -eq 0 -and (Test-Path $resFile)) { $extra = @($resFile) }
     }
     & $cl /nologo /O2 /W3 $launcherC @extra /Fe:$exeOut /link /SUBSYSTEM:WINDOWS user32.lib shell32.lib

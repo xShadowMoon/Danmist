@@ -1,0 +1,112 @@
+name: Build Windows Package
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Package version (e.g. 0.9.19)'
+        required: true
+        default: '0.9.19'
+      prerelease_tag:
+        description: 'Optional Pre-release tag to publish (e.g. v0.9.19-test1)'
+        required: false
+        default: 'v0.9.19-test1'
+      release_title:
+        description: 'Release title'
+        required: false
+        default: 'v0.9.19 测试版 1（预发布）'
+  push:
+    tags:
+      - 'v*-test*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Resolve version & tag
+        id: meta
+        shell: pwsh
+        run: |
+          if ("${{ github.event_name }}" -eq "push") {
+            $tag = "${{ github.ref_name }}"
+            $ver = ($tag -replace '^v', '' -replace '-.*$', '')
+            $title = "$tag（测试预发布）"
+          } else {
+            $ver = "${{ inputs.version }}"
+            $tag = "${{ inputs.prerelease_tag }}"
+            $title = "${{ inputs.release_title }}"
+          }
+          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "title=$title" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          Write-Host "Building version=$ver tag=$tag"
+
+      - name: Setup Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Install dependencies & run unit tests
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m unittest discover -s tests
+
+      - name: Build portable Windows zip (with native Danmist.exe)
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.meta.outputs.version }}"
+          powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1 -Version $ver -SkipTests
+          $exe = "dist\Danmist-v$ver-windows-x64\Danmist.exe"
+          if (-not (Test-Path $exe)) { throw "Danmist.exe was not built!" }
+          & $exe --check
+          if ($LASTEXITCODE -ne 0) { throw "Danmist.exe --check exited with $LASTEXITCODE" }
+          Write-Host "Danmist.exe smoke check passed!"
+
+      - name: Build Windows Setup EXE installer
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.meta.outputs.version }}"
+          powershell -ExecutionPolicy Bypass -File scripts\build-installer.ps1 -Version $ver
+          Get-ChildItem dist\*.zip, dist\*.exe, dist\*.sha256 | Format-Table Name, Length
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Danmist-v${{ steps.meta.outputs.version }}-windows-x64
+          path: |
+            dist/Danmist-v${{ steps.meta.outputs.version }}-windows-x64.zip
+            dist/Danmist-v${{ steps.meta.outputs.version }}-windows-x64.zip.sha256
+            dist/Danmist-Setup-v${{ steps.meta.outputs.version }}.exe
+            dist/Danmist-Setup-v${{ steps.meta.outputs.version }}.exe.sha256
+
+      - name: Publish GitHub Pre-release
+        if: steps.meta.outputs.tag != ''
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ver = "${{ steps.meta.outputs.version }}"
+          $tag = "${{ steps.meta.outputs.tag }}"
+          $title = "${{ steps.meta.outputs.title }}"
+          $files = @(
+            "dist\Danmist-Setup-v$ver.exe",
+            "dist\Danmist-Setup-v$ver.exe.sha256",
+            "dist\Danmist-v$ver-windows-x64.zip",
+            "dist\Danmist-v$ver-windows-x64.zip.sha256"
+          )
+          $exists = $true
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -ne 0) { $exists = $false }
+          if ($exists) {
+            gh release upload $tag @files --clobber
+          } else {
+            gh release create $tag @files --prerelease --target "${{ github.sha }}" --title "$title" --notes "内测预发布安装包（不会向 v0.9.17 正式版用户推送更新提示）。包含阶段 1~3 全部改动、内置 WebView2 音乐/抖音、内置 Windows SAPI 语音与原生 Danmist.exe 启动器。"
+          }

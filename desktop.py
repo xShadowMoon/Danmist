@@ -191,6 +191,8 @@ def make_shortcut():
 
 def main():
     args = sys.argv[1:]
+    if '--check' in args:
+        return
     if '--shortcut' in args:
         ok = make_shortcut()
         message('桌面上已经有「雾幕」了，以后双击它打开' if ok else '快捷方式没建成，可以直接双击 start.bat')
