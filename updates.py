@@ -274,7 +274,15 @@ def apply(app_dir, say=print, later=()):
             if os.path.isdir(src):
                 shutil.copytree(src, dst, dirs_exist_ok=True)
             else:
-                shutil.copy2(src, dst)
+                try:
+                    shutil.copy2(src, dst)
+                except PermissionError:
+                    if name.lower().endswith('.exe') and os.path.isfile(dst):
+                        # Windows 上正在运行的 exe 可以改名再放入新版，下次启动清掉 .old
+                        os.replace(dst, dst + '.old')
+                        shutil.copy2(src, dst)
+                    else:
+                        raise
         except OSError as e:
             say(f'更新时有文件没换上：{name}（{e}）')
     shutil.rmtree(update_dir(app_dir), ignore_errors=True)

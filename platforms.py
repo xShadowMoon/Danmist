@@ -14,6 +14,7 @@ import re
 import ssl
 import struct
 import subprocess
+import sys
 import time
 
 import aiohttp
@@ -391,13 +392,32 @@ def find_browser():
     return None
 
 
+def _use_builtin_webview():
+    if sys.platform != 'win32':
+        return False
+    try:
+        import native_window
+        return native_window.available()
+    except Exception:
+        return False
+
+
+def _webview_python():
+    exe = sys.executable
+    if os.name == 'nt' and exe.lower().endswith('python.exe'):
+        pyw = exe[:-len('python.exe')] + 'pythonw.exe'
+        if os.path.isfile(pyw):
+            return pyw
+    return exe
+
+
 def dy_uid(name):
     """网页上看不到抖音号，用名字算一个固定的数当 uid（同名的人会算成一个）"""
     return int(hashlib.md5(name.encode('utf-8')).hexdigest()[:12], 16)
 
 
 class Douyin(Source):
-    """抖音直播间：开一个屏幕外的浏览器窗口打开直播间网页，从页面上读（见上面）"""
+    """抖音直播间：优先用雾幕内置隐藏 WebView2 打开直播间网页（不依赖 Edge/Chrome），起不来再退回外部浏览器"""
     profile_root = ''  # data/ 文件夹，Platforms 设
     OFF = {'left': -32000, 'top': -32000, 'width': 1280, 'height': 860}
     ON = {'left': 80, 'top': 60, 'width': 1280, 'height': 860}
@@ -408,6 +428,7 @@ class Douyin(Source):
         super().__init__(hub, plat, room, log)
         Douyin.alive.add(self)
         self.proc = None
+        self.wv_proc = None  # 内置 WebView2 进程（优先使用）
         self.ws = None
         self.calls = {}
         self.seq = 0
@@ -431,6 +452,15 @@ class Douyin(Source):
 
     async def show(self, on):
         """把窗口拿到屏幕上（登录、过验证）或者放回屏幕外"""
+        if self.wv_proc is not None and self.wv_proc.returncode is None and self.wv_proc.stdin:
+            try:
+                self.wv_proc.stdin.write(b'SHOW\n' if on else b'HIDE\n')
+                await self.wv_proc.stdin.drain()
+                self.shown = bool(on)
+                return True
+            except OSError as e:
+                self.log.info('抖音内置窗口切换失败：%s', e)
+                return False
         if not self.ws or self.window is None:
             return False
         try:
@@ -443,6 +473,77 @@ class Douyin(Source):
         except Exception as e:
             self.log.info('抖音窗口挪不动：%s', e)
             return False
+
+    async def connect_webview(self):
+        """内置 WebView2 模式：无需 Edge / Chrome。如果组件起不来，返回 False 让上层回退外部浏览器。"""
+        worker = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'douyin_webview.py')
+        flags = 0x08000000 if os.name == 'nt' else 0
+        proc = await asyncio.create_subprocess_exec(
+            _webview_python(), worker, str(self.room), self.profile_root or '.',
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL,
+            creationflags=flags,
+        )
+        self.wv_proc = proc
+        started = False
+        try:
+            while True:
+                try:
+                    raw = await asyncio.wait_for(proc.stdout.readline(), timeout=30 if not started else 90)
+                except asyncio.TimeoutError:
+                    if not started:
+                        return False
+                    continue
+                if not raw:
+                    if not started:
+                        return False
+                    raise RuntimeError('抖音内置窗口退出了')
+                try:
+                    msg = json.loads(raw.decode('utf-8', 'replace'))
+                except ValueError:
+                    continue
+                ev = msg.get('event')
+                if ev == 'ready':
+                    started = True
+                    self.state = '已打开，等弹幕'
+                    if self.shown and proc.stdin:
+                        try:
+                            proc.stdin.write(b'SHOW\n')
+                            await proc.stdin.drain()
+                        except OSError:
+                            pass
+                elif ev == 'fail':
+                    self.log.info('抖音内置窗口未启用：%s', msg.get('msg'))
+                    return False
+                elif ev == 'hidden':
+                    self.shown = False
+                elif ev == 'href':
+                    href = str(msg.get('url') or '')
+                    if f'live.douyin.com/{self.room}' not in href:
+                        self.state, self.warn = '页面被跳走了（可能要登录或过验证）：点「显示窗口」看看', True
+                elif ev == 'item' and isinstance(msg.get('data'), dict):
+                    started = True
+                    self.on_item(msg['data'])
+        except asyncio.CancelledError:
+            if proc.stdin and proc.returncode is None:
+                try:
+                    proc.stdin.write(b'QUIT\n')
+                    await proc.stdin.drain()
+                except OSError:
+                    pass
+            raise
+        finally:
+            self.wv_proc = None
+            if proc.returncode is None:
+                try:
+                    proc.terminate()
+                    await asyncio.wait_for(proc.wait(), timeout=3)
+                except (OSError, asyncio.TimeoutError):
+                    try:
+                        proc.kill()
+                    except OSError:
+                        pass
 
     async def devtools_port(self, session):
         """已经开着的（上次没关掉）就接着用；没有就开一个"""
@@ -461,7 +562,7 @@ class Douyin(Source):
             return port
         exe = find_browser()
         if not exe:
-            self.state = '没找到 Edge / Chrome，抖音要在装了浏览器的 Windows 电脑上用'
+            self.state = '没找到内置窗口组件或 Edge / Chrome，抖音要在 Windows 上用'
             raise RuntimeError('no browser')
         os.makedirs(self.profile(), exist_ok=True)
         try:
@@ -487,6 +588,14 @@ class Douyin(Source):
 
     async def connect(self, session):
         self.state = '打开直播间网页…'
+        if _use_builtin_webview():
+            ok = await self.connect_webview()
+            if ok is not False:
+                return
+            self.log.info('抖音改用外部 Edge / Chrome 连接')
+        await self.connect_cdp(session)
+
+    async def connect_cdp(self, session):
         port = await self.devtools_port(session)
         url = f'https://live.douyin.com/{self.room}'
         async with session.get(f'http://127.0.0.1:{port}/json', timeout=aiohttp.ClientTimeout(total=5)) as r:
@@ -603,6 +712,12 @@ class Douyin(Source):
 
     def close(self):
         Douyin.alive.discard(self)
+        if self.wv_proc and self.wv_proc.returncode is None:
+            try:
+                self.wv_proc.terminate()
+            except OSError:
+                pass
+        self.wv_proc = None
         if Douyin.alive:  # 还有别的抖音直播间在用这个浏览器
             return
         if self.proc and self.proc.poll() is None:
@@ -637,8 +752,8 @@ class Platforms:
             src = self.sources.get((r['plat'], r['room']))
             out.append({**r, 'label': PLATS[r['plat']][0], 'state': src.state if (src and r['on']) else '没开',
                         'warn': bool(src and r['on'] and getattr(src, 'warn', False))})
-        # 抖音要在这台电脑上开浏览器：只有 Windows、装了 Edge / Chrome 才给选
-        return {'rooms': out, 'douyin': os.name == 'nt' and bool(find_browser())}
+        # 抖音用雾幕内置 WebView2（或外部 Edge / Chrome）：Windows 下有任一可用即可
+        return {'rooms': out, 'douyin': os.name == 'nt' and (_use_builtin_webview() or bool(find_browser()))}
 
     async def show(self, plat, room, on):
         """抖音：把那个浏览器窗口叫出来（登录、过验证），或者放回屏幕外"""

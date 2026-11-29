@@ -1,32 +1,40 @@
-"""点歌姬登录音乐账号（2026-11-26）：弹出一个真的浏览器窗口，打开网易云 / QQ 音乐官网的登录页。
+"""点歌姬登录音乐账号（2026-11-26）：弹出一个登录窗口，打开网易云 / QQ 音乐官网的登录页。
 
 以前用接口生成二维码登录，扫完确认后常被平台拦下（风控不让第三方程序扫码登录），一直登不上。
 现在走官网自己的登录流程：主播在弹出来的窗口里像平常一样登录（扫码、密码都行），
 雾幕从这个窗口读到登录信息（Cookie），交给 music.py 的 set_cookie 核对，然后把窗口关掉。
 
-窗口用单独的配置文件夹 data/music-browser，不碰平时的浏览器；只开在本机的调试口（127.0.0.1）。
+2026-11-29 独立客户端改造：Windows 下优先直接用雾幕内置的 WebView2 窗口（data/music-webview），
+不再依赖电脑上是否安装 Edge / Chrome；只有在没装 pywebview 时才回退到外部 Edge / Chrome。
 """
 import asyncio
 import json
 import os
 import subprocess
+import sys
+import threading
+import time
 
 import aiohttp
 
 from platforms import find_browser
 
 PAGES = {'163': 'https://music.163.com/#/login', 'qq': 'https://y.qq.com/'}
+TITLES = {'163': '登录网易云音乐 · 雾幕', 'qq': '登录 QQ 音乐 · 雾幕'}
 NEED = {'163': ('MUSIC_U',), 'qq': ('qqmusic_key', 'qm_keyst')}
 WAIT = 300  # 最多等 5 分钟
+NO_WINDOW = 0x08000000 if os.name == 'nt' else 0
 
 
 def cookie_text(src, cookies):
     """从浏览器的 Cookie 里挑出登录要的那几个，拼成一段"""
     jar = {}
-    for c in cookies:
-        dom = str(c.get('domain') or '')
+    for c in cookies or []:
+        if not isinstance(c, dict):
+            continue
+        dom = str(c.get('domain') or '').lstrip('.').lower()
         if (src == '163' and dom.endswith('163.com')) or (src == 'qq' and dom.endswith('qq.com')):
-            jar[str(c.get('name'))] = str(c.get('value') or '')
+            jar[str(c.get('name') or '')] = str(c.get('value') or '')
     if src == '163':
         if not jar.get('MUSIC_U'):
             return ''
@@ -38,11 +46,129 @@ def cookie_text(src, cookies):
     return f'uin={uin}; qqmusic_key={key}'
 
 
-async def web_login(src, data_dir, check, log, timeout=WAIT):
-    """开窗口等登录。check(src, cookie) 是 music.set_cookie，返回 (ok, msg)。返回 (ok, msg)"""
+def cookies_from_simple(items, fallback_domain=''):
+    """把 pywebview window.get_cookies() 返回的 SimpleCookie 列表转成统一字典列表"""
+    out = []
+    for jar in items or []:
+        if type(jar) is dict and 'name' in jar and 'value' in jar:
+            out.append(jar)
+            continue
+        if not hasattr(jar, 'items'):
+            continue
+        for name, morsel in jar.items():
+            val = getattr(morsel, 'value', None)
+            if val is None:
+                continue
+            dom = ''
+            try:
+                dom = str(morsel['domain'] or '')
+            except Exception:
+                dom = ''
+            out.append({'name': str(name), 'value': str(val), 'domain': dom or fallback_domain})
+    return out
+
+
+def _webview_python():
+    """启动内置 WebView2 子进程用的 Python（优先 pythonw.exe，不出黑窗口）"""
+    exe = sys.executable
+    if os.name == 'nt' and exe.lower().endswith('python.exe'):
+        pyw = exe[:-len('python.exe')] + 'pythonw.exe'
+        if os.path.isfile(pyw):
+            return pyw
+    return exe
+
+
+def _use_builtin_webview():
+    if sys.platform != 'win32':
+        return False
+    try:
+        import native_window
+        return native_window.available()
+    except Exception:
+        return False
+
+
+async def _webview_login(src, data_dir, check, log, timeout=WAIT):
+    """用雾幕内置的 WebView2 窗口打开官网登录页，完全不依赖外部 Edge / Chrome。
+    如果内置窗口本身起不来（例如系统未装 WebView2），返回 (None, 原因) 让上层回退到外部浏览器。"""
+    proc = await asyncio.create_subprocess_exec(
+        _webview_python(), os.path.abspath(__file__), '--webview', src, data_dir,
+        stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.DEVNULL,
+        creationflags=NO_WINDOW,
+    )
+    started = False
+    last_try = ''
+    loop = asyncio.get_event_loop()
+    deadline = loop.time() + timeout
+    try:
+        while True:
+            rem = deadline - loop.time()
+            if rem <= 0:
+                if proc.stdin:
+                    try:
+                        proc.stdin.write(b'QUIT\n')
+                        await proc.stdin.drain()
+                    except OSError:
+                        pass
+                return False, '等了 5 分钟还没登录好，再点一次「登录」'
+            try:
+                raw = await asyncio.wait_for(proc.stdout.readline(), timeout=min(rem, 15))
+            except asyncio.TimeoutError:
+                if not started:
+                    return None, '内置登录窗口启动超时'
+                continue
+            if not raw:
+                if not started:
+                    return None, '内置登录窗口没打开'
+                return False, '登录窗口被关掉了，还没登录好'
+            try:
+                msg = json.loads(raw.decode('utf-8', 'replace'))
+            except ValueError:
+                continue
+            kind = msg.get('event')
+            if kind == 'ready':
+                started = True
+                continue
+            if kind == 'fail':
+                return None, str(msg.get('msg') or '内置登录窗口没打开')
+            if kind == 'cookie':
+                started = True
+                ck = str(msg.get('cookie') or '')
+                if ck and ck != last_try:
+                    last_try = ck
+                    ok, why = await check(src, ck)
+                    if ok:
+                        if proc.stdin:
+                            try:
+                                proc.stdin.write(b'OK\n')
+                                await proc.stdin.drain()
+                            except OSError:
+                                pass
+                        return True, why
+                    log.info('内置登录窗口读到了登录信息，但核对没过：%s', why)
+    except asyncio.CancelledError:
+        raise
+    except (OSError, aiohttp.ClientError) as e:
+        return (None if not started else False), f'登录窗口出错了：{e}'
+    finally:
+        if proc.returncode is None:
+            try:
+                proc.terminate()
+                await asyncio.wait_for(proc.wait(), timeout=3)
+            except (OSError, asyncio.TimeoutError):
+                try:
+                    proc.kill()
+                except OSError:
+                    pass
+
+
+async def _cdp_login(src, data_dir, check, log, timeout=WAIT):
+    """兜底方案：拉起 Edge / Chrome 窗口走 CDP 读 Cookie（没有 WebView2 / pywebview 时使用）"""
     exe = find_browser()
     if not exe:
-        return False, '没找到 Edge / Chrome，用「粘贴登录信息」吧'
+        return False, '没找到内置窗口组件或 Edge / Chrome，用「粘贴登录信息」吧'
     prof = os.path.join(data_dir, 'music-browser')
     os.makedirs(prof, exist_ok=True)
     port_file = os.path.join(prof, 'DevToolsActivePort')
@@ -54,7 +180,7 @@ async def web_login(src, data_dir, check, log, timeout=WAIT):
             f'--user-data-dir={prof}', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-sync',
             '--disable-features=msImplicitSignin', '--window-size=1100,800', '--new-window', PAGES[src]]
     proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                            creationflags=0x08000000 if os.name == 'nt' else 0)
+                            creationflags=NO_WINDOW)
     try:
         async with aiohttp.ClientSession() as s:
             port = 0
@@ -111,3 +237,140 @@ async def web_login(src, data_dir, check, log, timeout=WAIT):
                 proc.terminate()
             except OSError:
                 pass
+
+
+async def web_login(src, data_dir, check, log, timeout=WAIT):
+    """开窗口等登录。优先内置 WebView2（不依赖 Edge/Chrome），起不来再回退外部浏览器。返回 (ok, msg)"""
+    if src not in PAGES:
+        return False, '不支持的音乐平台'
+    if _use_builtin_webview():
+        ok, msg = await _webview_login(src, data_dir, check, log, timeout=timeout)
+        if ok is not None:
+            return ok, msg
+        log.info('内置音乐登录窗口未启用（%s），改用外部浏览器', msg)
+    return await _cdp_login(src, data_dir, check, log, timeout=timeout)
+
+
+# ---------- 内置 WebView2 子进程入口（Windows） ----------
+def _emit(obj):
+    try:
+        sys.stdout.write(json.dumps(obj, ensure_ascii=False) + '\n')
+        sys.stdout.flush()
+    except OSError:
+        pass
+
+
+def _read_all_webview_cookies(win, src):
+    """在 Windows WebView2 中读取整个 profile 下的所有 Cookie（包含 HttpOnly 与跨子域 Cookie）。"""
+    fallback_dom = 'music.163.com' if src == '163' else 'y.qq.com'
+    try:
+        from System import Action
+        done = threading.Event()
+        bag = []
+
+        def fetch_on_ui():
+            try:
+                core = win.native.browser.webview.CoreWebView2
+                if core is None:
+                    done.set()
+                    return
+                task = core.CookieManager.GetCookiesAsync('')
+
+                def on_done(t):
+                    try:
+                        res = t.Result
+                        if res is not None:
+                            for c in res:
+                                bag.append({'name': str(c.Name), 'value': str(c.Value), 'domain': str(c.Domain)})
+                    except Exception:
+                        pass
+                    finally:
+                        done.set()
+                task.ContinueWith(Action[object](on_done))
+            except Exception:
+                done.set()
+
+        win.native.BeginInvoke(Action(fetch_on_ui))
+        if done.wait(4) and bag:
+            return bag
+    except Exception:
+        pass
+    try:
+        return cookies_from_simple(win.get_cookies(), fallback_domain=fallback_dom)
+    except Exception:
+        return []
+
+
+def _run_webview_worker(src, data_dir):
+    if src not in PAGES:
+        _emit({'event': 'fail', 'msg': '不支持的音乐平台'})
+        return
+    try:
+        import webview
+        import native_window
+    except Exception as e:
+        _emit({'event': 'fail', 'msg': str(e)})
+        return
+    native_window.set_app_id()
+    store = os.path.join(data_dir, 'music-webview')
+    os.makedirs(store, exist_ok=True)
+    stop = threading.Event()
+    win = webview.create_window(TITLES[src], PAGES[src], width=1100, height=800, min_size=(820, 620), text_select=True)
+
+    def before_show(window=None):
+        try:
+            import clr  # noqa: F401
+            from System.Drawing import Icon
+            win.native.Icon = Icon(native_window.icon_path())
+        except Exception:
+            pass
+
+    def watch_stdin():
+        try:
+            for line in sys.stdin:
+                cmd = line.strip().upper()
+                if cmd in ('OK', 'QUIT'):
+                    stop.set()
+                    try:
+                        win.destroy()
+                    except Exception:
+                        pass
+                    return
+        except Exception:
+            pass
+
+    def poll_cookies():
+        _emit({'event': 'ready'})
+        last = ''
+        while not stop.is_set():
+            try:
+                ck = cookie_text(src, _read_all_webview_cookies(win, src))
+                if ck and ck != last:
+                    last = ck
+                    _emit({'event': 'cookie', 'cookie': ck})
+            except Exception:
+                pass
+            stop.wait(2)
+
+    def on_loaded():
+        threading.Thread(target=poll_cookies, daemon=True).start()
+
+    def on_closed():
+        stop.set()
+
+    try:
+        win.events.before_show += before_show
+    except Exception:
+        pass
+    win.events.loaded += on_loaded
+    win.events.closed += on_closed
+    threading.Thread(target=watch_stdin, daemon=True).start()
+    try:
+        webview.start(gui='edgechromium', private_mode=False, storage_path=store, debug=False)
+    except Exception as e:
+        _emit({'event': 'fail', 'msg': str(e)})
+
+
+if __name__ == '__main__':
+    if len(sys.argv) >= 4 and sys.argv[1] == '--webview':
+        _run_webview_worker(sys.argv[2], sys.argv[3])

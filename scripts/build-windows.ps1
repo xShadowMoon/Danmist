@@ -1,4 +1,4 @@
-﻿# Build the portable Windows package for a GitHub Release.
+# Build the portable Windows package for a GitHub Release.
 # 打包带 Python 的 Windows 版（解压就能用，不用装 Python）。
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1 -Version 0.9.0
@@ -77,6 +77,44 @@ if ($LASTEXITCODE) { throw 'pip wheel proxy_tools failed' }
 & $hostPy[0] $hostPy[1..9] -m pip install --disable-pip-version-check --no-compile --upgrade --target $site --no-deps (Get-ChildItem $wheels -Filter 'proxy_tools-*.whl' | Select-Object -First 1).FullName
 if ($LASTEXITCODE) { throw 'pip install proxy_tools failed' }
 Get-ChildItem (Join-Path $py 'Lib\site-packages') -Directory -Filter 'bin' | Remove-Item -Recurse -Force
+
+# 3c. Native Danmist.exe launcher (2026-11-29): runs desktop.py in-process with bundled python3XX.dll so Task Manager,
+#     Volume Mixer and OBS Application Audio Capture see Danmist.exe instead of pythonw.exe.
+$launcherC = Join-Path $root 'scripts\launcher.c'
+$launcherRc = Join-Path $root 'scripts\launcher.rc'
+$exeOut = Join-Path $out 'Danmist.exe'
+$verNums = (($Version -replace '[^0-9.]', '').Split('.') + @('0', '0', '0', '0'))[0..3] -join ','
+$builtExe = $false
+if (Test-Path $launcherC) {
+  $gcc = Get-Command gcc -ErrorAction SilentlyContinue
+  $windres = Get-Command windres -ErrorAction SilentlyContinue
+  $zig = Get-Command zig -ErrorAction SilentlyContinue
+  $cl = Get-Command cl -ErrorAction SilentlyContinue
+  $rcTool = Get-Command rc -ErrorAction SilentlyContinue
+  if ($gcc) {
+    $resObj = Join-Path $cache 'launcher.res.o'
+    $extra = @()
+    if ($windres -and (Test-Path $launcherRc)) {
+      & $windres -D "APP_VER_NUM=$verNums" -D "APP_VER_STR=\`"$Version\`"" -i $launcherRc -o $resObj -O coff
+      if ($LASTEXITCODE -eq 0 -and (Test-Path $resObj)) { $extra = @($resObj) }
+    }
+    & $gcc -O2 -municode -mwindows $launcherC @extra -o $exeOut -lshell32 -luser32
+    if ($LASTEXITCODE -eq 0 -and (Test-Path $exeOut)) { $builtExe = $true }
+  } elseif ($zig) {
+    & $zig cc -target x86_64-windows-gnu -O2 -municode -mwindows $launcherC -o $exeOut -lshell32 -luser32
+    if ($LASTEXITCODE -eq 0 -and (Test-Path $exeOut)) { $builtExe = $true }
+  } elseif ($cl) {
+    $resFile = Join-Path $cache 'launcher.res'
+    $extra = @()
+    if ($rcTool -and (Test-Path $launcherRc)) {
+      & $rcTool /nologo "/dAPP_VER_NUM=$verNums" "/dAPP_VER_STR=\`"$Version\`"" "/fo$resFile" $launcherRc
+      if ($LASTEXITCODE -eq 0 -and (Test-Path $resFile)) { $extra = @($resFile) }
+    }
+    & $cl /nologo /O2 /W3 $launcherC @extra /Fe:$exeOut /link /SUBSYSTEM:WINDOWS user32.lib shell32.lib
+    if ($LASTEXITCODE -eq 0 -and (Test-Path $exeOut)) { $builtExe = $true }
+  }
+}
+if ($builtExe) { "Built native launcher: $exeOut" } else { 'Note: no C compiler (gcc/zig/cl) found; package will launch via python\pythonw.exe' }
 
 # 4. Zip
 $zip = Join-Path $dist "$name.zip"

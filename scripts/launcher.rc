@@ -1,0 +1,39 @@
+#include <winver.h>
+
+#ifndef APP_VER_NUM
+#define APP_VER_NUM 0,9,18,0
+#endif
+#ifndef APP_VER_STR
+#define APP_VER_STR "0.9.18"
+#endif
+
+1 ICON "..\\static\\art\\icon.ico"
+1 24 "launcher.manifest"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION     APP_VER_NUM
+PRODUCTVERSION  APP_VER_NUM
+FILEFLAGSMASK   VS_FFI_FILEFLAGSMASK
+FILEFLAGS       0
+FILEOS          VOS_NT_WINDOWS32
+FILETYPE        VFT_APP
+FILESUBTYPE     VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "080404B0"
+        BEGIN
+            VALUE "CompanyName",      "xShadowMoon"
+            VALUE "FileDescription",  "雾幕 Danmist"
+            VALUE "FileVersion",      APP_VER_STR
+            VALUE "InternalName",     "Danmist"
+            VALUE "OriginalFilename", "Danmist.exe"
+            VALUE "ProductName",      "雾幕 Danmist"
+            VALUE "ProductVersion",   APP_VER_STR
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0804, 1200
+    END
+END

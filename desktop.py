@@ -61,7 +61,10 @@ def message(text):
 
 
 def python_exe():
-    """服务用 python.exe（不是 pythonw）跑，这样崩了能在日志里看到原因；用 CREATE_NO_WINDOW 不出黑窗口"""
+    """服务用 python.exe（不是 pythonw / Danmist.exe）跑，这样崩了能在日志里看到原因；用 CREATE_NO_WINDOW 不出黑窗口"""
+    bundled = os.path.join(APP, 'python', 'python.exe')
+    if os.path.isfile(bundled):
+        return bundled
     exe = sys.executable
     if exe.lower().endswith('pythonw.exe'):
         exe = exe[:-len('pythonw.exe')] + 'python.exe'
@@ -158,11 +161,20 @@ def ask_room():
     return 0
 
 
+def shortcut_target():
+    """快捷方式与开机启动的目标：(target_path, arguments)。有 Danmist.exe 就优先直接启动它"""
+    exe = os.path.join(APP, 'Danmist.exe')
+    if os.path.isfile(exe):
+        return exe, ''
+    pyw = os.path.join(os.path.dirname(python_exe()), 'pythonw.exe')
+    return pyw, f'"{os.path.join(APP, "desktop.py")}"'
+
+
 def make_shortcut():
     """桌面上建「雾幕」快捷方式：双击就是软件窗口，没有黑窗口，图标是雾幕的"""
     if sys.platform != 'win32':
         return False
-    pyw = os.path.join(os.path.dirname(python_exe()), 'pythonw.exe')
+    target, args_str = shortcut_target()
     icon = os.path.join(APP, 'static', 'art', 'icon.ico')
     try:  # 换过看板娘就用换的（2026-11-26）
         mine = sorted(n for n in os.listdir(os.path.join(APP, 'data', 'mascot')) if n.startswith('mascot-') and n.endswith('.ico'))
@@ -171,7 +183,7 @@ def make_shortcut():
     except OSError:
         pass
     ps = ("$s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Desktop')+'\\雾幕.lnk');"
-          f"$s.TargetPath='{pyw}';$s.Arguments='\"{os.path.join(APP, 'desktop.py')}\"';$s.WorkingDirectory='{APP}';"
+          f"$s.TargetPath='{target}';$s.Arguments='{args_str}';$s.WorkingDirectory='{APP}';"
           f"$s.IconLocation='{icon}';$s.Description='雾幕';$s.Save()")
     r = subprocess.run(['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', ps], creationflags=NO_WINDOW)
     return r.returncode == 0
@@ -216,6 +228,12 @@ def main():
     if os.path.isfile(new_bat):
         try:
             os.replace(new_bat, os.path.join(APP, 'start.bat'))
+        except OSError:
+            pass
+    old_exe = os.path.join(APP, 'Danmist.exe.old')  # 上次热更新换掉的旧版启动器
+    if os.path.isfile(old_exe):
+        try:
+            os.remove(old_exe)
         except OSError:
             pass
     server = start_server(port)

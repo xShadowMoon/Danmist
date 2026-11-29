@@ -12,8 +12,8 @@ import re
 import stat
 import time
 
-# 浏览器自己的缓存目录名（软件窗口 data/webview、抖音 / 网易云登录用的浏览器）：清掉不影响登录和设置
-BROWSER_DIRS = ('webview', 'music-browser', 'douyin-browser', 'desktop-browser')
+# 浏览器自己的缓存目录名（软件窗口 data/webview、抖音 / 网易云登录用的内置窗口或浏览器）：清掉不影响登录和设置
+BROWSER_DIRS = ('webview', 'music-webview', 'douyin-webview', 'music-browser', 'douyin-browser', 'desktop-browser')
 CACHE_NAMES = {'Cache', 'Code Cache', 'GPUCache', 'DawnCache', 'DawnGraphiteCache', 'DawnWebGPUCache', 'GrShaderCache',
                'ShaderCache', 'GraphiteDawnCache', 'CacheStorage', 'ScriptCache', 'Crashpad', 'BrowserMetrics',
                'component_crx_cache', 'extensions_crx_cache', 'Safe Browsing', 'optimization_guide_model_store', 'WasmTtsEngine',

@@ -38,7 +38,11 @@ if exist "python\pythonw.exe" (
     if not exist data mkdir data
     echo.> "data\shortcut-made"
   )
-  start "" "python\pythonw.exe" desktop.py
+  if exist "Danmist.exe" (
+    start "" "Danmist.exe"
+  ) else (
+    start "" "python\pythonw.exe" desktop.py
+  )
   exit /b 0
 )
 start "" %PY% desktop.py

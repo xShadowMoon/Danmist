@@ -44,6 +44,7 @@ import history_maintenance
 import data_tools
 import keywords
 import voice_train
+import sys_tts
 import secrets
 from ai_voice import AIVoice, Busy as VoiceBusy, VoiceError
 from breaker import Breaker
@@ -2109,7 +2110,7 @@ def render_page(name):
     return html.replace('</head>', ''.join(tags) + '</head>', 1)
 
 
-BACKUP_SKIP = ('imgcache', 'douyin-browser', 'update', 'mascot-tmp', 'music-browser', 'desktop-browser')  # 缓存和临时的，不用备份、恢复时也不动
+BACKUP_SKIP = ('imgcache', 'douyin-browser', 'douyin-webview', 'update', 'mascot-tmp', 'music-browser', 'music-webview', 'desktop-browser')  # 缓存和临时的，不用备份、恢复时也不动
 # 软件窗口（data/webview）里浏览器自己的缓存：几百 MB，备份时跳过，只留设置和登录过的号（2026-11-28：每天备份 699MB）
 BACKUP_SKIP_ANY = {'Cache', 'Code Cache', 'GPUCache', 'DawnCache', 'DawnGraphiteCache', 'DawnWebGPUCache', 'GrShaderCache',
                    'ShaderCache', 'GraphiteDawnCache', 'CacheStorage', 'ScriptCache', 'Crashpad', 'BrowserMetrics',
@@ -2123,7 +2124,10 @@ RUN_KEY = r'Software\Microsoft\Windows\CurrentVersion\Run'  # 开机自动启动
 
 
 def autostart_cmd():
-    """开机时跑的命令：自带 Python 的 pythonw 开 desktop.py，只放在托盘里"""
+    """开机时跑的命令：有 Danmist.exe 就直接启动它，否则用自带 Python 的 pythonw 开 desktop.py，只放在托盘里"""
+    exe = os.path.join(DIR, 'Danmist.exe')
+    if os.path.isfile(exe):
+        return f'"{exe}" --tray'
     pyw = os.path.join(DIR, 'python', 'pythonw.exe')
     return f'"{pyw}" "{os.path.join(DIR, "desktop.py")}" --tray' if os.path.isfile(pyw) else ''
 
@@ -4949,12 +4953,15 @@ async def main():
     )
     train_cmd = train_svc.handle_cmd
 
+    sys_voice = sys_tts.SysTTS()
+
     async def tts_voices(request):
         if not is_admin(request, links, args.port):
-            return web.json_response({'ok': False, 'voices': [], 'online': False}, status=403)
+            return web.json_response({'ok': False, 'voices': [], 'sys_voices': [], 'online': False}, status=403)
         av = voice_box[0]
         rows, online = await av.voices(bare)
-        return web.json_response({'ok': True, 'enabled': av.enabled, 'online': online, 'voices': rows,
+        sys_rows = await sys_voice.voices()
+        return web.json_response({'ok': True, 'enabled': av.enabled, 'online': online, 'voices': rows, 'sys_voices': sys_rows,
                                   'url': av.url, 'api': av.api, 'local': local_request(request),
                                   'conf_voices': [{k: v.get(k, '') for k in VOICE_KEYS} for v in av.conf_voices]},
                                  headers={'Cache-Control': 'no-store'})
@@ -5027,14 +5034,23 @@ async def main():
 
     async def tts_speak(request):
         if not is_admin(request, links, args.port):
-            raise web.HTTPForbidden(text='AI 音色需要管理身份')
+            raise web.HTTPForbidden(text='语音合成需要管理身份')
         q = request.query
         try:
             speed = float(q.get('speed') or 1)
         except ValueError:
             speed = 1.0
+        voice = q.get('voice', '')
+        text = q.get('text', '')
+        if voice.startswith('sys:'):
+            try:
+                wav = await sys_voice.speak(voice[4:], text, speed)
+            except ValueError as e:
+                log.warning('内置系统语音合成失败：%s', e)
+                return web.json_response({'ok': False, 'msg': str(e)}, status=502)
+            return web.Response(body=wav, content_type='audio/wav', headers={'Cache-Control': 'private, max-age=3600'})
         try:
-            wav = await voice_box[0].speak(bare, q.get('voice', ''), q.get('text', ''), speed)
+            wav = await voice_box[0].speak(bare, voice, text, speed)
         except VoiceBusy as e:
             return web.json_response({'ok': False, 'msg': str(e)}, status=503)
         except (VoiceError, aiohttp.ClientError, asyncio.TimeoutError) as e:
@@ -5225,6 +5241,7 @@ async def main():
     finally:
         hub.stopping = True
         train_svc.close()
+        sys_voice.close()
         state.save()
         hub.dmlog.flush()
         for t in tasks:
