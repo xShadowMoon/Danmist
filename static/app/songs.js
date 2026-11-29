@@ -288,7 +288,9 @@ const sendLink = o => window._ws?.readyState === 1 && window._ws.send(JSON.strin
 const dayStr = t => { const d = new Date(t * 1000); return `${d.getMonth() + 1}月${d.getDate()}日`; };
 function drawLinks() {
   if (!S.admin) return;
-  $('lk-public').value = (S.public_url || S.lan?.url || location.origin + location.pathname).replace(/[?#].*$/, '');
+  const pub = (S.public_url || S.lan?.url || location.origin + location.pathname).replace(/[?#].*$/, '');
+  $('lk-public').value = pub;
+  if ($('lk-localwarn')) $('lk-localwarn').hidden = !/^https?:\/\/(127\.0\.0\.1|localhost)\b/i.test(pub);
   // 手机打开（2026-11-25）：有外网地址的（比如隧道）不需要这一块
   $('lk-lanbox').hidden = !!S.public_url;
   $('lk-lan').checked = !!S.lan?.on;

@@ -483,21 +483,28 @@
 
     <div class="spage admin-only" data-sp="link">
       <h2 class="ptitle">链接</h2>
-      <div class="note">只在自己电脑上用雾幕的话，这一页不用管。想让房管、朋友或者手机也打开雾幕时才用得到：普通链接只能看，管理链接能管。</div>
-      <fieldset><legend>普通链接</legend>
-        <div class="opt" title="发给别人看的网址"><input type="text" id="lk-public" readonly style="flex:1;min-width:0"><button class="btn sm" id="lk-copy">复制</button></div>
+      <div class="note">
+        只在自己电脑上用雾幕，这一页完全不用管。<br>
+        • <b>同一个 Wi-Fi 的手机 / 平板 / 副机</b>：直接开下面的「手机打开」，<b>不需要服务器</b>。<br>
+        • <b>异地房管 / 外网朋友</b>：雾幕跑在你本地电脑上，默认 <code>127.0.0.1</code> 发给别人是<b>打不开</b>的；必须先做内网穿透（有免费方案，不用买服务器）并在 <code>config.json</code> 填好 <code>public_url</code>。
+        <a href="https://github.com/xShadowMoon/Danmist/blob/dev/0.9.19/docs/zh/remote-access.md" target="_blank" rel="noopener">查看保姆级联机 / 内网穿透教程 →</a>
+      </div>
+      <fieldset><legend>普通链接（只读）</legend>
+        <div class="opt" title="发给别人看的只读网址（看不到收益、备注和历史）"><input type="text" id="lk-public" readonly style="flex:1;min-width:0"><button class="btn sm" id="lk-copy">复制</button></div>
+        <div class="lkwarn" id="lk-localwarn" hidden>⚠ 当前是本机地址 <code>127.0.0.1</code>，发给异地房管或手机是打不开的。同 Wi-Fi 请打开下方「手机打开」；异地房管请看 <a href="https://github.com/xShadowMoon/Danmist/blob/dev/0.9.19/docs/zh/remote-access.md" target="_blank" rel="noopener">内网穿透教学文档</a>。</div>
         <div class="opt"><span>现在在看</span><b id="lk-online">-</b></div>
         <label class="chip" id="rmopenrow"><input type="checkbox" id="rmopen"><span>拿普通链接的人也能切到「设置 → 直播间 → 切换直播间」名单里的直播间</span></label>
       </fieldset>
-      <fieldset id="lk-lanbox"><legend>手机打开</legend>
+      <fieldset id="lk-lanbox"><legend>手机打开（同一个 Wi-Fi，无需服务器）</legend>
         <div class="chips"><label class="chip" title="同一个 Wi-Fi 的手机、平板也能打开雾幕。只有拿到管理链接的人才能管理"><input type="checkbox" id="lk-lan"><span><i class="ic" data-ic="phone"></i> 同一个 Wi-Fi 能打开</span></label></div>
         <div class="opt" id="lk-lanrow" hidden><input type="text" id="lk-lanurl" readonly style="flex:1;min-width:0"><button class="btn sm" id="lk-lancopy">复制</button></div>
-        <small class="lk-tip" id="lk-lantip" hidden>手机上要管理：下面新建一个管理链接，用手机扫码</small>
+        <small class="lk-tip" id="lk-lantip" hidden>手机上要管理：下面新建一个管理链接，用手机扫二维码即可</small>
       </fieldset>
-      <fieldset><legend>管理链接</legend>
+      <fieldset><legend>管理链接（给房管或手机控制）</legend>
+        <div class="note">本机直接打开雾幕就已经是最高权限，不需要新建链接。需要给房管或手机控制权时，填个备注点「新建」，链接只在生成时显示一次，可随时作废。</div>
         <div id="lk-list"></div>
-        <div class="opt"><input type="text" id="lk-name" maxlength="12" placeholder="备注，比如「手机」" style="flex:1;min-width:0"><select id="lk-days" title="多久以后失效"><option value="1">1 天</option><option value="7">7 天</option><option value="30" selected>30 天</option><option value="0">长期</option></select><button class="btn sm" id="lk-new">新建</button></div>
-        <div class="chips"><label class="chip" title="给主播直播用：不显示普通视角、链接管理、清零这些后台的东西；会记下每次打开"><input type="checkbox" id="lk-host"><span><i class="ic" data-ic="user"></i> 主播专属</span></label></div>
+        <div class="opt"><input type="text" id="lk-name" maxlength="12" placeholder="备注（如：房管小王 / 我的手机）" style="flex:1;min-width:120px"><select id="lk-days" style="flex:none;width:auto" title="多久以后失效"><option value="1">1 天</option><option value="7">7 天</option><option value="30" selected>30 天</option><option value="0">长期</option></select><button class="btn sm go" id="lk-new">新建</button></div>
+        <div class="chips"><label class="chip" title="给主播副机/平板用：隐藏链接管理、清零等危险后台按钮，并记录每次打开的时间和来源"><input type="checkbox" id="lk-host"><span><i class="ic" data-ic="user"></i> 主播专属（精简界面，隐藏危险按钮）</span></label></div>
         <div class="chips"><button class="btn sm danger" id="lk-rotate" title="所有管理链接马上失效，换一把新的。在这台电脑上直接打开的不受影响">全部作废，换新的</button></div>
       </fieldset>
       <fieldset id="evbox"><legend>事件接口（给别的程序用）</legend>
@@ -571,7 +578,7 @@ type 有：dm 弹幕、gift 礼物、sc 醒目留言、guard 上舰、enter 进�
         <div class="opt r" title="下次双击桌面上的「雾幕」时，是开软件窗口，还是在平时用的浏览器里打开"><span>打开方式</span><div class="ctl"><span class="seg" id="dkmode"><button type="button" data-val="app">软件窗口</button><button type="button" data-val="web">浏览器</button></span></div><span></span></div>
         <div class="opt r dkapp-only" title="点窗口右上角的 ✕ 时：缩到右下角托盘（弹幕、朗读、点歌照常），还是直接退出雾幕"><span>关窗口时</span><div class="ctl"><span class="seg" id="dkclose"><button type="button" data-val="ask">每次问</button><button type="button" data-val="tray">缩到托盘</button><button type="button" data-val="quit">直接退出</button></span></div><span></span></div>
         <div class="opt r dkapp-only" title="开电脑后雾幕自己打开，缩在右下角托盘里，不弹窗口"><span>开机自动启动</span><div class="ctl"><label class="switch"><input type="checkbox" id="dkauto"><i></i></label></div><span></span></div>
-        <div class="opt r dkapp-only" title="打游戏不切屏也能直接操控雾幕"><span>全局快捷键</span><div class="ctl"><div class="dkhk"><span><kbd>Ctrl+Alt+P</kbd>悬浮弹幕窗</span><span><kbd>Ctrl+Alt+T</kbd>小窗鼠标穿透</span><span><kbd>Ctrl+Alt+N</kbd>切下一首歌</span><span><kbd>Ctrl+Alt+M</kbd>开关朗读</span></div></div><span></span></div>
+        <div class="opt r dkapp-only" title="打游戏不切屏也能直接操控雾幕；点击按键框后直接按下新的组合键即可修改，立即生效"><span>全局快捷键</span><div class="ctl"><div id="dkhklist" class="dkhk-edit"></div><div class="chips" style="padding:4px 0 0"><button type="button" class="btn sm" id="dkhkreset">恢复默认快捷键</button><span class="mtip" id="dkhktip"></span></div></div><span></span></div>
         <div class="chips"><button class="btn sm" id="dkshortcut" title="桌面上没有「雾幕」的话，点这个建一个"><i class="ic" data-ic="download"></i> 建桌面快捷方式</button><button class="btn sm" id="dkcheck" title="去 GitHub 看有没有新版本">检查更新</button><span class="mtip" id="dkver"></span></div>
       </fieldset>
       <fieldset><legend>其它</legend>
