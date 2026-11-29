@@ -404,10 +404,10 @@ def _use_builtin_webview():
 
 def _webview_python():
     exe = sys.executable
-    if os.name == 'nt' and exe.lower().endswith('python.exe'):
-        pyw = exe[:-len('python.exe')] + 'pythonw.exe'
-        if os.path.isfile(pyw):
-            return pyw
+    if os.name == 'nt' and exe.lower().endswith('pythonw.exe'):
+        py = exe[:-len('pythonw.exe')] + 'python.exe'
+        if os.path.isfile(py):
+            return py
     return exe
 
 
@@ -482,7 +482,7 @@ class Douyin(Source):
             _webview_python(), worker, str(self.room), self.profile_root or '.',
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.PIPE,
             creationflags=flags,
         )
         self.wv_proc = proc
@@ -493,10 +493,19 @@ class Douyin(Source):
                     raw = await asyncio.wait_for(proc.stdout.readline(), timeout=30 if not started else 90)
                 except asyncio.TimeoutError:
                     if not started:
+                        self.log.info('抖音内置窗口启动超时')
                         return False
                     continue
                 if not raw:
+                    err = ''
+                    if proc.stderr:
+                        try:
+                            err = (await asyncio.wait_for(proc.stderr.read(800), timeout=1)).decode('utf-8', 'replace').strip()
+                        except Exception:
+                            pass
                     if not started:
+                        if err:
+                            self.log.info('抖音内置窗口未启动：%s', err.splitlines()[-1])
                         return False
                     raise RuntimeError('抖音内置窗口退出了')
                 try:

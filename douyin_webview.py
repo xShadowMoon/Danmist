@@ -34,6 +34,8 @@ def is_video_url(url):
 
 
 def _emit(obj):
+    if sys.stdout is None:
+        return
     try:
         sys.stdout.write(json.dumps(obj, ensure_ascii=False) + '\n')
         sys.stdout.flush()
@@ -76,19 +78,55 @@ def run_worker(room, data_dir):
         url,
         width=1280,
         height=860,
+        x=-32000,
+        y=-32000,
         min_size=(800, 600),
-        hidden=True,
+        hidden=False,
         text_select=True,
         js_api=Api(),
     )
 
+    def _ui(fn):
+        try:
+            from System import Action
+            win.native.BeginInvoke(Action(fn))
+        except Exception:
+            try:
+                fn()
+            except Exception:
+                pass
+
+    def _move_offscreen():
+        try:
+            from System.Drawing import Point
+            win.native.ShowInTaskbar = False
+            win.native.Location = Point(-32000, -32000)
+        except Exception:
+            pass
+
+    def _move_onscreen():
+        try:
+            from System.Drawing import Point
+            from System.Windows.Forms import FormWindowState
+            win.native.ShowInTaskbar = True
+            win.native.WindowState = FormWindowState.Normal
+            win.native.Location = Point(80, 60)
+            win.native.Show()
+            win.native.Activate()
+            win.native.BringToFront()
+        except Exception:
+            try:
+                win.show()
+            except Exception:
+                pass
+
     def on_form_closing(sender, e):
-        """主播点右上角 ✕ 关掉登录/验证窗口时只隐藏回后台，不断掉弹幕"""
+        """主播点右上角 ✕ 关掉登录/验证窗口时只移回屏幕外，不 Hide 也不销毁，不断掉弹幕"""
         try:
             from System.Windows.Forms import CloseReason
             if not state['quitting'] and e.CloseReason == CloseReason.UserClosing:
                 e.Cancel = True
-                sender.Hide()
+                _move_offscreen()
                 _emit({'event': 'hidden'})
         except Exception:
             pass
@@ -98,6 +136,7 @@ def run_worker(room, data_dir):
             import clr  # noqa: F401
             from System.Drawing import Icon
             win.native.Icon = Icon(native_window.icon_path())
+            win.native.ShowInTaskbar = False
             win.native.FormClosing += on_form_closing
         except Exception:
             pass
@@ -135,17 +174,21 @@ def run_worker(room, data_dir):
         except Exception:
             pass
 
+    def on_started():
+        _emit({'event': 'ready'})
+        # 等 WebView2 初始化好马上挂视频流拦截和脚本注入，不干等 loaded
+        for _ in range(30):
+            if stop.is_set() or state['hooked']:
+                break
+            _ui(hook_webview)
+            stop.wait(0.5)
+
     def on_loaded():
-        try:
-            from System import Action
-            win.native.BeginInvoke(Action(hook_webview))
-        except Exception:
-            pass
+        _ui(hook_webview)
         try:
             win.evaluate_js(script)
         except Exception:
             pass
-        _emit({'event': 'ready'})
 
     def on_closed():
         stop.set()
@@ -161,19 +204,15 @@ def run_worker(room, data_dir):
                 pass
 
     def watch_stdin():
+        if sys.stdin is None:
+            return
         try:
             for line in sys.stdin:
                 cmd = line.strip().upper()
                 if cmd == 'SHOW':
-                    try:
-                        win.show()
-                    except Exception:
-                        pass
+                    _ui(_move_onscreen)
                 elif cmd == 'HIDE':
-                    try:
-                        win.hide()
-                    except Exception:
-                        pass
+                    _ui(_move_offscreen)
                 elif cmd == 'QUIT':
                     state['quitting'] = True
                     stop.set()
@@ -194,7 +233,7 @@ def run_worker(room, data_dir):
     threading.Thread(target=watch_stdin, daemon=True).start()
     threading.Thread(target=watch_href, daemon=True).start()
     try:
-        webview.start(gui='edgechromium', private_mode=False, storage_path=store, debug=False)
+        webview.start(on_started, gui='edgechromium', private_mode=False, storage_path=store, debug=False)
     except Exception as e:
         _emit({'event': 'fail', 'msg': str(e)})
 

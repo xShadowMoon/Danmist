@@ -69,12 +69,13 @@ def cookies_from_simple(items, fallback_domain=''):
 
 
 def _webview_python():
-    """启动内置 WebView2 子进程用的 Python（优先 pythonw.exe，不出黑窗口）"""
+    """启动内置 WebView2 子进程用的 Python：必须用 python.exe（配合 CREATE_NO_WINDOW 不出黑框），
+    因为 pythonw.exe 在 Windows 下 sys.stdout/sys.stdin 可能是 None，会导致父子进程通信失败。"""
     exe = sys.executable
-    if os.name == 'nt' and exe.lower().endswith('python.exe'):
-        pyw = exe[:-len('python.exe')] + 'pythonw.exe'
-        if os.path.isfile(pyw):
-            return pyw
+    if os.name == 'nt' and exe.lower().endswith('pythonw.exe'):
+        py = exe[:-len('pythonw.exe')] + 'python.exe'
+        if os.path.isfile(py):
+            return py
     return exe
 
 
@@ -95,7 +96,7 @@ async def _webview_login(src, data_dir, check, log, timeout=WAIT):
         _webview_python(), os.path.abspath(__file__), '--webview', src, data_dir,
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.DEVNULL,
+        stderr=asyncio.subprocess.PIPE,
         creationflags=NO_WINDOW,
     )
     started = False
@@ -114,14 +115,20 @@ async def _webview_login(src, data_dir, check, log, timeout=WAIT):
                         pass
                 return False, '等了 5 分钟还没登录好，再点一次「登录」'
             try:
-                raw = await asyncio.wait_for(proc.stdout.readline(), timeout=min(rem, 15))
+                raw = await asyncio.wait_for(proc.stdout.readline(), timeout=min(rem, 25 if not started else 15))
             except asyncio.TimeoutError:
                 if not started:
                     return None, '内置登录窗口启动超时'
                 continue
             if not raw:
+                err = ''
+                if proc.stderr:
+                    try:
+                        err = (await asyncio.wait_for(proc.stderr.read(800), timeout=1)).decode('utf-8', 'replace').strip()
+                    except Exception:
+                        pass
                 if not started:
-                    return None, '内置登录窗口没打开'
+                    return None, f'内置登录窗口没打开{("：" + err.splitlines()[-1]) if err else ""}'
                 return False, '登录窗口被关掉了，还没登录好'
             try:
                 msg = json.loads(raw.decode('utf-8', 'replace'))
@@ -253,6 +260,8 @@ async def web_login(src, data_dir, check, log, timeout=WAIT):
 
 # ---------- 内置 WebView2 子进程入口（Windows） ----------
 def _emit(obj):
+    if sys.stdout is None:
+        return
     try:
         sys.stdout.write(json.dumps(obj, ensure_ascii=False) + '\n')
         sys.stdout.flush()
@@ -326,6 +335,8 @@ def _run_webview_worker(src, data_dir):
             pass
 
     def watch_stdin():
+        if sys.stdin is None:
+            return
         try:
             for line in sys.stdin:
                 cmd = line.strip().upper()
@@ -352,9 +363,6 @@ def _run_webview_worker(src, data_dir):
                 pass
             stop.wait(2)
 
-    def on_loaded():
-        threading.Thread(target=poll_cookies, daemon=True).start()
-
     def on_closed():
         stop.set()
 
@@ -362,11 +370,10 @@ def _run_webview_worker(src, data_dir):
         win.events.before_show += before_show
     except Exception:
         pass
-    win.events.loaded += on_loaded
     win.events.closed += on_closed
     threading.Thread(target=watch_stdin, daemon=True).start()
     try:
-        webview.start(gui='edgechromium', private_mode=False, storage_path=store, debug=False)
+        webview.start(poll_cookies, gui='edgechromium', private_mode=False, storage_path=store, debug=False)
     except Exception as e:
         _emit({'event': 'fail', 'msg': str(e)})
 
