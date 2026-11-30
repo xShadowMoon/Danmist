@@ -223,8 +223,11 @@ $('touropen').onclick = () => tourStart(TOUR, '');
 document.addEventListener('click', e => { const b = e.target.closest('.phelp'); if (b) { e.stopPropagation(); moduleTour(b.dataset.help); } });
 addEventListener('keydown', e => { if (e.key === 'Escape' && tourI >= 0) tourEnd(); });
 let tourSeen = false; try { tourSeen = !!localStorage.getItem('xw-tour'); } catch {}
-// 等更新公告之类的窗口都关了再出来，不跟它们叠在一起
-if (!tourSeen && !POP) setTimeout(() => { const tw = setInterval(() => { if (document.querySelector('#guide.open, #settings.open, #card.open, #hist.open, #laydlg.open, #mask.show, dialog[open]')) return; clearInterval(tw); if (!document.body.classList.contains('viewer')) tourStart(TOUR, ''); }, 1000); }, 2500);  // 更新公告是 1.5 秒时弹的，引导排在它后面
+// 不再开局自动黑屏弹 5 步遮罩引导（可在「设置 → 软件 → 引导」随时查看），改为温和显示右下角「开始用」清单
+if (!tourSeen && !POP) {
+  try { localStorage.setItem('xw-tour', '1'); if (!localStorage.getItem('xw-start')) localStorage.setItem('xw-start', 'show'); } catch {}
+  setTimeout(drawStart, 1800);
+}
 
 /* ---------- 复制弹幕 / SC 的文字：鼠标移到那一条上，右边出来一个小按钮，点一下就复制（手机上长按文字本来就能复制） ----------
    全页只有这一个按钮，移到哪条就挂到哪条上，不给每条弹幕都多加一个按钮 */
@@ -525,17 +528,24 @@ function drawStart() {
 }
 setInterval(drawStart, 5000);  // 登录、开朗读这些在别处做完也能勾上
 
-/* ---------- 设置页减字（2026-11-26）：不常用的几组折进「更多设置」；说明的小字收成标题旁的「?」，点一下才出来 ---------- */
+/* ---------- 设置页减字与精简/高级模式：不常用的几组按主题折进折叠区；说明小字收成标题旁的「?」 ---------- */
 (() => {
-  const FOLD = { tts: ['声音从哪出', 'AI 音色', '怎么读', '不读', '改说法'], dm: ['身份标签', '排版', '进场动画', '进房提示', '筛选'], view: ['顶栏外面', '背景图'] };
-  for (const [page, names] of Object.entries(FOLD)) {
+  const FOLDS = [
+    ['tts', '更多朗读设置', ['声音从哪出', 'AI 音色', '怎么读', '不读', '改说法']],
+    ['dm', '排版与进房细节', ['身份标签', '排版', '进场动画', '进房提示', '筛选']],
+    ['dm', '互动与自动回复', ['关键词回应', '自定义表情', '定时公告']],
+    ['view', '更多外观设置', ['顶栏外面', '背景图', '各栏字号']],
+    ['room', '多房间与跨平台', ['切换直播间', '同时收其他平台']],
+    ['more', '看板娘、数据与备份', ['看板娘', '数据', '备份']],
+  ];
+  for (const [page, title, names] of FOLDS) {
     const pg = document.querySelector(`#settings .spage[data-sp="${page}"]`);
     if (!pg) continue;
     const sets = [...pg.querySelectorAll(':scope > fieldset')].filter(f => names.some(n => (f.querySelector('legend')?.textContent || '').startsWith(n)));
     if (!sets.length) continue;
     const d = document.createElement('details');
     d.className = 'sfold';
-    d.innerHTML = `<summary>更多设置<small>${sets.map(f => esc(f.querySelector('legend').textContent.replace(/（.*$/, ''))).join('、')}</small></summary>`;
+    d.innerHTML = `<summary>${esc(title)}<small>${sets.map(f => esc(f.querySelector('legend').textContent.replace(/（.*$/, ''))).join('、')}</small></summary>`;
     sets.forEach(f => d.append(f));
     pg.append(d);
   }
@@ -549,6 +559,28 @@ setInterval(drawStart, 5000);  // 登录、开朗读这些在别处做完也能�
     q.title = notes.map(n => n.textContent.trim()).join('\n').slice(0, 300);
     q.onclick = e => { e.preventDefault(); const on = !f.classList.contains('qshow'); f.classList.toggle('qshow', on); };
     lg.append(q);
+  }
+  const advEl = $('setadv'), setBox = $('settings');
+  if (advEl && setBox) {
+    let adv = false;
+    try { adv = localStorage.getItem('xw-set-adv') === '1'; } catch {}
+    const applyAdv = on => {
+      advEl.checked = on;
+      setBox.classList.toggle('simple-set', !on);
+      if (!on) {
+        const cur = $('stabs')?.querySelector('button.on');
+        if (cur?.classList.contains('sadv')) {
+          const first = [...$('stabs').querySelectorAll('button[data-st]:not(.sadv)')].find(b => b.offsetParent !== null);
+          if (first) first.click();
+        }
+      }
+    };
+    applyAdv(adv);
+    advEl.onchange = () => {
+      const on = advEl.checked;
+      try { localStorage.setItem('xw-set-adv', on ? '1' : '0'); } catch {}
+      applyAdv(on);
+    };
   }
 })();
 

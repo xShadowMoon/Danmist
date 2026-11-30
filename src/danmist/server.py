@@ -3963,7 +3963,17 @@ async def main():
                 uname, face = nd.get('uname', ''), nd.get('face', '')
         except Exception:
             pass
-        token = accounts.save(cookie, int(jar.get('DedeUserID', 0) or 0), uname, face)
+        uid = int(jar.get('DedeUserID', 0) or 0)
+        own_room = 0
+        if uid:
+            try:
+                async with bare.get(f'https://api.live.bilibili.com/room/v2/Room/room_id_by_uid?uid={uid}',
+                                    headers={'Cookie': cookie}, timeout=aiohttp.ClientTimeout(total=6)) as r:
+                    rd = (await r.json(content_type=None)).get('data') or {}
+                    own_room = int(rd.get('room_id') or 0)
+            except Exception:
+                pass
+        token = accounts.save(cookie, uid, uname, face)
         log.info('有人在雾幕扫码登录了自己的 B 站号：%s（%s）', uname, jar.get('DedeUserID'))
         extra_note = ''
         # 2026-11-25：开源版用户反馈「左下角登录了还是打码」—— 以前扫码登录只用来发弹幕，连直播间用的是 data/bili-login.json，
@@ -3976,7 +3986,7 @@ async def main():
                 extra_note = '，也用这个号连直播间了，观众名字不再打码'
             except OSError as e:
                 log.warning('登录信息没存上：%s', e)
-        return True, f'登录好了：{uname}{extra_note}', {'state': 'done', 'token': token, 'uname': uname, 'face': face, 'uid': int(jar.get('DedeUserID', 0) or 0)}
+        return True, f'登录好了：{uname}{extra_note}', {'state': 'done', 'token': token, 'uname': uname, 'face': face, 'uid': uid, 'room_id': own_room}
 
     async def reconnect_with_login():
         """换了连直播间的登录：断开重连一次，B 站这才按登录的号发完整的名字"""

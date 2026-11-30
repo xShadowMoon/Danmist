@@ -216,7 +216,20 @@ async function loadOlder() {
   } catch {} finally { DMV.loading = false; }
 }
 dmList.addEventListener('scroll', () => { if (dmList.scrollTop < 80 && !autoScroll) loadOlder(); });
-dmList.addEventListener('click', e => { if (e.target.closest('.dmmore')) { e.stopPropagation(); loadOlder(); } });
+let dmTryIdx = 0;
+const DM_TRY_SAMPLES = [
+  { uid: 10001, name: '雾幕小助手', text: '欢迎使用雾幕！这是一条测试弹幕，开播后观众发的消息会出现在这里~', medal: '测试牌', medal_level: 12, guard: 3 },
+  { uid: 10002, name: '路过观众', text: '主播今天播什么呀？点顶栏「朗读」还能听语音播报哦', medal: '', medal_level: 0, guard: 0 },
+  { uid: 10003, name: '热心舰长', text: '点我的名字可以查看观众记录、写备注或禁言', medal: '粉丝团', medal_level: 21, guard: 3 },
+];
+dmList.addEventListener('click', e => {
+  if (e.target.closest('.dmmore')) { e.stopPropagation(); loadOlder(); return; }
+  if (e.target.closest('#dmtrybtn')) {
+    e.stopPropagation();
+    const s = DM_TRY_SAMPLES[dmTryIdx++ % DM_TRY_SAMPLES.length];
+    addDm({ ...s, t: Date.now() / 1000, i: -Date.now() });
+  }
+});
 async function renderDm() {
   dmPending = [];
   const seq = ++DMV.seq;
@@ -231,7 +244,11 @@ async function renderDm() {
       arr = j.items.filter(dmPass); more = j.more; next = j.next;
     } catch { if (seq !== DMV.seq) return; arr = S.dm.filter(dmMatch); }
   } else arr = S.dm.filter(dmMatch);
-  dmList.innerHTML = arr.length ? arr.map(dmHtml).join('') : `<div class="empty">${filtering ? '没有匹配的' : '暂无弹幕'}</div>`;
+  const canTry = !filtering && !POP && !document.body.classList.contains('viewer');
+  dmList.innerHTML = arr.length ? arr.map(dmHtml).join('')
+    : (canTry
+      ? '<div class="empty empty-dm"><b>暂无弹幕</b><small>还没开播？点下面试试效果</small><button class="btn sm" id="dmtrybtn" type="button">发一条测试弹幕</button></div>'
+      : `<div class="empty">${filtering ? '没有匹配的' : '暂无弹幕'}</div>`);
   olderFrom(dmQuery ? next : arr[0]?.i ?? next, more);
   $('dmn').textContent = filtering ? `${arr.length}${DMV.more ? '+' : ''} 条` : '';
   followNow();

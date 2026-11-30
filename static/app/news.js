@@ -95,7 +95,7 @@ async function goTo(go, name) {
   closeAll();
   for (const s of steps) {
     const [k, ...rest] = s.split(':'), v = rest.join(':');
-    if (k === 'set') { openSettings(); $('stabs').querySelector(`[data-st="${v}"]`)?.click(); }
+    if (k === 'set') openSettings(v);
     else if (k === 'lay') setLay(true);
     else if (k === 'hist') openHist();
     else if (k === 'obs') $('obsbtn').click();
@@ -485,19 +485,62 @@ function drawRoomSet() {
   $('roomnow').textContent = S.setup ? '还没设置直播间' : `现在连的是：${PLAT_NAME[p] || p} ${r}` + (S.room_locked ? '（用启动命令指定的，这里改不了）' : '');
   if (document.activeElement !== $('roomnum')) { $('roomplat').value = p; $('roomnum').value = S.setup ? '' : r; }
   $('roomsave').disabled = !!S.room_locked;
-  // 第一次打开：整页盖一张卡片，填好才往下用
+  // 第一次打开：整页盖一张开箱向导卡片（支持 B 站扫码自动连自己的直播间 + 选主播场景）
   let card = $('setupcard');
   if (S.setup && S.admin && !card) {
     card = document.createElement('div');
     card.id = 'setupcard';
-    card.innerHTML = `<div class="sc-box"><h2>欢迎用${esc(BRAND_NAME())}</h2><p>先告诉我连哪个直播间</p>
-      <div class="sc-row"><select id="sc-plat">${Object.entries(PLAT_NAME).filter(([k]) => k !== 'douyin' || S.platforms?.douyin).map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select>
-      <input id="sc-room" maxlength="200" placeholder="房间号，或者粘贴直播间网址"><button class="btn go" id="sc-go">开始</button></div>
-      <small>B 站填直播间网址 live.bilibili.com/ 后面那串数字（不是 UID），直接把网址粘进来也行。填错了也没关系，以后在「设置 → 直播间」里能改。</small><div class="sc-tip" id="sc-tip"></div></div>`;
+    card.innerHTML = `<div class="sc-box">
+      <h2>欢迎使用${esc(BRAND_NAME())}</h2>
+      <p>两步搞定，装完直接开播</p>
+      <div class="sc-sec">
+        <div class="sc-lbl">1. 你平时播什么？<small>（自动配好界面，随时可换）</small></div>
+        <div class="sc-scenes" id="sc-scenes">
+          <button type="button" class="on" data-scene="chat"><b>💬 聊天 / 杂谈</b><small>精简两栏 · 弹幕 + 礼物</small></button>
+          <button type="button" data-scene="game"><b>🎮 游戏主播</b><small>大字高对比 · 方便余光看</small></button>
+          <button type="button" data-scene="sing"><b>🎤 唱歌 / 点歌</b><small>开启点歌单 · 边唱边看</small></button>
+        </div>
+      </div>
+      <div class="sc-sec">
+        <div class="sc-lbl">2. 连接你的直播间</div>
+        <button type="button" class="btn go sc-qrbtn" id="sc-qrbtn"><i class="ic" data-ic="phone"></i> B 站扫码，自动连我的直播间<small>免找房间号 · 顺便解除名字打码</small></button>
+        <div class="sc-or"><span>或手动填房间号 / 粘网址</span></div>
+        <div class="sc-row"><select id="sc-plat">${Object.entries(PLAT_NAME).filter(([k]) => k !== 'douyin' || S.platforms?.douyin).map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select>
+        <input id="sc-room" maxlength="200" placeholder="房间号，或直接粘贴直播间网址"><button class="btn go" id="sc-go">开始</button></div>
+        <small>B 站填 live.bilibili.com/ 后面的数字（不是 UID），填错了随时可在「设置 → 连接与账号」修改。</small>
+      </div>
+      <div class="sc-tip" id="sc-tip"></div>
+    </div>`;
     document.body.append(card);
+    if (typeof fillIcons === 'function') fillIcons(card);
   }
   if (!S.setup && card) card.remove();
 }
+let setupScene = 'chat';
+function applySetupScene() {
+  if (setupScene === 'game' && typeof DM_PRESETS !== 'undefined') {
+    cfg.dmSize = DM_PRESETS.game.dmSize;
+    Object.assign(cfg.dm, DM_PRESETS.game.dm);
+    saveCfg(); applyCfg();
+  } else if (setupScene === 'sing' && $('workmode')) {
+    $('workmode').value = 'sing';
+    $('workmode').dispatchEvent(new Event('change'));
+  }
+}
+window._setupQrDone = function (d) {
+  window._setupQrBind = false;
+  if (!$('setupcard')) return;
+  const tip = $('sc-tip');
+  if (d.room_id > 0) {
+    $('sc-plat').value = 'bili';
+    $('sc-room').value = String(d.room_id);
+    applySetupScene();
+    if (tip) tip.textContent = `已识别到 ${d.uname || '你'} 的直播间 ${d.room_id}，正在连接…`;
+    sendRoom($('sc-plat'), $('sc-room'), tip, true);
+  } else if (tip) {
+    tip.textContent = `已登录 ${d.uname || 'B 站账号'}（名字不再打码），该账号尚未开通直播间，请在下方填房间号`;
+  }
+};
 // 粘整段直播间网址也行（2026-11-26）：live.bilibili.com/373317?xx、douyu.com/9999、live.douyin.com/123 都认，顺便把平台选对
 const ROOM_HOSTS = [['bilibili.com', 'bili'], ['douyu.com', 'douyu'], ['huya.com', 'huya'], ['douyin.com', 'douyin']];
 function parseRoom(text, selEl) {
@@ -512,6 +555,7 @@ function sendRoom(sel, input, tipEl, sure = false) {
   const room = sure && roomAsk ? String(roomAsk.room) : parseRoom(input.value, sel);
   if (!room) { tipEl.textContent = '房间号只能填数字（也可以直接粘贴直播间网址）'; return; }
   if (!sure) input.value = room;
+  if (sure && $('setupcard')) applySetupScene();
   roomTip = tipEl;
   tipEl.textContent = sure ? '正在保存…' : '正在查这个直播间…';
   window._ws?.send(JSON.stringify({ cmd: 'room_set', plat: sel.value, room: Number(room), sure: sure || sel.value !== 'bili' }));
@@ -530,6 +574,17 @@ function roomSetResult(d) {  // 设置 → 直播间（不能叫 roomResult：so
 }
 document.addEventListener('click', e => {
   const card = !!e.target.closest('#setupcard');
+  const sb = e.target.closest('#sc-scenes [data-scene]');
+  if (sb) {
+    setupScene = sb.dataset.scene;
+    $('sc-scenes')?.querySelectorAll('[data-scene]').forEach(x => x.classList.toggle('on', x === sb));
+    return;
+  }
+  if (e.target.closest('#sc-qrbtn')) {
+    window._setupQrBind = true;
+    if (typeof acctAdd === 'function') acctAdd();
+    return;
+  }
   if (e.target.closest('[data-roomsure]')) { card ? sendRoom($('sc-plat'), $('sc-room'), $('sc-tip'), true) : sendRoom($('roomplat'), $('roomnum'), $('roomnow'), true); return; }
   if (e.target.closest('#roomsave')) sendRoom($('roomplat'), $('roomnum'), $('roomnow'));
   if (e.target.closest('#sc-go')) sendRoom($('sc-plat'), $('sc-room'), $('sc-tip'));

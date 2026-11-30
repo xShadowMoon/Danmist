@@ -17,8 +17,8 @@ const PANEL_TIPS = { dm: '点名字看这个人的记录', sc: '醒目留言，�
 const EXTRA = ['follow', 'note', 'clock'];  // 后来加的模块，默认不显示，在「布局」里添加
 const TILES = { watched: '看过人数', users: '本场来过', dur: '本场时长' };  // 在线人数挪到「观众」面板的标签上了；收益挪到「礼物」面板标题旁（2026-11-13）
 const DEF_LAYOUT = {
-  cols: [{ w: 1.5, items: [{ id: 'dm', h: 1 }] }, { w: 1, items: [{ id: 'sc', h: 1.1 }, { id: 'gift', h: 1 }] }, { w: 0.9, items: [{ id: 'req', h: 1 }, { id: 'enter', h: .8 }, { id: 'users', h: 1 }] }],
-  hidden: [], tiles: { money: true, watched: true, online: true, users: true, dur: true },
+  cols: [{ w: 1.45, items: [{ id: 'dm', h: 1 }] }, { w: 1, items: [{ id: 'sc', h: 1.05 }, { id: 'gift', h: 1 }] }],
+  hidden: ['req', 'enter', 'users'], tiles: { money: true, watched: true, online: true, users: true, dur: true },
 };
 const clone = o => JSON.parse(JSON.stringify(o));
 const DEF = {
@@ -29,7 +29,7 @@ const DEF = {
   dmFilter: 'all', dmMedalMin: 10, hlWords: '主播 点歌',
   dm: { gap: 0, name: 12, bg: 'none', font: '', color: '', avatar: true, medal: true, simple: false, time: true, bold: false, inline: false, guardBg: true, note: true, hoverPause: true, anim: 'in', animMs: 600 },
   sc: { size: 14.5, read: 'dim', avatar: true, bar: true, unreadTop: false, autoRead: false, min: 0 },
-  accent: '', bgAlpha: 85, fs: { sc: 100, gift: 100, enter: 100, users: 100, req: 100 }, topHide: [], topPin: ['obsbtn', 'ttsbtn', 'histbtn', 'librarybtn'],
+  accent: '', bgAlpha: 85, fs: { sc: 100, gift: 100, enter: 100, users: 100, req: 100 }, topHide: [], topPin: ['obsbtn', 'ttsbtn', 'themebtn'],
   layout: clone(DEF_LAYOUT),
   tts: { on: false, voice: '', aiScope: 'thanks', volume: 1, rate: 1.15, pitch: 1,
     dm: true, sc: true, gift: true, giftMin: 1, guard: true, enter: false, enterGuardOnly: true, follow: false,
@@ -116,11 +116,13 @@ function applyCfg() {
   applyTopHide();
   renderLayoutBar();
   if (!cfg.tts.on) ttsClear();
+  if ($('ttsvol')) $('ttsvol').value = cfg.tts.volume;
   updateTtsBar();
   renderMuted();
   applyTheme();
   snowOn(cfg.snow);
   syncPop();
+  if (typeof syncDmPresets === 'function') syncDmPresets();
 }
 // 设置里的拖条（2026-11-21 改版，参考 PR）：数字是蓝色的，按住左右拖就能改，点一下直接打字；旁边一条细拖条
 function rangeSet(r, raw) {
@@ -236,7 +238,26 @@ $('stabs').addEventListener('click', e => { if (e.target.closest('[data-st=dm]')
 $('dmcolorreset').onclick = () => { cfg.dm.color = ''; saveCfg(); applyCfg(); fillSettings(); };
 $('dmreset').onclick = () => { cfg.dm = clone(DEF.dm); cfg.sc = clone(DEF.sc); cfg.dmSize = DEF.dmSize; saveCfg(); applyCfg(); fillSettings(); };
 // page：打开哪一页（各栏齿轮传自己的名字，比如 dm、sc）；不传就停在上次那页
-const openSettings = page => { fillSettings(); fillVoices(); if (typeof page === 'string') $('stabs').querySelector(`[data-st="${page}"]`)?.click(); $('settings').classList.add('open'); $('mask').classList.add('show', 'clear'); };  // 调设置时不压暗页面，改了马上看得到
+const SET_ALIAS = { acct: 'room', enter: 'view', users: 'view' };
+const openSettings = page => {
+  fillSettings(); fillVoices();
+  if (typeof page === 'string') {
+    const mapped = SET_ALIAS[page] || page;
+    const tb = $('stabs').querySelector(`[data-st="${mapped}"]`);
+    if (tb) tb.click();
+    if (page === 'enter' || page === 'users') {
+      const f = $('fsbox')?.closest('details');
+      if (f) f.open = true;
+    }
+  } else {
+    const cur = $('stabs').querySelector('button.on');
+    if (!cur || !cur.offsetParent) {
+      const first = [...$('stabs').querySelectorAll('button[data-st]')].find(b => b.offsetParent !== null);
+      if (first) first.click();
+    }
+  }
+  $('settings').classList.add('open'); $('mask').classList.add('show', 'clear');
+};  // 调设置时不压暗页面，改了马上看得到
 const closeAll = () => { ['settings', 'card', 'hist', 'obsbox', 'laydlg', 'guide'].forEach(id => $(id).classList.remove('open')); $('layoutbtn').classList.remove('on'); $('mask').classList.remove('show', 'clear'); if ($('obsframe').src) $('obsframe').removeAttribute('src'); };
 $('setbtn').onclick = () => openSettings();
 $('stabs').onclick = e => {
@@ -251,6 +272,34 @@ $('mask').onclick = closeAll;
 addEventListener('keydown', e => { if (e.key === 'Escape') { closeAll(); if (document.body.classList.contains('editing')) setEditing(false); } });
 $('ttsbtn').onclick = () => { cfg.tts.on = !cfg.tts.on; saveCfg(); applyCfg(); if (cfg.tts.on) { ttsUnlockHint(); say('朗读已打开', 2, true); } };
 $('tplreset').onclick = () => { cfg.tts.tpl = { ...DEF_TPL }; saveCfg(); fillSettings(); };
+
+// 高频调节拉出设置页：弹幕快速字号 A−/A+、顶栏朗读快速音量、弹幕 3 套预设风格
+const stepDmSize = d => { cfg.dmSize = Math.min(28, Math.max(13, Math.round((cfg.dmSize + d) * 2) / 2)); saveCfg(); applyCfg(); fillSettings(); };
+$('dmfsdn')?.addEventListener('click', () => stepDmSize(-1.5));
+$('dmfsup')?.addEventListener('click', () => stepDmSize(1.5));
+$('ttsvol')?.addEventListener('input', e => { cfg.tts.volume = Number(e.target.value); saveCfg(); fillSettings(); });
+const DM_PRESETS = {
+  clean: { dmSize: 15.5, dm: { name: 12, bg: 'none', gap: 0, simple: false, inline: false, avatar: true, medal: true, time: true, bold: false } },
+  game: { dmSize: 20, dm: { name: 13.5, bg: 'bubble', gap: 4, simple: true, inline: false, avatar: false, medal: true, time: false, bold: true } },
+  dense: { dmSize: 14, dm: { name: 11.5, bg: 'stripe', gap: 0, simple: true, inline: true, avatar: false, medal: true, time: false, bold: false } },
+};
+function syncDmPresets() {
+  const box = $('dmpresets');
+  if (!box) return;
+  box.querySelectorAll('[data-dmp]').forEach(b => {
+    const p = DM_PRESETS[b.dataset.dmp];
+    const on = !!p && cfg.dmSize === p.dmSize && Object.entries(p.dm).every(([k, v]) => cfg.dm[k] === v);
+    b.classList.toggle('on', on);
+  });
+}
+$('dmpresets')?.addEventListener('click', e => {
+  const b = e.target.closest('[data-dmp]');
+  const p = b && DM_PRESETS[b.dataset.dmp];
+  if (!p) return;
+  cfg.dmSize = p.dmSize;
+  Object.assign(cfg.dm, p.dm);
+  saveCfg(); applyCfg(); fillSettings();
+});
 
 /* ---------- 深色 / 浅色 ---------- */
 const darkMQ = matchMedia('(prefers-color-scheme: dark)');
@@ -282,10 +331,10 @@ function applyTheme() {
 }
 darkMQ.addEventListener?.('change', () => { if (cfg.theme === 'auto') applyTheme(); });
 $('themebtn').onclick = () => { cfg.theme = effTheme() === 'dark' ? 'light' : 'dark'; saveCfg(); applyTheme(); };
-// 顶栏按钮（2026-11-26 改）：勾上的带字放在外面（默认 OBS、朗读、历史、曲库），没勾的都在「更多」里；外面放不下的也收进「更多」
+// 顶栏按钮：勾上的带字放在外面（默认 OBS、朗读、深浅色），没勾的都在「更多」里；外面放不下的也收进「更多」
 const TOP_BTNS = [['librarybtn', '曲库'], ['preflightbtn', '自检'], ['histbtn', '历史'], ['obsbtn', 'OBS'], ['layoutbtn', '布局'], ['compactbtn', '紧凑'],
   ['themebtn', '深浅色'], ['ttsbtn', '朗读'], ['copylink', '复制链接'], ['viewbtn', '普通视角'], ['newsbtn', '公告']];
-const topPinned = () => Array.isArray(cfg.topPin) ? cfg.topPin : ['obsbtn', 'ttsbtn', 'histbtn', 'librarybtn'];
+const topPinned = () => Array.isArray(cfg.topPin) ? cfg.topPin : ['obsbtn', 'ttsbtn', 'themebtn'];
 function applyTopHide() {
   const pin = topPinned();
   const box = $('topbtns');

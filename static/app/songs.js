@@ -585,6 +585,7 @@ function acctResult(d) {
       accts.push({ token: d.token, uname: d.uname, face: d.face, uid: d.uid });
       acctUseTok = d.token; saveAcct(); drawSayAs(); qrClose();
       note(d.msg || `已登录 ${d.uname}`);
+      if (window._setupQrBind && typeof window._setupQrDone === 'function') window._setupQrDone(d);
     } else if (d.state === 'expired') { clearInterval(qrTimer); const s = $('qrstate'); if (s) s.textContent = d.msg; }
     else { const s = $('qrstate'); if (s) s.textContent = d.msg; }
   } else if (d.cmd === 'acct_info') {
@@ -598,9 +599,9 @@ function acctResult(d) {
 }
 function acctCheckAll() { if (S.admin) accts.forEach(a => window._ws?.send(JSON.stringify({ cmd: 'acct_info', acct: a.token }))); }
 // 发送框左边的头像：直接打开设置 → 账号
-$('sayas').onclick = () => { $('setbtn').click(); setTimeout(() => document.querySelector('[data-st="acct"]')?.click(), 50); };
+$('sayas').onclick = () => { openSettings('room'); drawAcctPage(); };
 document.addEventListener('click', e => {
-  if (e.target.closest('[data-st="acct"]')) drawAcctPage();
+  if (e.target.closest('[data-st="room"]')) drawAcctPage();
   if (e.target.closest('#accadd')) return acctAdd();
   if (e.target.closest('#accguest')) return window._ws?.send(JSON.stringify({ cmd: 'acct_guest' }));
   const c = e.target.closest('[data-acconn]');

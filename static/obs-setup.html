@@ -192,6 +192,21 @@ h4.cap { margin: 10px 0 8px; font-size: 12px; font-weight: 700; color: var(--mis
 #ucss { margin-top: 10px; font-size: 12.5px; }
 #ucss summary { cursor: pointer; color: var(--ink2, #4c6175); }
 #ucss textarea { width: 100%; box-sizing: border-box; min-height: 120px; margin: 8px 0; font: 12px/1.5 Consolas, monospace; border-radius: 8px; border: 1px solid var(--line, #d8e4ef); background: var(--input, #fff); color: inherit; padding: 8px; resize: vertical; }
+/* 快速选模板模式（默认对小白友好，一键切完整微调） */
+body.obs-simple #panel { width: min(400px, 100%); }
+body.obs-simple #pwrap { display: block; }
+body.obs-simple #pnav, body.obs-simple #ucss { display: none; }
+.qpresets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 4px 0 2px; }
+.qpresets button { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; border: 1px solid var(--line); background: var(--input); color: var(--ink2); border-radius: 11px; padding: 10px 11px; cursor: pointer; text-align: left; transition: border-color .15s, background .15s; }
+.qpresets button b { font-size: 13.5px; color: var(--ink); }
+.qpresets button small { font-size: 11.5px; color: var(--ink3); line-height: 1.35; }
+.qpresets button:hover { border-color: var(--mist-d); }
+.qpresets button.on { border-color: var(--mist-d); background: var(--chip); }
+.qpresets button.on b { color: var(--mist-d); }
+.qadvbtn { width: 100%; margin-top: 4px; padding: 9px 12px; border-radius: 10px; border: 1px dashed var(--line); background: transparent; color: var(--ink2); cursor: pointer; font-size: 13px; text-align: center; }
+.qadvbtn:hover { border-color: var(--mist-d); color: var(--mist-d); background: var(--chip); }
+#pnav .qback { margin-top: auto; font-size: 12px; color: var(--ink3); border-top: 1px solid var(--line); border-radius: 0; padding-top: 10px; }
+.how-tip { font-size: 12px; color: var(--ink2); margin-top: 6px; line-height: 1.5; }
 </style>
 </head>
 <body>
@@ -200,7 +215,8 @@ h4.cap { margin: 10px 0 8px; font-size: 12px; font-weight: 700; color: var(--mis
   <div id="pwrap"><nav id="pnav"></nav><div id="fields"></div></div>
   <div id="out">
     <input id="url" readonly title="OBS 浏览器源用的网址">
-    <div class="row"><button class="btn go" id="copy" title="OBS → 来源 ＋ → 浏览器 → 把网址粘贴进去，宽高照下面填"><i class="ic" data-ic="copy"></i> 复制网址</button><button class="btn" id="reset" title="恢复默认">↺</button><span id="copied" style="color:var(--mist-d);font-size:12px"></span></div>
+    <div class="row"><button class="btn go" id="copy" style="flex:1" title="OBS → 来源 ＋ → 浏览器 → 把网址粘贴进去，宽高照下面填"><i class="ic" data-ic="copy"></i> 复制网址（粘贴到 OBS）</button><button class="btn" id="reset" title="恢复默认">↺</button><span id="copied" style="color:var(--mist-d);font-size:12px"></span></div>
+    <div class="how-tip">OBS 点来源「+」→ 浏览器 → 粘贴网址，宽高照下面填：</div>
     <div class="how" id="how"><span id="owh" title="OBS 浏览器源的宽和高，照这里填">宽 <input type="number" id="ow" min="150" max="1920" step="10"> 高 <input type="number" id="oh" min="100" max="1080" step="10"></span></div>
     <details id="ucss"><summary>自定义样式（CSS，会写的人用）</summary>
       <textarea id="ucsstext" spellcheck="false" placeholder="比如：.it .msg { letter-spacing: 1px; }&#10;所有 OBS 弹幕和歌单页面都会用上，存了马上生效"></textarea>
@@ -496,8 +512,44 @@ function renderPage(id, groups) {
   }
   return out.length ? out.join('') : null;
 }
+let obsAdv = false;
+try { obsAdv = localStorage.getItem('xw-obs-adv') === '1'; } catch {}
+const OBS_PRESETS = {
+  clean: ['✨ 清爽透明', '月见 · 清晰描边 · 百搭', { style: 'moon', size: 18, font: '', stroke: 1, glow: 4, align: '', gap: 10 }],
+  game: ['🎮 游戏高对比', '气泡 · 大字 22px · 靠左', { style: 'bubble', size: 22, font: 'notosans', stroke: 2, glow: 6, align: 'left', gap: 8 }],
+  soft: ['🌙 温柔二次元', '雾月 · 柔光 · 霞鹜文楷', { style: 'luna', size: 19, font: 'wenkai', stroke: 0, glow: 10, align: '', gap: 10 }],
+  retro: ['🏷 复古票根', '票根 · 得意黑 · 紧凑', { style: 'ticket', size: 19, font: 'smiley', stroke: 1, glow: 4, align: '', gap: 8 }],
+};
+const obsPresetNow = () => Object.keys(OBS_PRESETS).find(k => {
+  const p = OBS_PRESETS[k][2];
+  return cfg.style === p.style && cfg.size === p.size && (cfg.font || '') === p.font && (cfg.align || '') === p.align;
+}) || '';
+function setObsAdv(on) {
+  obsAdv = !!on;
+  try { localStorage.setItem('xw-obs-adv', obsAdv ? '1' : '0'); } catch {}
+  document.body.classList.toggle('obs-simple', !obsAdv);
+  draw();
+}
+document.body.classList.toggle('obs-simple', !obsAdv);
 function draw() {
+  document.body.classList.toggle('obs-simple', !obsAdv);
   const pages = PAGES[mode], nav = [];
+  if (!obsAdv) {
+    let body = '';
+    if (mode === 'dm') {
+      const curP = obsPresetNow();
+      body += `<fieldset><legend>选一套现成样式</legend><div class="qpresets">${Object.entries(OBS_PRESETS).map(([k, [n, d]]) => `<button type="button" data-qpre="${k}"${curP === k ? ' class="on"' : ''}><b>${n}</b><small>${d}</small></button>`).join('')}</div></fieldset>`;
+      body += renderPage('q', [['常用微调', ['size', 'align']]]) || '';
+    } else {
+      body = renderPage(pages[0][0], pages[0][3]) || '';
+    }
+    $('pnav').innerHTML = '';
+    $('fields').innerHTML = `<h2 class="ptitle">${mode === 'dm' ? '快速选样式' : pages[0][2]}</h2>${body}<button type="button" class="qadvbtn" id="obsadvbtn">自定义更多细节（字体、颜色、过滤等）▸</button>`;
+    drawAfter();
+    $('obsadvbtn').onclick = () => setObsAdv(true);
+    $('fields').querySelectorAll('[data-qpre]').forEach(b => b.onclick = () => { Object.assign(cfg, OBS_PRESETS[b.dataset.qpre][2]); save(); draw(); update(); });
+    return;
+  }
   let body = '', title = '';
   const shown = pages.map(([id, ic, t, groups]) => [id, ic, t, groups, renderPage(id, groups)]).filter(x => x[4] !== null);
   if (!shown.some(x => x[0] === curPg)) curPg = shown[0][0];
@@ -505,9 +557,11 @@ function draw() {
     nav.push(`<button type="button" data-pg="${id}"${id === curPg ? ' class="on"' : ''}>${icon(ic)}${t}</button>`);
     if (id === curPg) { body = html; title = t; }
   }
+  nav.push(`<button type="button" class="qback" id="obsbackbtn">◂ 快速选模板</button>`);
   $('pnav').innerHTML = nav.join('');
   $('fields').innerHTML = `<h2 class="ptitle">${title}</h2>${body}<div class="pfoot"><button type="button" class="btn sm" id="pgreset">恢复这一页默认</button></div>`;
   drawAfter();
+  if ($('obsbackbtn')) $('obsbackbtn').onclick = () => setObsAdv(false);
 }
 function drawRows() {}
 // 颜色色板（点颜色表里的一格弹出来）：8 个常用色 + 自己挑 + 跟样式 / 同上
@@ -775,8 +829,6 @@ fetch('api/xrooms').then(r => r.json()).then(j => {
   q('#ohelp').onclick = start;
   fillIcons();
   addEventListener('keydown', e => { if (e.key === 'Escape' && i >= 0) end(); });
-  let seen = false; try { seen = !!localStorage.getItem('xw-obs-tour'); } catch {}
-  if (!seen) setTimeout(start, 1200);
 })();
 // 自定义样式（2026-11-28）：存在后台，所有 OBS 页面都用
 (function () {
