@@ -5,6 +5,39 @@ Release notes for each version are taken from this file. Downloads are on the [R
 
 ---
 
+## v0.9.20 · 2026-11-30
+
+### 新手开箱即用体验 · Beginner-Friendly Onboarding
+
+- 首次启动向导升级：支持 **B 站扫码自动识别并绑定自己的直播间**（免找房间号，同时自动解除观众名字打码），并新增 3 套主播场景一键选（**聊天/杂谈**、**游戏主播**、**唱歌/点歌**）。
+  Upgraded first-run onboarding with one-click Bilibili QR login (auto-detecting the user's live room ID and unmasking viewer names) plus 3 streamer scene presets (Chat, Gaming, Singing).
+- 取消开局自动全屏黑屏遮罩引导（主界面与 OBS 设置页），改为温和的右下角清单提示（手动入口仍保留在「设置 → 软件 → 引导」与右上角 `?`）。
+  Disabled intrusive auto-launching blackout tours on first launch in favor of the gentle checklist card (manual tours remain accessible).
+- 弹幕区为空时新增 **「发一条测试弹幕」** 按钮，未开播也能立即预览界面效果。
+  Added a local test-danmaku button in the empty danmaku state so new users can preview effects before going live.
+
+### 主界面与设置页全面减负 · Decluttered Dashboard & Settings Overhaul
+
+- 新用户默认清爽 **2 栏 3 面板**布局（弹幕 + SC/礼物），精简顶栏默认外露按钮为「OBS / 朗读 / 深浅色」（不影响老用户已有布局）。
+  Simplified default layout for new users to a clean 2-column setup (Danmaku + SC/Gift) with a trimmed default topbar.
+- 设置页默认进入 **精简模式（6 个常用页签）**，底部左下角可一键切换「显示高级设置」；合并「直播间 + 账号」为「连接与账号」，消灭只有 1 行字号的「进房 / 观众」空壳页签。
+  Redesigned Settings with a default Simple Mode (6 everyday tabs) and a Show Advanced toggle; merged Room + Account into one tab and folded single-slider Enter/Users pages into Appearance.
+- 弹幕页新增 3 张一键风格预设卡（默认清爽 / 游戏大字 / 紧凑高密度）；点歌门槛/高阶规则与弹幕自动回复模块按主题分块折叠，清理冗长文案。
+  Added 3 one-click danmaku style presets, grouped music rules and automation into collapsible sections, and trimmed redundant copy.
+- 高频调节拉出设置页：弹幕标题栏新增 **A− / A+** 快捷字号按钮，顶栏朗读条新增快捷音量滑块。
+  Exposed quick `A− / A+` font-size buttons on the danmaku panel header and an inline volume slider in the top TTS bar.
+
+### OBS 快速接入与细节打磨 · OBS Quick Presets & Polish
+
+- OBS 设置页默认进入 **快速选模板模式**（4 套精选现成样式 + 字号/对齐微调 + 一键切换完整专业微调）。
+  Defaulted OBS Setup to a Quick Preset Mode with 4 curated presets and a one-click toggle to the full detailed editor.
+- 新增 **「一键加到 OBS」** 按钮：通过 OBS WebSocket v5 自动读取当前场景并创建/更新 `雾幕弹幕 / 雾幕歌单 / 雾幕歌词` 浏览器源（免手动复制网址和填宽高）。
+  Added one-click Add/Update browser source via OBS WebSocket v5 (reusing saved `xw-obsws` credentials).
+- 朗读声音列表优先置顶自然中文音色（晓晓 / Natural / 云希等）；桌面版更新提示文案升级为「一键升级 / 重启升级」。
+  Ranked recommended natural Chinese TTS voices at the top of the selector and clarified desktop one-click in-app upgrade prompts.
+
+---
+
 ## v0.9.19 · 2026-11-29
 
 ### 桌面客户端体验 · Desktop Client
