@@ -196,14 +196,14 @@ function drawUpd() {
   if (!show) return;
   const a = $('updlink'), v = ready ? D.staged : u.v;
   a.href = u && /^https:\/\/github\.com\//.test(u.url) ? u.url : 'https://github.com/xShadowMoon/Danmist/releases/latest';
-  a.title = `现在是 v${S.app_version || '?'}。点开看更新内容`;
+  a.title = D ? `当前 v${S.app_version || '?'}；建议直接点右侧「一键升级」（自动升级不会丢记录），点这里可看更新日志` : `现在是 v${S.app_version || '?'}。点开看更新内容`;
   a.textContent = `新版本 v${v}`;
   let act = $('updact');
   if (!act) { act = document.createElement('button'); act.id = 'updact'; act.className = 'updact'; a.after(act); }
   act.hidden = !D;  // 不是这台电脑（远程链接）就只给链接
-  if (ready) { act.textContent = '重启生效'; act.disabled = false; act.dataset.cmd = 'update_restart'; }
-  else if (updPct != null && updPct >= 0 && updPct < 100) { act.textContent = updSrc ? `下载中 ${updPct}%（${updSrc}）` : `正在找最快的下载地址…`; act.disabled = true; act.title = '先试 GitHub 和两个国内加速站，哪个快用哪个；下载的文件都按 GitHub 给的校验码核对'; }
-  else { act.textContent = updPct === -1 ? '重新下载' : '下载更新'; act.disabled = false; act.dataset.cmd = 'update_download'; }
+  if (ready) { act.textContent = '重启升级'; act.disabled = false; act.dataset.cmd = 'update_restart'; act.title = '立即重启完成升级，历史记录和设置都会保留'; }
+  else if (updPct != null && updPct >= 0 && updPct < 100) { act.textContent = updSrc ? `升级中 ${updPct}%` : `正在自动下载…`; act.disabled = true; act.title = '会自动选最快的国内加速通道下载，记录不会丢'; }
+  else { act.textContent = updPct === -1 ? '重试升级' : '一键升级'; act.disabled = false; act.dataset.cmd = 'update_download'; act.title = '软件内自动升级，不需要打开 GitHub，记录和设置不会丢'; }
 }
 document.addEventListener('click', e => {
   const b = e.target.closest('#updact'); if (!b || b.disabled) return;

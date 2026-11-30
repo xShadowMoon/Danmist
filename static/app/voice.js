@@ -7,17 +7,19 @@ let voices = [];
 function loadVoices() { voices = synth ? synth.getVoices() : []; fillVoices(); }
 function fillVoices() {
   const sel = $('voicesel');
-  const zh = voices.filter(v => /^zh|cmn/i.test(v.lang));
+  const voiceRank = v => /Xiaoxiao|晓晓/i.test(v.name) ? 0 : /Natural/i.test(v.name) ? 1 : /Yunxi|云希|Xiaoyi|晓伊/i.test(v.name) ? 2 : /Huihui|慧慧|Yaoyao|瑶瑶/i.test(v.name) ? 3 : v.localService ? 4 : 5;
+  const zh = voices.filter(v => /^zh|cmn/i.test(v.lang)).sort((a, b) => voiceRank(a) - voiceRank(b));
   const rest = voices.filter(v => !/^zh|cmn/i.test(v.lang));
   // AI 音色（2026-11-24）：服务器上的 GPT-SoVITS，值写成 ai:名字；内置系统语音（2026-11-29）：Windows SAPI，值写成 sys:名字
   const cur = cfg.tts.voice, ais = AI.voices.map(v => [v.id, v.name + (AI.online ? '' : '（服务没开）')]);
   if (isAiVoice(cur) && !ais.some(([id]) => 'ai:' + id === cur)) ais.push([cur.slice(3), cur.slice(3) + '（暂时用不了）']);
   const syss = AI.sysVoices.map(v => [v.id, v.name]);
   if (isSysVoice(cur) && !syss.some(([id]) => 'sys:' + id === cur)) syss.push([cur.slice(4), cur.slice(4) + '（暂时用不了）']);
-  sel.innerHTML = '<option value="">自动（优先中文女声）</option>' +
+  const zhLabel = v => `${v.name}${/Xiaoxiao|晓晓|Natural/i.test(v.name) ? '（推荐）' : v.localService ? '' : '（联网）'}`;
+  sel.innerHTML = '<option value="">自动（推荐，优先自然中文）</option>' +
     (ais.length ? '<optgroup label="AI 音色">' + ais.map(([id, n]) => `<option value="ai:${esc(id)}">${esc(n)}</option>`).join('') + '</optgroup>' : '') +
     (syss.length ? '<optgroup label="内置系统语音（免浏览器）">' + syss.map(([id, n]) => `<option value="sys:${esc(id)}">${esc(n)}</option>`).join('') + '</optgroup>' : '') +
-    zh.map(v => `<option value="${esc(v.name)}">${esc(v.name)}${v.localService ? '' : '（要联网）'}</option>`).join('') +
+    (zh.length ? '<optgroup label="中文语音">' + zh.map(v => `<option value="${esc(v.name)}">${esc(zhLabel(v))}</option>`).join('') + '</optgroup>' : '') +
     (rest.length ? '<optgroup label="其它语言">' + rest.map(v => `<option value="${esc(v.name)}">${esc(v.name)}</option>`).join('') + '</optgroup>' : '');
   sel.value = cur;
   if (sel.value !== cur) sel.value = '';
