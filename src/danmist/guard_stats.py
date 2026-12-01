@@ -227,20 +227,70 @@ def calc_max_streak_months(user_events):
     return best
 
 
-def _is_new_user_in_scope(uid_scope_events, uid_all_events, target_month):
+def _bj_day(ts):
+    """北京时间（UTC+8）的天数序号，与 server.py 的 complete_guard_days 口径一致。"""
+    return int((ts + 8 * 3600) // 86400)
+
+
+def _build_guardlist_days(guardlist):
+    """从弹幕姬实时舰长名单（hub.guardlist）提取 {uid_str: 当前陪伴天数}。"""
+    out = {}
+    for row in guardlist or []:
+        if not isinstance(row, dict):
+            continue
+        uid_s = str(row.get('uid') or '').strip()
+        if not uid_s.isdigit():
+            continue
+        try:
+            d = int(row.get('days') or 0)
+        except (TypeError, ValueError):
+            d = 0
+        if 0 < d < 100000:
+            out[uid_s] = max(out.get(uid_s, 0), d)
+    return out
+
+
+def _event_accompany_days(ev, now_ts, guardlist_days):
+    """推算该条上舰事件发生当天的陪伴天数，返回 (days, is_estimated)。"""
+    if ev.get('days', 0) > 0:
+        return ev['days'], False
+    now_d = guardlist_days.get(ev['uid'], 0)
+    if now_d > 0:
+        today = _bj_day(now_ts)
+        ev_day = _bj_day(ev['t'])
+        if ev_day <= today:
+            d = now_d - (today - ev_day)
+            if 0 < d < 100000:
+                return d, True
+    return 0, False
+
+
+def _estimate_prior_months(earliest_buy_days):
+    """根据系统录到的最早一笔上舰当天的陪伴天数，估算此前未被录到的历史月数。
+
+    当购买当天陪伴天数 <= 7 天时，视为真正首开（此前 0 个月）；
+    大于 7 天说明此前已是老舰长，按 30.44 天/月四舍五入且至少 1 个月。
+    """
+    if earliest_buy_days <= 7:
+        return 0
+    return max(1, int(round((earliest_buy_days - 1) / 30.44)))
+
+
+def _is_new_user_in_scope(uid_scope_events, uid_all_events, target_month, now_ts, guardlist_days):
     """判断该 UID 在当前所选统计范围内属于「新增首开」还是「续费」。"""
     if target_month:
         # 在所选月份之前已有任何上舰记录，直接归类为续费
         if any(ev['month'] < target_month for ev in uid_all_events):
             return False
     first = min(uid_scope_events, key=lambda x: x['t'])
+    first_days, _ = _event_accompany_days(first, now_ts, guardlist_days)
+    if first_days > 7:
+        # 购买当天陪伴天数已超过 7 天，即使曾断舰重开（B 站文案写「开通」）也属于老舰长续费/回舰
+        return False
     if first['op'] == '续费':
         return False
     if first['op'] == '开通':
         return True
-    # 历史旧记录没有 op 字段时，借助 B 站陪伴天数作辅助判断
-    if first['days'] > 35:
-        return False
     return True
 
 
@@ -251,15 +301,17 @@ def _matches_query(uid, username, q):
     return ql in uid.casefold() or ql in (username or '').casefold()
 
 
-def build_guard_stats(events, month='', query='', now=None):
+def build_guard_stats(events, month='', query='', now=None, guardlist=None):
     """构建大航海月度统计页面所需的数据结构。"""
     target_month = '' if (not month or month == 'all') else str(month).strip()
     q = str(query or '').strip()
 
-    now_dt = datetime.datetime.fromtimestamp(now, BJ) if now is not None else datetime.datetime.now(BJ)
+    now_ts = int(now) if now is not None else int(datetime.datetime.now(BJ).timestamp())
+    now_dt = datetime.datetime.fromtimestamp(now_ts, BJ)
     current_month = now_dt.strftime('%Y-%m')
+    guardlist_days = _build_guardlist_days(guardlist)
 
-    # 全量按 UID 分组，用于计算历史累计月数、最长连续月数、最新昵称、首开/续费判定
+    # 全量按 UID 分组，用于计算历史累计月数、最长连续月数、最新昵称、陪伴天数、首开/续费判定
     all_by_uid = {}
     months_set = {current_month}
     for ev in events:
@@ -277,9 +329,17 @@ def build_guard_stats(events, month='', query='', now=None):
             if ev['username']:
                 latest_name = ev['username']
                 break
+        recorded_months = sum(ev['months'] for ev in u_sorted)
+        earliest_days, _ = _event_accompany_days(u_sorted[0], now_ts, guardlist_days)
+        prior_months = _estimate_prior_months(earliest_days)
+        accompany_days = guardlist_days.get(uid, 0) or max((ev['days'] for ev in u_sorted), default=0)
         profile[uid] = {
             'latest_name': latest_name,
-            'total_months': sum(ev['months'] for ev in u_sorted),
+            'recorded_months': recorded_months,
+            'prior_months': prior_months,
+            'total_months': recorded_months + prior_months,
+            'total_months_est': prior_months > 0,
+            'accompany_days': accompany_days,
             'max_streak_months': calc_max_streak_months(u_sorted),
         }
 
@@ -307,7 +367,7 @@ def build_guard_stats(events, month='', query='', now=None):
         best_code = min(ev['guard_level_code'] for ev in u_scope_desc)
         best_level = LEVEL_NAMES[best_code]
         month_months = sum(ev['months'] for ev in u_scope_desc)
-        is_new = _is_new_user_in_scope(u_scope_desc, all_by_uid[uid], target_month)
+        is_new = _is_new_user_in_scope(u_scope_desc, all_by_uid[uid], target_month, now_ts, guardlist_days)
 
         level_counts[best_level] += 1
         total_months_sum += month_months
@@ -317,30 +377,38 @@ def build_guard_stats(events, month='', query='', now=None):
         else:
             renew_users += 1
 
+        rec_rows = []
+        for ev in u_scope_desc:
+            ev_days, ev_days_est = _event_accompany_days(ev, now_ts, guardlist_days)
+            rec_rows.append({
+                'paid_at': ev['paid_at'],
+                'month': ev['month'],
+                'guard_level': ev['guard_level'],
+                'guard_level_code': ev['guard_level_code'],
+                'months': ev['months'],
+                'op': ev['op'],
+                'days': ev_days,
+                'days_est': ev_days_est,
+                'source': ev['source'],
+            })
+
         items.append({
             'uid': uid,
             'username': latest_name,
             'guard_level': best_level,
             'guard_level_code': best_code,
             'month_months': month_months,
+            'recorded_months': prof['recorded_months'],
+            'prior_months': prof['prior_months'],
             'total_months': prof['total_months'],
+            'total_months_est': prof['total_months_est'],
+            'accompany_days': prof['accompany_days'],
             'max_streak_months': prof['max_streak_months'],
             'last_paid_at': u_scope_desc[0]['paid_at'],
             'last_t': u_scope_desc[0]['t'],
             'is_new': is_new,
             'event_count': len(u_scope_desc),
-            'records': [
-                {
-                    'paid_at': ev['paid_at'],
-                    'month': ev['month'],
-                    'guard_level': ev['guard_level'],
-                    'guard_level_code': ev['guard_level_code'],
-                    'months': ev['months'],
-                    'op': ev['op'],
-                    'source': ev['source'],
-                }
-                for ev in u_scope_desc
-            ],
+            'records': rec_rows,
         })
 
     items.sort(key=lambda x: (-x['last_t'], x['guard_level_code'], x['uid']))

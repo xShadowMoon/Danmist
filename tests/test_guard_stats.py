@@ -158,6 +158,57 @@ class GuardStatsTests(unittest.TestCase):
         self.assertEqual(guard_stats.csv_filename('2026-10'), 'guards_2026-10.csv')
         self.assertEqual(guard_stats.csv_filename('all'), 'guards_all.csv')
 
+    def test_accompany_days_calibration_from_guardlist_and_event(self):
+        # 模拟 2026-12-01（北京时间），系统刚从 11 月中旬开始记录后台数据
+        now_ts = _bj_ts(2026, 12, 1, 17, 0, 0)
+        events = guard_stats.deduplicate_events([
+            # 1) 老舰长（事件未记录 op/days），但 guardlist 有实时陪伴 134 天 -> 11-18 当天陪伴 121 天 -> 续费、累计约 5 月
+            {'uid': 37695450, 'name': '飞彩桑Ya', 'level': 3, 'num': 1, 't': _bj_ts(2026, 11, 18, 12, 31, 33)},
+            # 2) 曾断舰重开（B 站文案写「开通」，但事件带 days=91） -> 应判为续费、累计约 4 月
+            {'uid': 62516028, 'name': 'T天M才D', 'level': 3, 'num': 1, 't': _bj_ts(2026, 11, 28, 14, 35, 56), 'op': '开通', 'days': 91},
+            # 3) 真正首开（days=1，实时陪伴 2 天） -> 首开、累计精确 1 月
+            {'uid': 68122590, 'name': 'Solicitous', 'level': 3, 'num': 1, 't': _bj_ts(2026, 11, 30, 14, 35, 59), 'op': '开通', 'days': 1},
+            # 4) 真正从第 1 天开始被本系统完整记录了 2 个月 -> 不重复累加（earliest_days=1 -> prior=0 -> total=2）
+            {'uid': 90001, 'name': '全程记录', 'level': 3, 'num': 1, 't': _bj_ts(2026, 10, 15, 20, 0, 0), 'op': '开通', 'days': 1},
+            {'uid': 90001, 'name': '全程记录', 'level': 3, 'num': 1, 't': _bj_ts(2026, 11, 15, 20, 0, 0), 'op': '续费', 'days': 32},
+        ])
+        guardlist = [
+            {'uid': 37695450, 'days': 134},
+            {'uid': 62516028, 'days': 94},
+            {'uid': 68122590, 'days': 2},
+            {'uid': 90001, 'days': 48},
+        ]
+        stats = guard_stats.build_guard_stats(events, month='2026-11', now=now_ts, guardlist=guardlist)
+        by_uid = {u['uid']: u for u in stats['items']}
+
+        self.assertEqual(stats['summary']['new_users'], 1)
+        self.assertEqual(stats['summary']['renew_users'], 3)
+
+        self.assertFalse(by_uid['37695450']['is_new'])
+        self.assertEqual(by_uid['37695450']['accompany_days'], 134)
+        self.assertEqual(by_uid['37695450']['prior_months'], 4)
+        self.assertEqual(by_uid['37695450']['total_months'], 5)
+        self.assertTrue(by_uid['37695450']['total_months_est'])
+        self.assertEqual(by_uid['37695450']['records'][0]['days'], 121)
+        self.assertTrue(by_uid['37695450']['records'][0]['days_est'])
+
+        self.assertFalse(by_uid['62516028']['is_new'])
+        self.assertEqual(by_uid['62516028']['accompany_days'], 94)
+        self.assertEqual(by_uid['62516028']['prior_months'], 3)
+        self.assertEqual(by_uid['62516028']['total_months'], 4)
+        self.assertTrue(by_uid['62516028']['total_months_est'])
+
+        self.assertTrue(by_uid['68122590']['is_new'])
+        self.assertEqual(by_uid['68122590']['accompany_days'], 2)
+        self.assertEqual(by_uid['68122590']['prior_months'], 0)
+        self.assertEqual(by_uid['68122590']['total_months'], 1)
+        self.assertFalse(by_uid['68122590']['total_months_est'])
+
+        self.assertFalse(by_uid['90001']['is_new'])
+        self.assertEqual(by_uid['90001']['prior_months'], 0)
+        self.assertEqual(by_uid['90001']['total_months'], 2)
+        self.assertFalse(by_uid['90001']['total_months_est'])
+
     def test_http_input_validation(self):
         self.assertEqual(validation.validate_http('guards_stats', {'month': '2026-10', 'q': '小雾'}, {}), {'month': '2026-10', 'q': '小雾'})
         self.assertEqual(validation.validate_http('guards_stats', {'month': 'all'}, {}), {'month': 'all', 'q': ''})

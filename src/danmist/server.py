@@ -4400,7 +4400,7 @@ async def main():
         opts = validation.validate_http('guards_stats', request.query, request.match_info)
         data_dir = '' if args.demo else os.path.join(DIR, 'data')
         events = guard_stats.collect_guard_events(state, history, data_dir)
-        payload = guard_stats.build_guard_stats(events, month=opts['month'], query=opts['q'])
+        payload = guard_stats.build_guard_stats(events, month=opts['month'], query=opts['q'], guardlist=hub.guardlist)
         payload['room_id'] = state.room_id
         payload['anchor'] = state.room.get('anchor') or BRAND.get('short') or ''
         return web.json_response(payload, headers={'Cache-Control': 'no-store'})

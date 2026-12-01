@@ -150,7 +150,7 @@ table.dtbl tr:last-child td { border-bottom: 0; }
     <div class="gcard">
       <div class="gk"><i class="ic" data-ic="sparkle"></i> <span id="sNewLabel">本月新增首开 vs 续费</span></div>
       <div class="gv gsplit"><span class="tag-new" id="sNewUsers">-</span><small style="font-size:14px;color:var(--ink3);font-weight:400">首开 /</small><span class="tag-ren" id="sRenewUsers">-</span><small style="font-size:14px;color:var(--ink3);font-weight:400">续费</small></div>
-      <div class="gs">按历史记录与 B 站开通/续费标记自动区分</div>
+      <div class="gs">结合历史记录与 B 站陪伴天数自动校正</div>
     </div>
   </section>
 
@@ -169,7 +169,8 @@ table.dtbl tr:last-child td { border-bottom: 0; }
             <th>最新昵称</th>
             <th class="sort" data-sort="level">大航海等级</th>
             <th class="sort num" data-sort="month_months" id="thMonthMonths">当月开通月数</th>
-            <th class="sort num" data-sort="total_months">历史累计月数</th>
+            <th class="sort num" data-sort="total_months" title="已结合 B 站陪伴天数补算系统开始记录前的历史月数">历史累计月数</th>
+            <th class="sort num" data-sort="accompany_days" title="来自 B 站大航海名单的累计陪伴天数">陪伴天数</th>
             <th class="sort num" data-sort="max_streak_months">最长连续月数</th>
             <th class="sort" data-sort="last_t">最近上舰时间 ↓</th>
           </tr>
@@ -234,6 +235,7 @@ function updateSortHeaders() {
     level: '大航海等级',
     month_months: $('thMonthMonths').dataset.base || '当月开通月数',
     total_months: '历史累计月数',
+    accompany_days: '陪伴天数',
     max_streak_months: '最长连续月数',
     last_t: '最近上舰时间',
   };
@@ -289,6 +291,11 @@ function renderTable(data) {
     const isOpen = expanded.has(u.uid);
     const badge = u.is_new ? '<span class="gbadge new">首开</span>' : '<span class="gbadge ren">续费</span>';
     const cnt = u.event_count > 1 ? `<span class="gcnt">(${u.event_count}笔)</span>` : '';
+    const totalTitle = u.total_months_est
+      ? `本系统记录 ${u.recorded_months} 个月 + 按陪伴天数（${u.accompany_days} 天）推算此前约 ${u.prior_months} 个月`
+      : `本系统已记录 ${u.total_months} 个月`;
+    const totalTxt = u.total_months_est ? `约 ${u.total_months} 个月` : `${u.total_months} 个月`;
+    const daysTxt = u.accompany_days > 0 ? `${u.accompany_days} 天` : '—';
     rows.push(
       `<tr class="urow${isOpen ? ' open' : ''}" data-uid="${esc(u.uid)}">` +
       `<td><button type="button" class="gexp" aria-label="展开原始记录">▸</button></td>` +
@@ -296,26 +303,29 @@ function renderTable(data) {
       `<td><span class="gname">${esc(u.username || '（未知昵称）')}</span>${badge}${cnt}</td>` +
       `<td><span class="glv l${u.guard_level_code}">${esc(u.guard_level)}</span></td>` +
       `<td class="num"><b>${u.month_months}</b> 个月</td>` +
-      `<td class="num">${u.total_months} 个月</td>` +
+      `<td class="num" title="${esc(totalTitle)}">${esc(totalTxt)}</td>` +
+      `<td class="num">${esc(daysTxt)}</td>` +
       `<td class="num">${u.max_streak_months} 个月</td>` +
       `<td class="gtime">${esc(u.last_paid_at)}</td>` +
       `</tr>`
     );
     if (isOpen) {
-      const recs = (u.records || []).map(r =>
-        `<tr>` +
+      const recs = (u.records || []).map(r => {
+        const dTxt = r.days > 0 ? `${r.days_est ? '约' : ''}第 ${r.days} 天` : '—';
+        return `<tr>` +
         `<td class="gtime">${esc(r.paid_at)}</td>` +
         `<td>${esc(r.month)}</td>` +
         `<td><span class="glv l${r.guard_level_code}">${esc(r.guard_level)}</span></td>` +
         `<td>${r.months} 个月</td>` +
         `<td>${esc(r.op || '—')}</td>` +
+        `<td>${esc(dTxt)}</td>` +
         `<td>${esc(r.source || '直播')}</td>` +
-        `</tr>`
-      ).join('');
+        `</tr>`;
+      }).join('');
       rows.push(
-        `<tr class="drow" data-detail="${esc(u.uid)}"><td colspan="8"><div class="dwrap">` +
+        `<tr class="drow" data-detail="${esc(u.uid)}"><td colspan="9"><div class="dwrap">` +
         `<div class="dtitle">原始上舰流水记录（共 ${u.records.length} 条，按北京时间记录）</div>` +
-        `<table class="dtbl"><thead><tr><th>上舰时间</th><th>归属月份</th><th>等级</th><th>开通月数</th><th>类型</th><th>场景</th></tr></thead><tbody>${recs}</tbody></table>` +
+        `<table class="dtbl"><thead><tr><th>上舰时间</th><th>归属月份</th><th>等级</th><th>开通月数</th><th>类型</th><th>当天陪伴</th><th>场景</th></tr></thead><tbody>${recs}</tbody></table>` +
         `</div></td></tr>`
       );
     }
