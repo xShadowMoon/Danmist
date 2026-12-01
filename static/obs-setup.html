@@ -627,7 +627,7 @@ function drawAfter() {
   $('fields').querySelectorAll('[data-cc]').forEach(b => b.onclick = e => { e.preventDefault(); e.stopPropagation(); openColor(b); });
   $('pnav').querySelectorAll('[data-pg]').forEach(b => b.onclick = () => { curPg = b.dataset.pg; draw(); $('fields').scrollTop = 0; });
   $('fields').querySelectorAll('[data-rs]').forEach(b => b.onclick = () => { const f = fieldOf(b.dataset.rs); cfg[f.k] = f.def; save(); draw(); update(); });
-  $('pgreset').onclick = () => { const g = PAGES[mode].find(x => x[0] === curPg)?.[3]; for (const k of g ? pageKeys(g) : []) cfg[k] = fieldOf(k).def; save(); draw(); update(); };
+  if ($('pgreset')) $('pgreset').onclick = () => { const g = PAGES[mode].find(x => x[0] === curPg)?.[3]; for (const k of g ? pageKeys(g) : []) cfg[k] = fieldOf(k).def; save(); draw(); update(); };
   // 拖条（2026-11-21 参考 PR）：蓝色数字按住左右拖就能改，点一下直接打字；旁边的细拖条也能拖
   $('fields').querySelectorAll('input[type=range][data-k]').forEach(r => r.addEventListener('input', () => { const b = $('fields').querySelector(`[data-scrub="${r.dataset.k}"]`), f = fieldOf(r.dataset.k); if (b) b.innerHTML = `${f.zero && !Number(r.value) ? f.zero : r.value}<small>${f.zero && !Number(r.value) ? '' : f.unit}</small>`; }));
   $('fields').querySelectorAll('[data-scrub]').forEach(sb => {
