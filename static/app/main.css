@@ -533,11 +533,11 @@ a.btn { text-decoration: none; }
 #hist { position: fixed; inset: 24px; z-index: 10; background: var(--sheet); border-radius: 18px; box-shadow: 0 20px 60px rgba(0,0,0,.3); display: flex; flex-direction: column;
   opacity: 0; pointer-events: none; transform: scale(.985); transition: .2s; overflow: hidden; max-width: 1100px; margin: 0 auto; }
 #hist.open { opacity: 1; pointer-events: auto; transform: none; }
-#obsbox { position: fixed; inset: 24px; z-index: 10; background: var(--sheet); border-radius: 18px; box-shadow: 0 20px 60px rgba(0,0,0,.3); display: flex; flex-direction: column; opacity: 0; pointer-events: none; transition: opacity .2s; overflow: hidden; }
-#obsbox.open { opacity: 1; pointer-events: auto; }
-#obsbox > header { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--line); font-weight: 700; font-size: 16px; }
-#obsbox iframe { flex: 1; border: 0; width: 100%; }
-@media (max-width: 860px) { #obsbox { inset: 0; border-radius: 0; } }
+#obsbox, #guardsbox { position: fixed; inset: 24px; z-index: 10; background: var(--sheet); border-radius: 18px; box-shadow: 0 20px 60px rgba(0,0,0,.3); display: flex; flex-direction: column; opacity: 0; pointer-events: none; transition: opacity .2s; overflow: hidden; }
+#obsbox.open, #guardsbox.open { opacity: 1; pointer-events: auto; }
+#obsbox > header, #guardsbox > header { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--line); font-weight: 700; font-size: 16px; }
+#obsbox iframe, #guardsbox iframe { flex: 1; border: 0; width: 100%; }
+@media (max-width: 860px) { #obsbox, #guardsbox { inset: 0; border-radius: 0; } }
 #hist > header .btn:first-of-type { margin-left: auto; }
 .hbody { flex: 1; overflow-y: auto; padding: 14px 18px 24px; }
 .hsum { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }

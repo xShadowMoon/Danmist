@@ -338,7 +338,7 @@ document.addEventListener('click', e => { if (!$('xroommenu').hidden && !e.targe
 
 /* ---------- 半屏（2026-11-20）：顶栏一行放不下时，从后往前把按钮收进「⋯」菜单；设置、工作模式一直留在外面 ---------- */
 (() => {
-  const ORDER = ['newsbtn', 'histbtn', 'obsbtn', 'preflightbtn', 'librarybtn', 'copylink', 'viewbtn', 'compactbtn', 'themebtn', 'layoutbtn', 'ttsbtn'];
+  const ORDER = ['newsbtn', 'histbtn', 'guardsbtn', 'obsbtn', 'preflightbtn', 'librarybtn', 'copylink', 'viewbtn', 'compactbtn', 'themebtn', 'layoutbtn', 'ttsbtn'];
   const top = document.querySelector('.top'), wrap = $('morewrap'), menu = $('moremenu'), brand = document.querySelector('.brand');
   // 每个按钮原来的位置放一个看不见的记号，收回来时放回记号后面，顺序不会乱
   const mark = new Map(ORDER.map(id => $(id)).filter(Boolean).map(el => { const c = document.createComment(el.id); el.before(c); return [el, c]; }));

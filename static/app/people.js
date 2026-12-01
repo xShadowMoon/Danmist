@@ -335,6 +335,9 @@ $('histbtn').onclick = openHist;
 // OBS 弹幕设置：直接在雾幕里打开（第一次点才加载，平时不占资源；关掉就卸载预览）
 $('obsbtn').onclick = () => { closeAll(); $('obsframe').src = 'obs-setup'; $('obsbox').classList.add('open'); $('mask').classList.add('show'); };
 $('obsclose').onclick = closeAll;
+if ($('guardsbtn')) $('guardsbtn').onclick = () => { closeAll(); $('guardsframe').src = 'guards'; $('guardsbox').classList.add('open'); $('mask').classList.add('show'); };
+if ($('hguards')) $('hguards').onclick = () => $('guardsbtn')?.click();
+if ($('guardsclose')) $('guardsclose').onclick = closeAll;
 $('hback').onclick = loadHistList;
 $('hclose').onclick = closeAll;
 // 观众卡片里的标签（2026-11-26）：自己的标签点一下加上 / 去掉；「机器人」把这个号当成机器人（不朗读、可以筛掉）

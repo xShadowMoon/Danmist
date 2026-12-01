@@ -537,6 +537,14 @@ def validate_http(kind, query, match):
         return {'before': query_integer(query.get('before'), '翻页位置', 0, 10**12) if query.get('before') else None,
                 'limit': query_integer(query.get('limit'), '每页条数', 1, 500, 200), 'q': q,
                 'uid': query_integer(query.get('uid'), '观众 uid', 0, MAX_UID, 0)}
+    if kind == 'guards_stats':
+        month = query.get('month', '')
+        text(month, '月份', 16)
+        if month and month != 'all' and not re.fullmatch(r'\d{4}-(0[1-9]|1[0-2])', month):
+            raise InputError('月份格式不对，应为 YYYY-MM 或 all')
+        q = query.get('q', '')
+        text(q, '搜索内容', 64)
+        return {'month': month, 'q': q}
     if kind == 'img_proxy':
         value = query.get('u', '')
         url(value)

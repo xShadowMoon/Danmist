@@ -63,6 +63,7 @@
     <button class="btn admin-only" id="librarybtn" title="曲库：歌手、标签、熟练度、伴奏，一键排歌"><i class="ic" data-ic="music"></i><span class="lbl"> 曲库</span></button>
     <button class="btn admin-only" id="preflightbtn" title="开播自检：连接、登录、保存、备份、歌单、上屏"><i class="ic" data-ic="check"></i><span class="lbl"> 自检</span></button>
     <button class="btn" id="histbtn" title="历史场次"><i class="ic" data-ic="history"></i><span class="lbl"> 历史</span></button>
+    <button class="btn admin-only" id="guardsbtn" title="大航海月度统计与 CSV 导出"><i class="ic" data-ic="anchor"></i><span class="lbl"> 大航海</span></button>
     <button class="btn" id="obsbtn" title="OBS 弹幕"><i class="ic" data-ic="video"></i><span class="lbl"> OBS 弹幕</span></button>
     <i class="tsep"></i>
     <button class="btn" id="layoutbtn" title="布局"><i class="ic" data-ic="grid"></i><span class="lbl"> 布局</span></button>
@@ -613,8 +614,13 @@ type 有：dm 弹幕、gift 礼物、sc 醒目留言、guard 上舰、enter 进�
   <iframe id="obsframe" title="OBS 弹幕设置"></iframe>
 </section>
 
+<section id="guardsbox">
+  <header><span><i class="ic" data-ic="anchor"></i> 大航海月度统计</span><a class="btn sm" href="guards" target="_blank" style="margin-left:auto">↗ 在新窗口打开</a><button class="btn sm" id="guardsclose">关闭</button></header>
+  <iframe id="guardsframe" title="大航海月度统计"></iframe>
+</section>
+
 <section id="hist">
-  <header><span id="htitle"><i class="ic" data-ic="history"></i> 历史场次</span><button class="btn sm" id="hback" style="display:none">←</button><button class="btn sm" id="hclose">关闭</button></header>
+  <header><span id="htitle"><i class="ic" data-ic="history"></i> 历史场次</span><button class="btn sm admin-only" id="hguards" title="大航海月度统计与 CSV 导出"><i class="ic" data-ic="anchor"></i> 大航海统计</button><button class="btn sm" id="hback" style="display:none">←</button><button class="btn sm" id="hclose">关闭</button></header>
   <div class="hbody" id="hbody"></div>
 </section>
 

@@ -258,7 +258,7 @@ const openSettings = page => {
   }
   $('settings').classList.add('open'); $('mask').classList.add('show', 'clear');
 };  // 调设置时不压暗页面，改了马上看得到
-const closeAll = () => { ['settings', 'card', 'hist', 'obsbox', 'laydlg', 'guide'].forEach(id => $(id).classList.remove('open')); $('layoutbtn').classList.remove('on'); $('mask').classList.remove('show', 'clear'); if ($('obsframe').src) $('obsframe').removeAttribute('src'); };
+const closeAll = () => { ['settings', 'card', 'hist', 'obsbox', 'guardsbox', 'laydlg', 'guide'].forEach(id => $(id)?.classList.remove('open')); $('layoutbtn').classList.remove('on'); $('mask').classList.remove('show', 'clear'); if ($('obsframe').src) $('obsframe').removeAttribute('src'); if ($('guardsframe')?.src) $('guardsframe').removeAttribute('src'); };
 $('setbtn').onclick = () => openSettings();
 $('stabs').onclick = e => {
   const b = e.target.closest('[data-st]');
@@ -332,7 +332,7 @@ function applyTheme() {
 darkMQ.addEventListener?.('change', () => { if (cfg.theme === 'auto') applyTheme(); });
 $('themebtn').onclick = () => { cfg.theme = effTheme() === 'dark' ? 'light' : 'dark'; saveCfg(); applyTheme(); };
 // 顶栏按钮：勾上的带字放在外面（默认 OBS、朗读、深浅色），没勾的都在「更多」里；外面放不下的也收进「更多」
-const TOP_BTNS = [['librarybtn', '曲库'], ['preflightbtn', '自检'], ['histbtn', '历史'], ['obsbtn', 'OBS'], ['layoutbtn', '布局'], ['compactbtn', '紧凑'],
+const TOP_BTNS = [['librarybtn', '曲库'], ['preflightbtn', '自检'], ['histbtn', '历史'], ['guardsbtn', '大航海'], ['obsbtn', 'OBS'], ['layoutbtn', '布局'], ['compactbtn', '紧凑'],
   ['themebtn', '深浅色'], ['ttsbtn', '朗读'], ['copylink', '复制链接'], ['viewbtn', '普通视角'], ['newsbtn', '公告']];
 const topPinned = () => Array.isArray(cfg.topPin) ? cfg.topPin : ['obsbtn', 'ttsbtn', 'themebtn'];
 function applyTopHide() {

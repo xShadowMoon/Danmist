@@ -155,7 +155,7 @@ fetch('static/news.json', { cache: 'no-store' }).then(r => r.json()).then(j => {
   if (!latest || newsSeen() === latest.v) return;
   $('newsbtn').classList.add('dot');
   // 有新版本：这个浏览器弹一次公告（别的弹窗开着就先不打扰，按钮上留个红点）
-  setTimeout(() => { if (!POP && !document.querySelector('#card.open, #settings.open, #hist.open, #obsbox.open, #laydlg.open, #guide.open')) newsDialog('news'); }, 1500);
+  setTimeout(() => { if (!POP && !document.querySelector('#card.open, #settings.open, #hist.open, #obsbox.open, #guardsbox.open, #laydlg.open, #guide.open')) newsDialog('news'); }, 1500);
 }).catch(() => {});
 
 // 上线了新版：页面自己刷新（2026-11-19 重做）

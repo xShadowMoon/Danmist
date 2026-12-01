@@ -41,6 +41,7 @@ from admin_links import AdminLinks, AdminSafeFormatter
 from daily_health import DailyHealth
 from public_limits import PublicLimits, client_ip
 import history_maintenance
+import guard_stats
 import data_tools
 import keywords
 import live_extras
@@ -2053,7 +2054,7 @@ SAME_SESSION_SEC = 300  # 断流后这么多秒内又开播算同一场（跟 QQ
 SONGBOOK_MAX = 10000  # 歌本 / 曲库最多记多少首（跟曲库导入的上限一致）
 # 主页面拆成了 index.html + static/app/ 下的样式和几段脚本（2026-11-13）
 APP_FILES = ('app/main.css', 'app/icons.js', 'app/core.js', 'app/render.js', 'app/people.js', 'app/voice.js', 'app/songs.js', 'app/guide-art.js', 'app/news.js', 'app/ws.js', 'app/ui.js')
-PAGES = ('index.html', 'obs.html', 'obs-songs.html', 'obs-setup.html', 'obs-lyrics.html', 'workbench.js', 'workbench.css') + APP_FILES
+PAGES = ('index.html', 'obs.html', 'obs-songs.html', 'obs-setup.html', 'obs-lyrics.html', 'guards.html', 'workbench.js', 'workbench.css') + APP_FILES
 
 
 def static_path(rel):
@@ -2073,7 +2074,7 @@ def pack_file(rel):
     return p if os.path.isfile(p) else ''
 
 
-EXT_PAGES = ('index', 'obs', 'obs-setup', 'obs-songs', 'obs-music', 'obs-lyrics')
+EXT_PAGES = ('index', 'obs', 'obs-setup', 'obs-songs', 'obs-music', 'obs-lyrics', 'guards')
 
 
 def page_vers():
@@ -4392,6 +4393,39 @@ async def main():
         rows = sorted(totals.values(), key=lambda u: -u['spend'])[:50]
         return web.json_response({'range': rng, 'since': int(since), 'items': rows}, headers={'Cache-Control': 'no-store'})
 
+    async def guards_stats_api(request):
+        """大航海月度统计查询接口：合并历史场次、下播记录和当前场次的公开上舰数据，按 UID 聚合。"""
+        if not is_admin(request, links, args.port):
+            raise web.HTTPForbidden(text='需要管理身份')
+        opts = validation.validate_http('guards_stats', request.query, request.match_info)
+        data_dir = '' if args.demo else os.path.join(DIR, 'data')
+        events = guard_stats.collect_guard_events(state, history, data_dir)
+        payload = guard_stats.build_guard_stats(events, month=opts['month'], query=opts['q'])
+        payload['room_id'] = state.room_id
+        payload['anchor'] = state.room.get('anchor') or BRAND.get('short') or ''
+        return web.json_response(payload, headers={'Cache-Control': 'no-store'})
+
+    async def guards_export_api(request):
+        """一键导出标准 UTF-8 with BOM 上舰名单 CSV（供舰礼管家 / Excel 直接打开）。"""
+        if not is_admin(request, links, args.port):
+            raise web.HTTPForbidden(text='需要管理身份')
+        opts = validation.validate_http('guards_stats', request.query, request.match_info)
+        data_dir = '' if args.demo else os.path.join(DIR, 'data')
+        events = guard_stats.collect_guard_events(state, history, data_dir)
+        req_month = opts['month']
+        if not req_month:
+            req_month = datetime.datetime.now(BJ).strftime('%Y-%m')
+        body = guard_stats.build_guards_csv(events, month=req_month, query=opts['q'])
+        fname = guard_stats.csv_filename(req_month)
+        return web.Response(
+            body=body,
+            headers={
+                'Content-Type': 'text/csv; charset=utf-8',
+                'Content-Disposition': f'attachment; filename="{fname}"',
+                'Cache-Control': 'no-store',
+            },
+        )
+
     async def gift_anim_sample(request):
         """设置里「预览动图」用：挑几个常见礼物的动图地址（2026-11-18）。"""
         want = ['告白花束', '小花花', '打call', '牛哇牛哇', '这个好诶', '情书', '告白气球', '小电视飞船']
@@ -4896,7 +4930,7 @@ async def main():
             raise web.HTTPForbidden(text='请从直播姬页面操作')
         resp = await handler(request)
         a = request.query.get('admin', '')
-        if a and request.path in ('/', '/host', HOST_PATH) and links.authenticate(a):
+        if a and request.path in ('/', '/host', HOST_PATH, '/guards') and links.authenticate(a):
             resp.set_cookie('xwadmin', a, max_age=86400 * 365, httponly=True, samesite='Lax')
         return resp
 
@@ -5155,6 +5189,9 @@ async def main():
     app.router.add_get('/api/wealth_icons', wealth_icons)
     app.router.add_get('/api/song_cover', song_cover)
     app.router.add_get('/api/gift_rank', gift_rank)
+    app.router.add_get('/guards', page('guards'))
+    app.router.add_get('/api/guards/stats', guards_stats_api)
+    app.router.add_get('/api/guards/export', guards_export_api)
     app.router.add_get('/api/preflight', preflight)
     app.router.add_get('/api/viewer/{uid}', viewer_info)
     app.router.add_get('/api/xrooms', xrooms_list)

@@ -1,0 +1,430 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>大航海月度统计 · 雾幕</title>
+<link rel="icon" href="/art/icon-32.png" sizes="32x32"><link rel="icon" href="/art/icon-64.png" sizes="64x64">
+<script>
+(() => {
+  let t = 'auto';
+  try { t = JSON.parse(localStorage.getItem('xw-cfg') || '{}').theme || 'auto'; } catch {}
+  if (t === 'auto') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  document.documentElement.dataset.theme = t;
+  try { const p = JSON.parse(localStorage.getItem('xw-cfg') || '{}').pal; if (p) document.documentElement.dataset.pal = p; } catch {}
+})();
+</script>
+<link rel="stylesheet" href="/static/app/main.css?v=0">
+<style>
+html, body { height: auto; min-height: 100%; overflow: auto; }
+.gpage { max-width: 1240px; margin: 0 auto; padding: 18px 20px 36px; display: flex; flex-direction: column; gap: 16px; position: relative; z-index: 1; }
+.ghead { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px 18px; box-shadow: var(--shadow); }
+.gtitle { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.gtitle .gico { width: 38px; height: 38px; border-radius: 12px; background: var(--chip); color: var(--mist-d); display: grid; place-items: center; flex: none; }
+.gtitle h1 { margin: 0; font-size: 18px; letter-spacing: .3px; }
+.gtitle .gsub { font-size: 12px; color: var(--ink3); margin-top: 2px; }
+.gctl { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.gctl select, .gctl input[type="search"] {
+  height: 36px; border: 1px solid var(--line); border-radius: 10px; background: var(--input); color: var(--ink);
+  padding: 0 11px; font-size: 13.5px; outline: none; transition: border-color .15s;
+}
+.gctl select:focus, .gctl input[type="search"]:focus { border-color: var(--mist-d); }
+.gctl input[type="search"] { width: 210px; }
+.gbtn {
+  height: 36px; display: inline-flex; align-items: center; gap: 6px; padding: 0 13px; border-radius: 10px;
+  border: 1px solid var(--line); background: var(--sheet); color: var(--ink); font-size: 13.5px; cursor: pointer;
+  white-space: nowrap; transition: background .15s, border-color .15s, opacity .15s;
+}
+.gbtn:hover { border-color: var(--mist-d); background: var(--chip); color: var(--mist-d); }
+.gbtn.primary { background: var(--mist-d); border-color: var(--mist-d); color: #fff; font-weight: 600; }
+.gbtn.primary:hover { opacity: .92; background: var(--mist-d); color: #fff; }
+.gbtn:disabled { opacity: .5; cursor: not-allowed; }
+.gcards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.gcard { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 6px; }
+.gcard .gk { font-size: 12.5px; color: var(--ink3); display: flex; align-items: center; gap: 6px; }
+.gcard .gv { font-size: 26px; font-weight: 700; color: var(--ink); line-height: 1.15; font-variant-numeric: tabular-nums; }
+.gcard .gs { font-size: 12px; color: var(--ink2); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.glevels { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
+.glv { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border-radius: 999px; font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.glv.l1 { background: color-mix(in srgb, var(--g1) 14%, transparent); color: var(--g1); border: 1px solid color-mix(in srgb, var(--g1) 35%, transparent); }
+.glv.l2 { background: color-mix(in srgb, var(--g2) 14%, transparent); color: var(--g2); border: 1px solid color-mix(in srgb, var(--g2) 35%, transparent); }
+.glv.l3 { background: color-mix(in srgb, var(--g3) 14%, transparent); color: var(--g3); border: 1px solid color-mix(in srgb, var(--g3) 35%, transparent); }
+.gsplit { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.gsplit .tag-new { color: #2b9670; font-weight: 700; }
+:root[data-theme="dark"] .gsplit .tag-new { color: #6ad3ab; }
+.gsplit .tag-ren { color: var(--mist-d); font-weight: 700; }
+
+.gbox { background: var(--card); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); overflow: hidden; }
+.gbox-hd { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line-soft); flex-wrap: wrap; }
+.gbox-hd .t { font-size: 14px; font-weight: 600; color: var(--ink); }
+.gbox-hd .meta { font-size: 12px; color: var(--ink3); }
+.gtbl-wrap { width: 100%; overflow-x: auto; }
+table.gtbl { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+table.gtbl th {
+  text-align: left; padding: 10px 12px; font-weight: 600; font-size: 12.5px; color: var(--ink2);
+  background: var(--bg2); border-bottom: 1px solid var(--line); white-space: nowrap; user-select: none;
+}
+table.gtbl th.sort { cursor: pointer; }
+table.gtbl th.sort:hover { color: var(--mist-d); }
+table.gtbl th.num, table.gtbl td.num { text-align: right; font-variant-numeric: tabular-nums; }
+table.gtbl tbody tr.urow { border-bottom: 1px solid var(--line-soft); cursor: pointer; transition: background .12s; }
+table.gtbl tbody tr.urow:hover { background: var(--hover); }
+table.gtbl tbody tr.urow.open { background: var(--hover); }
+table.gtbl td { padding: 10px 12px; vertical-align: middle; }
+.gexp { width: 22px; height: 22px; border: 0; background: none; color: var(--ink3); cursor: pointer; display: inline-grid; place-items: center; border-radius: 6px; transition: transform .15s, color .15s; }
+tr.urow.open .gexp { transform: rotate(90deg); color: var(--mist-d); }
+.guid { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12.5px; color: var(--ink2); padding: 2px 6px; border-radius: 6px; background: var(--pill); cursor: pointer; display: inline-block; }
+.guid:hover { color: var(--mist-d); background: var(--chip); }
+.gname { font-weight: 600; color: var(--ink); }
+.gbadge { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 999px; font-size: 11px; font-weight: 600; vertical-align: middle; }
+.gbadge.new { background: color-mix(in srgb, #2b9670 15%, transparent); color: #2b9670; }
+:root[data-theme="dark"] .gbadge.new { color: #6ad3ab; }
+.gbadge.ren { background: var(--chip); color: var(--mist-d); }
+.gcnt { font-size: 11.5px; color: var(--ink3); margin-left: 4px; }
+.gtime { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12.5px; color: var(--ink2); white-space: nowrap; }
+
+tr.drow td { padding: 0; background: var(--bg2); border-bottom: 1px solid var(--line); }
+.dwrap { padding: 10px 18px 14px 44px; }
+.dtitle { font-size: 12px; color: var(--ink3); margin-bottom: 8px; }
+table.dtbl { width: 100%; max-width: 760px; border-collapse: collapse; font-size: 12.5px; background: var(--card); border: 1px solid var(--line-soft); border-radius: 10px; overflow: hidden; }
+table.dtbl th { padding: 6px 10px; font-size: 12px; color: var(--ink3); background: var(--sheet); border-bottom: 1px solid var(--line-soft); text-align: left; }
+table.dtbl td { padding: 6px 10px; border-bottom: 1px solid var(--line-soft); color: var(--ink2); }
+table.dtbl tr:last-child td { border-bottom: 0; }
+
+.gempty { padding: 48px 20px; text-align: center; color: var(--ink3); font-size: 14px; }
+.gerr { padding: 28px 20px; text-align: center; color: var(--bad-ink); background: var(--bad-bg); border-radius: 12px; margin: 14px; font-size: 14px; }
+.gfoot { font-size: 12px; color: var(--ink3); text-align: center; padding: 4px 8px; line-height: 1.6; }
+#gtoast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); padding: 8px 16px; border-radius: 999px; background: var(--ink); color: var(--card); font-size: 13px; box-shadow: var(--shadow); opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 30; }
+#gtoast.show { opacity: 1; }
+
+@media (max-width: 920px) {
+  .gcards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .gctl { width: 100%; margin-left: 0; }
+  .gctl input[type="search"] { flex: 1; min-width: 140px; }
+}
+@media (max-width: 560px) {
+  .gpage { padding: 12px 10px 28px; }
+  .gcards { grid-template-columns: 1fr; }
+  .dwrap { padding: 8px 10px 12px; }
+}
+</style>
+</head>
+<body>
+<div class="gpage">
+  <header class="ghead">
+    <div class="gtitle">
+      <div class="gico"><i class="ic" data-ic="anchor"></i></div>
+      <div>
+        <h1>大航海月度统计</h1>
+        <div class="gsub" id="gsub">读取中…</div>
+      </div>
+    </div>
+    <div class="gctl">
+      <select id="monthSel" title="按月份筛选（北京时间）" aria-label="选择月份"></select>
+      <input type="search" id="searchInput" placeholder="搜索 UID / 昵称…" maxlength="64" aria-label="搜索 UID 或昵称">
+      <button type="button" class="gbtn" id="refreshBtn" title="刷新统计数据"><i class="ic" data-ic="history"></i> 刷新</button>
+      <button type="button" class="gbtn primary" id="exportBtn" title="导出标准 UTF-8 BOM CSV（可直接导入舰礼管家或用 Excel/WPS 打开）"><i class="ic" data-ic="download"></i> <span id="exportLbl">导出本月上舰 CSV</span></button>
+    </div>
+  </header>
+
+  <section class="gcards" aria-label="统计概览">
+    <div class="gcard">
+      <div class="gk"><i class="ic" data-ic="user"></i> 总上舰人数（按 UID 去重）</div>
+      <div class="gv" id="sTotalUsers">-</div>
+      <div class="gs" id="sTotalEvents">原始上舰流水 - 条</div>
+    </div>
+    <div class="gcard">
+      <div class="gk"><i class="ic" data-ic="anchor"></i> 各等级人数</div>
+      <div class="glevels" id="sLevels">
+        <span class="glv l3">舰长 0</span>
+        <span class="glv l2">提督 0</span>
+        <span class="glv l1">总督 0</span>
+      </div>
+      <div class="gs">按该用户所选范围内最高等级计入</div>
+    </div>
+    <div class="gcard">
+      <div class="gk"><i class="ic" data-ic="calendar"></i> <span id="sMonthsLabel">当月总开通月数</span></div>
+      <div class="gv" id="sTotalMonths">-</div>
+      <div class="gs" id="sMonthsScope">按北京时间归属月份统计</div>
+    </div>
+    <div class="gcard">
+      <div class="gk"><i class="ic" data-ic="sparkle"></i> <span id="sNewLabel">本月新增首开 vs 续费</span></div>
+      <div class="gv gsplit"><span class="tag-new" id="sNewUsers">-</span><small style="font-size:14px;color:var(--ink3);font-weight:400">首开 /</small><span class="tag-ren" id="sRenewUsers">-</span><small style="font-size:14px;color:var(--ink3);font-weight:400">续费</small></div>
+      <div class="gs">按历史记录与 B 站开通/续费标记自动区分</div>
+    </div>
+  </section>
+
+  <section class="gbox">
+    <div class="gbox-hd">
+      <span class="t">大航海明细（按 UID 聚合，点击行展开原始流水）</span>
+      <span class="meta" id="tblMeta">共 0 位</span>
+    </div>
+    <div id="errBox" class="gerr" hidden></div>
+    <div class="gtbl-wrap" id="tblWrap">
+      <table class="gtbl">
+        <thead>
+          <tr>
+            <th style="width:32px"></th>
+            <th>B站UID</th>
+            <th>最新昵称</th>
+            <th class="sort" data-sort="level">大航海等级</th>
+            <th class="sort num" data-sort="month_months" id="thMonthMonths">当月开通月数</th>
+            <th class="sort num" data-sort="total_months">历史累计月数</th>
+            <th class="sort num" data-sort="max_streak_months">最长连续月数</th>
+            <th class="sort" data-sort="last_t">最近上舰时间 ↓</th>
+          </tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+    <div id="emptyBox" class="gempty" hidden>所选条件下暂无上舰记录</div>
+  </section>
+
+  <footer class="gfoot">
+    仅处理与导出 B 站公开上舰记录（UID、昵称、大航海等级、月数、上舰时间），绝不存储或暴露粉丝手机号、地址、邮箱等任何隐私信息。
+  </footer>
+</div>
+<div id="gtoast"></div>
+
+<script src="/static/app/icons.js?v=0"></script>
+<script>
+fillIcons();
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+const urlParams = new URLSearchParams(location.search);
+let curMonth = urlParams.get('month') || '';
+let curQuery = urlParams.get('q') || '';
+let lastData = null;
+let sortKey = 'last_t';
+let sortDir = -1; // -1 降序, 1 升序
+const expanded = new Set();
+
+if (curQuery) $('searchInput').value = curQuery;
+
+let toastTimer = 0;
+function toast(msg) {
+  const el = $('gtoast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2000);
+}
+
+function syncMonthOptions(months, selected) {
+  const sel = $('monthSel');
+  const opts = [`<option value="all"${selected === 'all' ? ' selected' : ''}>全部月份</option>`];
+  for (const m of months) {
+    opts.push(`<option value="${esc(m)}"${selected === m ? ' selected' : ''}>${esc(m)}</option>`);
+  }
+  sel.innerHTML = opts.join('');
+}
+
+function updateLabels(month) {
+  const isAll = month === 'all';
+  $('exportLbl').textContent = isAll ? '导出全部上舰 CSV' : '导出本月上舰 CSV';
+  $('sMonthsLabel').textContent = isAll ? '累计总开通月数' : `${month} 总开通月数`;
+  $('sNewLabel').textContent = isAll ? '新增首开 vs 续费人数' : `${month} 新增首开 vs 续费`;
+  $('thMonthMonths').dataset.base = isAll ? '统计期内月数' : '当月开通月数';
+  updateSortHeaders();
+}
+
+function updateSortHeaders() {
+  const baseNames = {
+    level: '大航海等级',
+    month_months: $('thMonthMonths').dataset.base || '当月开通月数',
+    total_months: '历史累计月数',
+    max_streak_months: '最长连续月数',
+    last_t: '最近上舰时间',
+  };
+  document.querySelectorAll('th.sort').forEach(th => {
+    const k = th.dataset.sort;
+    const arrow = k === sortKey ? (sortDir < 0 ? ' ↓' : ' ↑') : '';
+    th.textContent = (baseNames[k] || th.textContent) + arrow;
+  });
+}
+
+function sortedItems(items) {
+  const arr = [...items];
+  arr.sort((a, b) => {
+    let d = 0;
+    if (sortKey === 'level') d = (b.guard_level_code - a.guard_level_code); // 默认降序让总督(1)在前
+    else d = (a[sortKey] - b[sortKey]);
+    if (d !== 0) return d * sortDir;
+    return (b.last_t - a.last_t) || a.uid.localeCompare(b.uid);
+  });
+  return arr;
+}
+
+function renderSummary(data) {
+  const s = data.summary || {};
+  const lv = s.levels || {};
+  $('sTotalUsers').textContent = (s.total_users ?? 0).toLocaleString('zh-CN');
+  $('sTotalEvents').textContent = `原始上舰流水 ${(s.total_events ?? 0).toLocaleString('zh-CN')} 条（已自动去重）`;
+  $('sLevels').innerHTML =
+    `<span class="glv l3">舰长 ${lv['舰长'] ?? 0}</span>` +
+    `<span class="glv l2">提督 ${lv['提督'] ?? 0}</span>` +
+    `<span class="glv l1">总督 ${lv['总督'] ?? 0}</span>`;
+  $('sTotalMonths').textContent = (s.total_months ?? 0).toLocaleString('zh-CN');
+  $('sMonthsScope').textContent = data.month === 'all' ? '全部历史月份合计（UTC+8）' : `${data.month}（北京时间 UTC+8）`;
+  $('sNewUsers').textContent = (s.new_users ?? 0).toLocaleString('zh-CN');
+  $('sRenewUsers').textContent = (s.renew_users ?? 0).toLocaleString('zh-CN');
+  const room = data.room_id ? `直播间 ${data.room_id}` : '';
+  const anchor = data.anchor ? `${data.anchor} · ` : '';
+  $('gsub').textContent = `${anchor}${room} · 按北京时间（UTC+8）聚合统计`;
+}
+
+function renderTable(data) {
+  const items = sortedItems(data.items || []);
+  $('tblMeta').textContent = `共 ${items.length} 位${data.query ? `（筛选：“${data.query}”）` : ''}`;
+  const tbody = $('tbody');
+  if (!items.length) {
+    tbody.innerHTML = '';
+    $('emptyBox').hidden = false;
+    return;
+  }
+  $('emptyBox').hidden = true;
+  const rows = [];
+  for (const u of items) {
+    const isOpen = expanded.has(u.uid);
+    const badge = u.is_new ? '<span class="gbadge new">首开</span>' : '<span class="gbadge ren">续费</span>';
+    const cnt = u.event_count > 1 ? `<span class="gcnt">(${u.event_count}笔)</span>` : '';
+    rows.push(
+      `<tr class="urow${isOpen ? ' open' : ''}" data-uid="${esc(u.uid)}">` +
+      `<td><button type="button" class="gexp" aria-label="展开原始记录">▸</button></td>` +
+      `<td><span class="guid" data-copy="${esc(u.uid)}" title="点击复制 UID">${esc(u.uid)}</span></td>` +
+      `<td><span class="gname">${esc(u.username || '（未知昵称）')}</span>${badge}${cnt}</td>` +
+      `<td><span class="glv l${u.guard_level_code}">${esc(u.guard_level)}</span></td>` +
+      `<td class="num"><b>${u.month_months}</b> 个月</td>` +
+      `<td class="num">${u.total_months} 个月</td>` +
+      `<td class="num">${u.max_streak_months} 个月</td>` +
+      `<td class="gtime">${esc(u.last_paid_at)}</td>` +
+      `</tr>`
+    );
+    if (isOpen) {
+      const recs = (u.records || []).map(r =>
+        `<tr>` +
+        `<td class="gtime">${esc(r.paid_at)}</td>` +
+        `<td>${esc(r.month)}</td>` +
+        `<td><span class="glv l${r.guard_level_code}">${esc(r.guard_level)}</span></td>` +
+        `<td>${r.months} 个月</td>` +
+        `<td>${esc(r.op || '—')}</td>` +
+        `<td>${esc(r.source || '直播')}</td>` +
+        `</tr>`
+      ).join('');
+      rows.push(
+        `<tr class="drow" data-detail="${esc(u.uid)}"><td colspan="8"><div class="dwrap">` +
+        `<div class="dtitle">原始上舰流水记录（共 ${u.records.length} 条，按北京时间记录）</div>` +
+        `<table class="dtbl"><thead><tr><th>上舰时间</th><th>归属月份</th><th>等级</th><th>开通月数</th><th>类型</th><th>场景</th></tr></thead><tbody>${recs}</tbody></table>` +
+        `</div></td></tr>`
+      );
+    }
+  }
+  tbody.innerHTML = rows.join('');
+}
+
+async function loadStats() {
+  $('errBox').hidden = true;
+  const qs = new URLSearchParams();
+  if (curMonth) qs.set('month', curMonth);
+  if (curQuery) qs.set('q', curQuery);
+  try {
+    const resp = await fetch('/api/guards/stats' + (qs.toString() ? '?' + qs.toString() : ''), { cache: 'no-store' });
+    if (resp.status === 403) {
+      $('errBox').textContent = '需要管理身份才能查看大航海统计与导出数据：请在本机打开，或先使用管理员 / 主播专属链接进入。';
+      $('errBox').hidden = false;
+      $('tbody').innerHTML = '';
+      $('emptyBox').hidden = true;
+      $('exportBtn').disabled = true;
+      return;
+    }
+    if (!resp.ok) {
+      const txt = await resp.text().catch(() => '');
+      throw new Error(`HTTP ${resp.status} ${txt}`);
+    }
+    const data = await resp.json();
+    // 首次未指定月份时：自动选中当前北京时间月份
+    if (!curMonth) {
+      curMonth = data.current_month || 'all';
+      if (curMonth !== 'all' && data.month === 'all') {
+        return loadStats();
+      }
+    }
+    lastData = data;
+    $('exportBtn').disabled = false;
+    syncMonthOptions(data.months || [], data.month || 'all');
+    updateLabels(data.month || 'all');
+    renderSummary(data);
+    renderTable(data);
+  } catch (e) {
+    $('errBox').textContent = '加载失败：' + (e?.message || String(e));
+    $('errBox').hidden = false;
+  }
+}
+
+$('monthSel').onchange = () => {
+  curMonth = $('monthSel').value;
+  expanded.clear();
+  loadStats();
+};
+
+let searchTimer = 0;
+$('searchInput').oninput = () => {
+  curQuery = $('searchInput').value.trim();
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(loadStats, 220);
+};
+$('searchInput').onkeydown = e => {
+  if (e.key === 'Enter') {
+    clearTimeout(searchTimer);
+    curQuery = $('searchInput').value.trim();
+    loadStats();
+  }
+};
+
+$('refreshBtn').onclick = () => { loadStats(); toast('已刷新'); };
+
+$('exportBtn').onclick = () => {
+  const m = $('monthSel').value || curMonth || 'all';
+  const qs = new URLSearchParams();
+  qs.set('month', m);
+  if (curQuery) qs.set('q', curQuery);
+  const url = '/api/guards/export?' + qs.toString();
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = m === 'all' ? 'guards_all.csv' : `guards_${m}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  toast(m === 'all' ? '正在导出全部上舰 CSV…' : `正在导出 guards_${m}.csv…`);
+};
+
+document.querySelectorAll('th.sort').forEach(th => {
+  th.onclick = () => {
+    const k = th.dataset.sort;
+    if (sortKey === k) sortDir = -sortDir;
+    else { sortKey = k; sortDir = -1; }
+    updateSortHeaders();
+    if (lastData) renderTable(lastData);
+  };
+});
+
+$('tbody').onclick = e => {
+  const cp = e.target.closest('[data-copy]');
+  if (cp) {
+    e.stopPropagation();
+    const uid = cp.dataset.copy;
+    navigator.clipboard?.writeText(uid).then(() => toast(`已复制 UID ${uid}`)).catch(() => {});
+    return;
+  }
+  const tr = e.target.closest('tr.urow');
+  if (!tr) return;
+  const uid = tr.dataset.uid;
+  if (expanded.has(uid)) expanded.delete(uid); else expanded.add(uid);
+  if (lastData) renderTable(lastData);
+};
+
+loadStats();
+</script>
+</body>
+</html>
