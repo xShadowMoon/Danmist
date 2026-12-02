@@ -44,6 +44,7 @@ import history_maintenance
 import guard_stats
 import data_tools
 import keywords
+import thanks
 import live_extras
 import voice_train
 import sys_tts
@@ -3022,6 +3023,24 @@ async def main():
             if rule['read']:
                 hub.emit_admin('kw_read', {'text': text})
     hub.bus.on('dm', keyword_hit)
+
+    # 机器人答谢（2026-12-02）：收到礼物、上舰、SC 自动发一句感谢。默认关，设置 → 弹幕 → 机器人答谢
+    async def thanks_send(text):
+        if args.demo:
+            log.info('（演示模式不真的发）机器人答谢：%s', text)
+            return True, ''
+        if BOT_SAY_URL:
+            return await bot_say(text)
+        ck = load_cookie()
+        if not ck:
+            return False, '没有能发弹幕的号（登录一个 B 站号，或者设置代发机器人）'
+        m_uid = re.search(r'DedeUserID=(\d+)', ck)
+        return await own_say({'cookie': ck, 'uid': int(m_uid.group(1)) if m_uid else 0}, text)
+    hub.thanks = thanks.Thanks('' if args.demo else os.path.join(DIR, 'data', 'thanks.json'), write_json, thanks_send,
+                               lambda: hub.state.room.get('live') == 1, log)
+    hub.bus.on('gift', hub.thanks.on_gift)
+    hub.bus.on('guard', hub.thanks.on_guard)
+    hub.bus.on('sc', hub.thanks.on_sc)
     launcher_tips = []  # 给托盘弹的小通知（启动器来拿，2026-11-28）
 
     def app_tip(title, text, kind='tip'):
@@ -3534,6 +3553,7 @@ async def main():
             snap['mascot'] = mascot_ver(mascot_dir)  # 换过看板娘时网页拿它刷新图标
             if admin:
                 snap['keywords'] = hub.keywords.rules  # 关键词回应（2026-11-28）
+                snap['thanks'] = hub.thanks.conf  # 机器人答谢（2026-12-02）
                 snap['custom_emots'] = hub.custom_emots.items  # 自定义表情（2026-11-29 阶段 3）
                 snap['announce'] = hub.announcer.cfg  # 定时公告播报（2026-11-29 阶段 3）
                 snap['update'] = new_release[0]  # GitHub 上有新版本时：{'v', 'url', 'name'}，没有就是 None
@@ -3629,6 +3649,15 @@ async def main():
                             await kick_side_viewers()
                             asyncio.get_event_loop().create_task(fill_xroom_names())
                             await ws.send_json({'type': 'result', 'data': {**operation_info(c), 'ok': True, 'msg': note}})
+                            continue
+                        if cmd == 'thanks_set':  # 机器人答谢（2026-12-02）
+                            try:
+                                conf = hub.thanks.set({k: v for k, v in c.items() if k not in ('cmd', 'rid')})
+                                hub.emit_admin('thanks', conf)
+                                note = ('机器人答谢已打开' if conf['on'] else '机器人答谢已关掉') if 'on' in c else '已保存'
+                                await ws.send_json({'type': 'result', 'data': {**operation_info(c), 'ok': True, 'msg': note}})
+                            except (ValueError, OSError) as e:
+                                await ws.send_json({'type': 'result', 'data': {**operation_info(c), 'ok': False, 'msg': str(e)}})
                             continue
                         if cmd == 'kw_set':  # 关键词回应（2026-11-28）
                             try:
@@ -5271,6 +5300,7 @@ async def main():
             await asyncio.sleep(10 if args.demo else 60)
     tasks.append(asyncio.create_task(sample_series()))
     tasks.append(asyncio.create_task(storage_watch()))  # 占用太大时提醒（2026-11-28）
+    tasks.append(asyncio.create_task(hub.thanks.run()))  # 机器人答谢：一句一句发（2026-12-02）
 
     async def announce_loop():
         """定时公告播报（2026-11-29 阶段 3）：按间隔分钟数 + 最少观众弹幕门槛轮播发送"""

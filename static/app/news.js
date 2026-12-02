@@ -596,3 +596,23 @@ document.addEventListener('keydown', e => {
 });
 // 换了平台或者改了号：之前问到的那个不算了
 document.addEventListener('input', e => { if (['sc-room', 'roomnum', 'sc-plat', 'roomplat'].includes(e.target.id)) roomAsk = null; });
+
+// 机器人答谢（2026-12-02）：设置 → 弹幕 → 机器人答谢。改一项就存一项
+function drawThanks() {
+  const T = S.thanks, box = $('thbox');
+  if (!box || !T) return;
+  box.querySelectorAll('[data-th]').forEach(el => {
+    if (document.activeElement === el) return;
+    const v = T[el.dataset.th];
+    if (el.type === 'checkbox') el.checked = !!v; else el.value = String(v ?? '');
+  });
+  const who = $('thwho');
+  if (who) who.textContent = T.on ? '开着：收到礼物会自动发弹幕感谢' : '关着';
+}
+document.addEventListener('change', e => {
+  const el = e.target.closest('#thbox [data-th]'); if (!el) return;
+  const k = el.dataset.th;
+  const v = el.type === 'checkbox' ? el.checked : ['gift_min', 'gap', 'maxlen'].includes(k) ? Number(el.value) || 0 : el.value;
+  window._ws?.send(JSON.stringify({ cmd: 'thanks_set', [k]: v }));
+});
+document.addEventListener('click', e => { if (e.target.closest('[data-st="dm"]')) drawThanks(); });

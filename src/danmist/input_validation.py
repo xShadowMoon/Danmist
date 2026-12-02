@@ -181,6 +181,7 @@ COMMAND_FIELDS = {
     'update_check': set(), 'update_download': set(), 'update_restart': set(), 'open_mode': {'mode'}, 'close_mode': {'mode'}, 'autostart': {'on'}, 'make_shortcut': set(),
     'storage_get': set(), 'storage_clean': {'kind', 'keep', 'days'}, 'storage_set': {'backup_keep', 'warn_gb'}, 'hist_merge': {'a', 'b'},
     'obs_css_set': {'css'}, 'event_api': {'on', 'reset'}, 'kw_set': {'rules'},
+    'thanks_set': {'on', 'gift_on', 'guard_on', 'sc_on', 'offline', 'gift_min', 'gap', 'maxlen', 'gift', 'guard', 'sc'},
     'emots_set': {'items'}, 'announce_set': {'on', 'interval', 'min_dm', 'only_live', 'lines'},
     'train_check': {'folder'}, 'train_install': {'folder', 'kind'}, 'train_cancel': set(), 'train_use': {'folder'},
     'train_webui': set(), 'train_scan': set(), 'train_api': set(),
@@ -313,6 +314,12 @@ def validate_command(c, clean_rules):
             text(c.get(k, ''), k, 400)
         if c.get('ref_lang', 'zh') not in ('zh', 'ja', 'en', 'ko', 'yue'):
             raise InputError('语言不对')
+    elif cmd == 'thanks_set':  # 机器人答谢（2026-12-02）
+        import thanks
+        try:
+            thanks.clean({k: v for k, v in c.items() if k not in ('cmd', 'rid')})
+        except ValueError as e:
+            raise InputError(str(e))
     elif cmd == 'kw_set':
         import keywords
         try:

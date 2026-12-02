@@ -249,3 +249,50 @@ class DataServiceTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ThanksTests(unittest.TestCase):
+    """机器人答谢（2026-12-02）：默认关、连击送完再谢、门槛、排队合并、不发太旧的"""
+
+    def test_flow(self):
+        import asyncio
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src', 'danmist'))
+        import thanks
+        sent = []
+
+        async def send(text):
+            sent.append(text)
+            return True, ''
+
+        async def go():
+            with tempfile.TemporaryDirectory() as d:
+                t = thanks.Thanks(os.path.join(d, 'thanks.json'), wj, send, lambda: True, logging_stub())
+                self.assertFalse(t.conf['on'])  # 默认关
+                t.on_gift({'id': 'g0', 'name': '甲', 'gift': '小花花', 'num': 1, 'yuan': 1})
+                self.assertEqual(t.timers, {})  # 关着时什么都不排
+                t.set({'on': True, 'gift_min': 1, 'gap': 3})
+                item = {'id': 'g1', 'name': '甲', 'gift': '小花花', 'num': 1, 'yuan': 0.1}
+                t.on_gift(item)
+                item.update(num=20, yuan=2.0)  # 连击：同一条累加
+                t.on_gift(item)
+                t.on_gift({'id': 'g2', 'name': '乙', 'gift': '辣条', 'num': 1, 'yuan': 0.1})  # 不到门槛
+                await asyncio.sleep(thanks.COMBO_WAIT + 0.3)
+                self.assertEqual([q[3] for q in t.queue], ['谢谢 甲 的小花花×20'])
+                t.queue.clear()
+                for n in ('丙', '丁', '戊'):
+                    t.push('gift', n, f'谢谢 {n} 的礼物')
+                self.assertEqual(t.next_text(), '谢谢 丙、丁、戊 的礼物～')
+                t.queue = [(0, 'sc', '旧', '太旧了')]
+                self.assertEqual(t.next_text(), '')  # 排了超过 1 分钟的不发
+                t.on_sc({'name': '己', 'price': 30, 'source': '补录'})
+                self.assertEqual(t.queue, [])
+                t.on_guard({'name': '庚', 'level_name': '提督'})
+                self.assertEqual(t.next_text(), '感谢 庚 开通提督！')
+                with self.assertRaises(ValueError):
+                    t.set({'gift': ''})
+        asyncio.run(go())
+
+
+def logging_stub():
+    import logging
+    return logging.getLogger('test')

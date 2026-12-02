@@ -378,6 +378,17 @@
         <div class="opt r"><span>高亮词</span><div class="ctl"><input type="text" data-k="hlWords" placeholder="空格隔开"></div><button class="rs" title="恢复默认">↺</button></div>
         <div class="opt r" title="「只看粉丝牌」只算主播的牌子"><span>粉丝牌 ≥</span><div class="ctl"><input type="number" min="1" max="40" step="1" data-k="dmMedalMin"><small>级</small></div><button class="rs" title="恢复默认">↺</button></div>
       </fieldset>
+      <fieldset class="admin-only" id="thbox"><legend>机器人答谢（自动发弹幕谢礼物）</legend>
+        <div class="opt r" title="默认关。打开后收到礼物、上舰、SC 时自动在直播间发一句感谢"><span>机器人答谢</span><div class="ctl"><label class="switch"><input type="checkbox" data-th="on"><i></i></label><small id="thwho"></small></div><span></span></div>
+        <div class="chips"><label class="chip"><input type="checkbox" data-th="gift_on"><span>礼物</span></label><label class="chip"><input type="checkbox" data-th="guard_on"><span>上舰</span></label><label class="chip"><input type="checkbox" data-th="sc_on"><span>SC</span></label><label class="chip" title="没开播时收到的也谢（默认只在直播中谢）"><input type="checkbox" data-th="offline"><span>下播时也谢</span></label></div>
+        <div class="opt r" title="小于这个价的礼物不谢（连击的按送完的总价算）"><span>礼物 ≥</span><div class="ctl"><input type="number" min="0" step="0.1" data-th="gift_min" style="width:80px"><small>元才谢</small></div><span></span></div>
+        <div class="opt r" title="{name} 名字、{gift} 礼物、{num} 个数"><span>谢礼物</span><div class="ctl"><input type="text" data-th="gift" maxlength="60" style="flex:1;min-width:0"></div><span></span></div>
+        <div class="opt r" title="{name} 名字、{level} 舰长 / 提督 / 总督"><span>谢上舰</span><div class="ctl"><input type="text" data-th="guard" maxlength="60" style="flex:1;min-width:0"></div><span></span></div>
+        <div class="opt r" title="{name} 名字、{price} 金额"><span>谢 SC</span><div class="ctl"><input type="text" data-th="sc" maxlength="60" style="flex:1;min-width:0"></div><span></span></div>
+        <div class="opt r" title="B 站发弹幕太快会被风控，礼物多的时候会排队，几个人的礼物合成一句"><span>两句之间隔</span><div class="ctl"><input type="number" min="3" max="120" data-th="gap" style="width:70px"><small>秒</small></div><span></span></div>
+        <div class="opt r" title="B 站对弹幕长度有限制，一般号 20 个字，等级高的号能发更长"><span>每句最多</span><div class="ctl"><select data-th="maxlen"><option value="20">20 个字</option><option value="30">30 个字</option><option value="40">40 个字</option></select></div><span></span></div>
+        <div class="note">用代发机器人发；没设置机器人就用「设置 → 账号」里登录的号发。连击的礼物等送完 3 秒再按总数谢一次；排着好几个礼物感谢时合成一句「谢谢 A、B 的礼物～」；排了超过 1 分钟的就不发了。</div>
+      </fieldset>
       <fieldset class="admin-only" id="kwbox"><legend>关键词回应</legend>
         <div class="note">观众弹幕里有某个词，就自动回一句或者念出来。比如关键词「晚安」，回复「晚安 {name}，明天见」。{name} 会换成观众的名字。同一条规则在冷却时间里只回一次，同一个人 2 分钟内只回一次。「发弹幕」用机器人或者连直播间的号发出去；「念出来」只在开着雾幕的这台电脑上念。</div>
         <div id="kwlist"></div>
@@ -441,8 +452,7 @@
         <div class="opt r" title="雾幕自己放：窗口直接出声；音乐客户端：调用电脑上的网易云 / QQ 音乐客户端"><span>怎么放</span><div class="ctl"><span class="seg" data-mseg="mode"><button type="button" data-val="web">雾幕自己放</button><button type="button" data-val="app">音乐客户端</button></span></div><span></span></div>
         <div class="opt r"><span>登录</span><div class="ctl" id="mlogin"></div><span></span></div>
         <div id="mqrbox" hidden></div>
-        <details class="sfold">
-          <summary>点歌门槛与冷却<small>身份、粉丝牌、上限、冷却</small></summary>
+        <div class="tagsub">点歌门槛与冷却</div>
           <div class="opt r"><span>谁能点</span><div class="ctl"><select data-mr="guard"><option value="0">所有人</option><option value="3">舰长以上</option><option value="2">提督以上</option><option value="1">只有总督</option></select></div><span></span></div>
           <div class="opt r" title="0 = 不看；舰长以上不看粉丝牌"><span>粉丝牌 ≥</span><div class="ctl"><input type="number" min="0" max="100" data-mr="medal" style="width:64px"></div><span></span></div>
           <div class="opt r" title="0 = 不看"><span>荣耀等级 ≥</span><div class="ctl"><input type="number" min="0" max="100" data-mr="wealth" style="width:64px"></div><span></span></div>
@@ -452,7 +462,6 @@
             <label class="chip" title="点的歌先等你在歌单里点 ✓ 才放"><input type="checkbox" data-mr="need_ok"><span>要我同意</span></label>
           </div>
           <div class="opt r" title="0 = 不限"><span>冷却</span><div class="ctl"><small>同人隔</small><input type="number" min="0" max="3600" data-mr="cd_user" style="width:64px"><small>秒 · 同曲隔</small><input type="number" min="0" max="1440" data-mr="cd_song" style="width:64px"><small>分</small></div><span></span></div>
-        </details>
         <details class="sfold">
           <summary>切歌、插队与高阶<small>投票切歌、打赏插队、空闲歌单、黑名单</small></summary>
           <div class="opt r" title="主播在页面上随时能切"><span>弹幕「切歌」</span><div class="ctl"><select data-mr="skip"><option value="host">只有我</option><option value="req">点这首的人</option><option value="guard">舰长以上</option></select><small style="margin-left:8px">投票</small><input type="number" min="0" max="20" data-mr="skip_votes" style="width:56px" title="0 = 关；2~20 = 满几名不同观众发「切歌」自动切"><small>人</small></div><span></span></div>

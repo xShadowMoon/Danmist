@@ -162,6 +162,7 @@ function connect() {
       if (data.cmd === 'event_api') { if (data.event_api) drawEv(data.event_api); if (data.msg) note(data.msg, data.ok); return; }
       if (data.cmd === 'obs_css_set') { note(data.msg, data.ok); return; }
       if (String(data.cmd).startsWith('train_')) { if (typeof trainResult === 'function') trainResult(data); return; }
+      if (data.cmd === 'thanks_set') { note(data.msg, data.ok); if (!data.ok && typeof drawThanks === 'function') drawThanks(); return; }
       if (data.cmd === 'kw_set') { $('kwtip').textContent = data.msg; note(data.msg, data.ok); if (data.ok) kwDirty = false; return; }
       if (data.cmd === 'emots_set') { $('emotip').textContent = data.msg; note(data.msg, data.ok); if (data.ok) { emoDirty = false; drawEmots(true); } return; }
       if (data.cmd === 'announce_set') { $('anntip').textContent = data.msg; note(data.msg, data.ok); if (data.ok) { annDirty = false; drawAnn(true); } return; }
@@ -195,6 +196,8 @@ function connect() {
       applyMascot(data);
     } else if (type === 'train_progress') {  // 训练音色：下载、解压进度（2026-11-28）
       if (typeof drawTrainProg === 'function') drawTrainProg(data);
+    } else if (type === 'thanks') {  // 机器人答谢（2026-12-02）
+      S.thanks = data; if (typeof drawThanks === 'function') drawThanks();
     } else if (type === 'keywords') {  // 关键词回应（2026-11-28）
       S.keywords = data; drawKw();
     } else if (type === 'custom_emots') {  // 自定义表情（2026-11-29 阶段 3）
