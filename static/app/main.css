@@ -1686,5 +1686,6 @@ body.pop.pop-through { background: transparent; }
 body.pop .dmfs { display: none; }
 #ttsvol { width: 58px; height: 16px; accent-color: var(--mist-d); cursor: pointer; flex: none; }
 @media (max-width: 700px) { .dmpresets { grid-template-columns: 1fr; } }
-
-
+/* OBS 已有放歌源、这个窗口又在出声：出声按钮标黄（2026-12-03） */
+.mhere.warn { border-color: #e0a030 !important; color: #c98a10 !important; }
+.mhere.warn::after { content: "⚠"; margin-left: 3px; font-size: 11px; }

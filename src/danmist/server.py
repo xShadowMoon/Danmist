@@ -760,10 +760,14 @@ class Hub:
         link = self.link_sockets.get(ws)
         return ws in self.sockets and (not link or self.admin_links.active(link))
 
+    def obs_music_count(self):
+        return sum(1 for ws, kind in self.obs_clients.items() if kind == 'obs-music' and not ws.closed)
+
     def drop_socket(self, ws):
         self.sockets.pop(ws, None)
         self.viewers.discard(ws)
-        self.obs_clients.pop(ws, None)
+        if self.obs_clients.pop(ws, None) == 'obs-music':
+            self.emit_admin('obs_music', self.obs_music_count())  # OBS 放歌源关了（2026-12-03）
         self.obs_opts.pop(ws, None)
         self.link_sockets.pop(ws, None)
         if self.public_limits:
@@ -1172,6 +1176,8 @@ class Hub:
             item['emots'] = retention.trim_emots(emots)
             self.learn_emots(item['emots'])
         s = self.state
+        if not plat and self.is_own_say(text):
+            item['auto'] = True  # 雾幕自己发的（答谢、回复、公告）：不念、不触发关键词和点歌、不算观众弹幕（2026-12-03）
         self.dmlog.add(item)
         s.dm.append(item)
         del s.dm[:-300]
@@ -1179,9 +1185,26 @@ class Hub:
         self.bus.publish('dm', item)
         self.emit('dm', item, uc=len(s.users))
 
+    def is_own_say(self, text):
+        """这句是不是雾幕自己刚发出去的（30 秒内发过一模一样的）"""
+        now, sent = time.time(), getattr(self, 'own_sent', None)
+        if not sent:
+            return False
+        while sent and now - sent[0][1] > 30:
+            sent.popleft()
+        t = str(text or '').strip()
+        return any(t == x for x, _ in sent)
+
+    def mark_own_say(self, text):
+        if not hasattr(self, 'own_sent'):
+            self.own_sent = collections.deque(maxlen=50)
+        self.own_sent.append((str(text or '').strip(), time.time()))
+
     def on_dm_request(self, item):
-        """订阅：弹幕里的点歌（直接放 / 进点歌列表）。主播自己、机器人、表情包不算"""
+        """订阅：弹幕里的点歌（直接放 / 进点歌列表）。主播自己、机器人、表情包、雾幕自己发的不算"""
         s = self.state
+        if item.get('auto'):
+            return
         if not item.get('emoticon') and item['uid'] not in s.bot_uids and item['uid'] != s.room.get('uid'):
             if not self.music_dm(item):
                 self.collect(item)
@@ -2973,30 +2996,45 @@ async def main():
     reply_q, reply_busy = [], [False]
     music_login_busy = [False]
 
-    async def auto_say(text, uid, dmid, name):
-        """点歌自动回观众一句（2026-11-26）：有机器人代发就用机器人，没有就用连直播间的号回复那条弹幕。
-        排着一条一条发，隔 3 秒，排太多就丢掉（刷屏时不要连着回）"""
-        if args.demo or len(reply_q) >= 4:
+    async def auto_say(text, uid, dmid, name, prio=0):
+        """雾幕自动发的弹幕都从这里排队发（2026-12-03 合成一个队列）：点歌回复、关键词回应、定时公告、机器人答谢。
+        有机器人代发就用机器人，没有就用连直播间的号。一条一条发，隔 5.5 秒（B 站同一个号发太快会拒）；
+        prio=1（答谢、公告）排在回复前面；排了超过 1 分钟的不发；最多排 12 条，满了先丢最旧的回复"""
+        if args.demo:
+            log.info('（演示模式不真的发）自动弹幕：%s', text)
+            hub.mark_own_say(text)
             return
-        reply_q.append((text, uid, dmid, name))
+        reply_q.append((prio, time.time(), text, uid, dmid, name))
+        while len(reply_q) > 12:
+            low = [q for q in reply_q if q[0] == 0] or reply_q
+            reply_q.remove(min(low, key=lambda q: q[1]))
         if reply_busy[0]:
             return
         reply_busy[0] = True
         try:
             while reply_q:
-                t, u, dm, nm = reply_q.pop(0)
+                now = time.time()
+                reply_q[:] = [q for q in reply_q if now - q[1] < 60]
+                if not reply_q:
+                    break
+                item = max(reply_q, key=lambda q: (q[0], -q[1]))
+                reply_q.remove(item)
+                _, _, t, u, dm, nm = item
                 try:
                     if BOT_SAY_URL:
-                        ok, why = await bot_say(f'@{nm} {t}'[:40] if nm else t)
+                        out = f'@{nm} {t}'[:40] if nm else t
+                        hub.mark_own_say(out)
+                        ok, why = await bot_say(out)
                     else:
                         ck = load_cookie()
                         m_uid = re.search(r'DedeUserID=(\d+)', ck or '')
+                        hub.mark_own_say(t[:40])
                         ok, why = await own_say({'cookie': ck, 'uid': int(m_uid.group(1)) if m_uid else 0}, t[:40], u, dm) if ck else (False, '没有登录的号')
                     if not ok:
-                        log.info('点歌回复没发出去：%s', why)
+                        log.info('自动弹幕没发出去：%s', why)
                 except Exception as e:
-                    log.info('点歌回复没发出去：%s', e)
-                await asyncio.sleep(3.2)
+                    log.info('自动弹幕没发出去：%s', e)
+                await asyncio.sleep(5.5)
         finally:
             reply_busy[0] = False
     hub.music.say = auto_say
@@ -3012,6 +3050,8 @@ async def main():
 
     def keyword_hit(item):
         s = hub.state
+        if item.get('auto'):
+            return  # 雾幕自己发的不算（2026-12-03）
         if item.get('emoticon') or item.get('kind') or item.get('uid') in s.bot_uids or (s.room.get('uid') and item.get('uid') == s.room.get('uid')):
             return  # 表情、系统消息、机器人、主播自己不算（免得自己回自己）
         hub.announcer.on_dm()
@@ -3026,16 +3066,11 @@ async def main():
 
     # 机器人答谢（2026-12-02）：收到礼物、上舰、SC 自动发一句感谢。默认关，设置 → 弹幕 → 机器人答谢
     async def thanks_send(text):
-        if args.demo:
-            log.info('（演示模式不真的发）机器人答谢：%s', text)
-            return True, ''
-        if BOT_SAY_URL:
-            return await bot_say(text)
-        ck = load_cookie()
-        if not ck:
+        """答谢也进统一的发弹幕队列（排在回复前面），不再跟点歌回复、公告抢着发"""
+        if not args.demo and not BOT_SAY_URL and not load_cookie():
             return False, '没有能发弹幕的号（登录一个 B 站号，或者设置代发机器人）'
-        m_uid = re.search(r'DedeUserID=(\d+)', ck)
-        return await own_say({'cookie': ck, 'uid': int(m_uid.group(1)) if m_uid else 0}, text)
+        await auto_say(text, 0, '', '', prio=1)
+        return True, ''
     hub.thanks = thanks.Thanks('' if args.demo else os.path.join(DIR, 'data', 'thanks.json'), write_json, thanks_send,
                                lambda: hub.state.room.get('live') == 1, log)
     hub.bus.on('gift', hub.thanks.on_gift)
@@ -3508,6 +3543,8 @@ async def main():
                     await ws.send_json({'type': 'result', 'data': {'cmd': 'connect', 'ok': False, 'msg': f'这个直播间现在不能切过去，先看{BRAND["short"]}这边'}})
             if client_kind in ('obs', 'obs-songs', 'obs-music'):
                 h.obs_clients[ws] = client_kind
+                if client_kind == 'obs-music' and h is hub:
+                    hub.emit_admin('obs_music', hub.obs_music_count())  # OBS 放歌源连上了：页面提示别两边都出声（2026-12-03）
                 if client_kind == 'obs' and h is hub and not hub.obs_seen:  # 「开始用」清单：OBS 里加过弹幕了（2026-11-26）
                     hub.obs_seen = True
                     if not args.demo:
@@ -3554,6 +3591,7 @@ async def main():
             if admin:
                 snap['keywords'] = hub.keywords.rules  # 关键词回应（2026-11-28）
                 snap['thanks'] = hub.thanks.conf  # 机器人答谢（2026-12-02）
+                snap['obs_music'] = hub.obs_music_count()
                 snap['custom_emots'] = hub.custom_emots.items  # 自定义表情（2026-11-29 阶段 3）
                 snap['announce'] = hub.announcer.cfg  # 定时公告播报（2026-11-29 阶段 3）
                 snap['update'] = new_release[0]  # GitHub 上有新版本时：{'v', 'url', 'name'}，没有就是 None
@@ -5310,7 +5348,7 @@ async def main():
                 continue
             text = hub.announcer.due(live=bool(hub.state.room.get('live')))
             if text:
-                asyncio.ensure_future(auto_say(text, 0, '', ''))
+                asyncio.ensure_future(auto_say(text, 0, '', '', prio=1))
     tasks.append(asyncio.create_task(announce_loop()))
     # 有新版本就在管理页面上提示（只读 GitHub 最新 Release 的版本号，不下载任何东西）；演示模式只在测试时查
     if not args.no_update_check and (not args.demo or args.update_url):

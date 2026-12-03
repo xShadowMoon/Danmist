@@ -196,6 +196,8 @@ function connect() {
       applyMascot(data);
     } else if (type === 'train_progress') {  // 训练音色：下载、解压进度（2026-11-28）
       if (typeof drawTrainProg === 'function') drawTrainProg(data);
+    } else if (type === 'obs_music') {  // OBS 放歌源连上 / 断开（2026-12-03）
+      S.obs_music = data; if (typeof drawObsMusicTip === 'function') drawObsMusicTip();
     } else if (type === 'thanks') {  // 机器人答谢（2026-12-02）
       S.thanks = data; if (typeof drawThanks === 'function') drawThanks();
     } else if (type === 'keywords') {  // 关键词回应（2026-11-28）

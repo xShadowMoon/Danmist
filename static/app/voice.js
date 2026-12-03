@@ -120,9 +120,10 @@ function say(text, prio = 0, force = false, free = false) {
   const item = { text, prio, free };
   const i = tts.queue.findIndex(x => x.prio < prio);
   if (i < 0) tts.queue.push(item); else tts.queue.splice(i, 0, item);
-  const low = tts.queue.filter(x => x.prio === 0);
-  const keep = cfg.tts.zeroDelay ? 1 : 15;
-  if (low.length > keep) { const drop = new Set(low.slice(0, low.length - keep)); drop.forEach(dropItem); tts.queue = tts.queue.filter(x => !drop.has(x)); }
+  // 「只读最新」只丢读不过来的弹幕（观众写的字），进房、关注照常排队（2026-12-03：以前一起丢，弹幕一多进房就念不到）
+  const lowDm = tts.queue.filter(x => x.prio === 0 && x.free), lowOther = tts.queue.filter(x => x.prio === 0 && !x.free);
+  const drop = new Set([...lowDm.slice(0, Math.max(0, lowDm.length - (cfg.tts.zeroDelay ? 1 : 15))), ...lowOther.slice(0, Math.max(0, lowOther.length - 15))]);
+  if (drop.size) { drop.forEach(dropItem); tts.queue = tts.queue.filter(x => !drop.has(x)); }
   if (tts.queue.length > 40) tts.queue.splice(40).forEach(dropItem);
   pump();
 }
@@ -224,6 +225,7 @@ function speakDm(d) {
   const T = cfg.tts;
   if (!T.on || !T.dm || isMuted(d.uid)) return;
   if (T.skipBot && (S.bot_uids || []).includes(d.uid)) return;
+  if (d.auto) return;  // 雾幕自己发的答谢、回复、公告不再念一遍（2026-12-03）
   if (T.skipAnchor && isAnchorDm(d)) return;
   if (d.emoticon && !T.readEmoticon) return;
   if (blocked(d.text) || blocked(d.name)) return;

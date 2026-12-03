@@ -61,11 +61,21 @@ function musicTick() {
 setInterval(musicTick, 1000);
 // 雾幕自己放（2026-11-26 用户：主播也要听到，别靠 OBS 放歌源）：在运行雾幕的这台电脑上打开的窗口默认出声；
 // 手机、别的电脑上打开的默认不出声（不然几处一起响）。自己点「出声」改过就按改的
+// OBS 里加了放歌源，这个窗口又在出声：直播里可能有两份歌（OBS 也在采集电脑声音时），提示一下（2026-12-03）
+function drawObsMusicTip() {
+  const chip = $('mhere'); if (!chip) return;
+  const row = chip.closest('.mhere'); if (!row) return;
+  const warn = (S.obs_music || 0) > 0 && musicHere() && S.music?.on && S.music?.mode !== 'app';
+  row.classList.toggle('warn', !!warn);
+  row.title = warn ? 'OBS 里已经有放歌源在放了。OBS 也在采集电脑声音的话，直播里会有两份歌，建议把这里的「出声」关掉，只让 OBS 放' : '这个窗口放歌出声。在这台电脑上打开的雾幕默认就出声；手机、别的电脑上打开的默认不出声';
+}
 const musicHere = () => typeof cfg.musicHere === 'boolean' ? cfg.musicHere : !!S.desktop;
 function musicSync() {
   if (!S.music) return;
   if (!mplayer && typeof MusicPlayer === 'function') { mplayer = new MusicPlayer(); if (typeof sinkTo === 'function') sinkTo(mplayer.audio); mplayer.blocked = () => note('浏览器不让自动出声：点一下页面再开「这页出声」', false); }
-  if (mplayer) { mplayer.on = musicHere() && !!S.admin; mplayer.setVolume((S.music.vol ?? 80) / 100); mplayer.update(S.music); }
+  // 弹幕小窗不放歌（2026-12-03：小窗和主窗口一起出声会叠成两遍），只有主窗口出声
+  if (mplayer) { mplayer.on = !POP && musicHere() && !!S.admin; mplayer.setVolume((S.music.vol ?? 80) / 100); mplayer.update(S.music); }
+  drawObsMusicTip();
 }
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-mq]'); if (!b) return;

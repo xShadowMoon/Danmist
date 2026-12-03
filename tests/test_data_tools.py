@@ -296,3 +296,17 @@ class ThanksTests(unittest.TestCase):
 def logging_stub():
     import logging
     return logging.getLogger('test')
+
+
+class OwnSayTests(unittest.TestCase):
+    """雾幕自己发出去的弹幕能认出来（2026-12-03）：不念、不触发关键词和点歌"""
+
+    def test_mark_and_match(self):
+        import server
+        dummy = type('H', (), {})()
+        self.assertFalse(server.Hub.is_own_say(dummy, '谢谢 甲 的小花花×20'))
+        server.Hub.mark_own_say(dummy, '谢谢 甲 的小花花×20')
+        self.assertTrue(server.Hub.is_own_say(dummy, '谢谢 甲 的小花花×20 '))
+        self.assertFalse(server.Hub.is_own_say(dummy, '谢谢 乙'))
+        dummy.own_sent[0] = (dummy.own_sent[0][0], time.time() - 40)  # 30 秒以前发的就不算了
+        self.assertFalse(server.Hub.is_own_say(dummy, '谢谢 甲 的小花花×20'))
