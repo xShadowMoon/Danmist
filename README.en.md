@@ -43,7 +43,7 @@ Everything runs locally on your PC — no cloud server required, automatic local
 ## Key Features
 
 - **Desktop Client Experience**: native `Danmist.exe` launcher with theme-synced dark titlebar, system tray, window pin, **transparent click-through floating danmaku overlay for gaming**, and global hotkeys (`Ctrl+Alt+P` popout, `Ctrl+Alt+T` click-through, `Ctrl+Alt+N` next song, `Ctrl+Alt+M` toggle TTS).
-- **Live Monitoring & Moderation**: danmaku, Super Chat countdowns, gift/guard combos & rankings, viewer profiles/notes, moderator mute/unmute, keyword auto-replies, custom emotes synced to OBS, and anti-spam scheduled announcements.
+- **Live Monitoring & Moderation**: danmaku, Super Chat countdowns, gift/guard combos & rankings, viewer profiles/notes, moderator mute/unmute, keyword auto-replies, optional bot thank-you messages for gifts, custom emotes synced to OBS, and anti-spam scheduled announcements.
 - **Songbook & Jukebox**: manage sing-along queues or let viewers auto-play songs via NetEase Cloud Music / QQ Music with built-in WebView2 login, song/artist/user blacklists, vote-to-skip, guard/gift priority queuing, and OBS toast notifications.
 - **Text-to-Speech**: built-in Windows SAPI voices plus optional local GPT-SoVITS custom AI voices.
 - **Archiving & Sharing**: automatic per-stream archives, revenue summaries, backup/restore, read-only public links, and revocable moderator links.

@@ -5,6 +5,37 @@ Release notes for each version are taken from this file. Downloads are on the [R
 
 ---
 
+## v0.9.21 · 2026-12-03
+
+### 新功能 · New
+
+- **机器人答谢**（设置 → 弹幕，默认关）：收到礼物、上舰、SC 自动发一句感谢。能改说的话、礼物多少钱以上才谢、两句之间隔几秒、每句最多几个字；连击的礼物送完再按总数谢一次，排着好几个时合成一句。
+  Bot thank-you messages for gifts, guard purchases and Super Chats (off by default), with templates, a minimum amount, combo merging and rate limiting.
+- **舰长月度统计**：按月看上舰人数、新开 / 续费、总月数，能导出 CSV；新开 / 续费按 B 站陪伴天数校准。
+  Monthly guard statistics with CSV export; new vs. renewed is calibrated with Bilibili accompany days.
+
+### 设置更好找、不打架 · Settings
+
+- 常用的不再折起来：朗读的「不读 / 屏蔽词」「怎么读」「声音从哪出」、外观的「各栏字号」、点歌的「谁能点、每人同时排、冷却」；「进房只念舰长」挪到「读什么」里紧挨着「进房」。
+  Common settings are no longer hidden in folded sections.
+- 开了一个以后，跟它冲突、用不上的设置自动变灰、点不了，鼠标放上去说明原因（音乐客户端模式、谁能点舰长以上、AI 音色的音调、朗读没勾的分类、关了头像的头像框、机器人答谢总开关、关键词回应两个都没勾）。
+  Settings that conflict with or are made useless by another setting are greyed out, with the reason on hover.
+
+### 修复 · Fixes
+
+- 弹幕小窗不再放歌，只有主窗口出声（以前点歌姬放歌时会叠成两遍）。
+  The danmaku pop-out window no longer plays songs a second time.
+- 「只读最新」只丢读不过来的弹幕，进房、关注照常念。
+  "Read latest only" now drops only danmaku, not entries and follows.
+- 机器人答谢、关键词回应、点歌回复、定时公告合成一个发弹幕队列（答谢和公告优先），不再因为「发太快」被丢掉。
+  All automatic danmaku share one sending queue, so messages are no longer rejected for being too fast.
+- 雾幕自己发出去的弹幕：不再念一遍、不触发关键词回应和点歌、不算进公告的观众弹幕数。
+  Danmaku sent by Danmist itself are not read aloud, do not trigger keyword replies or song requests, and do not count as viewer messages.
+- OBS 里开着放歌源、窗口又在出声时提示；屏蔽词下面提示名字里带屏蔽词的人也不念。
+  Hints for a doubled song source and for blocked words that also match names.
+
+---
+
 ## v0.9.20 · 2026-11-30
 
 ### 新手开箱即用体验 · Beginner-Friendly Onboarding
