@@ -742,3 +742,40 @@ if (APPWIN) {
   });
   addEventListener('click', close); addEventListener('blur', close); addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
 }
+
+/* ---------- 设置之间的依赖（2026-12-03 用户：开了一个以后，跟它冲突 / 没用的那个直接变灰、点不了） ---------- */
+const DEPS = [
+  { off: () => S.music_rules?.on && S.music_rules?.mode === 'app', sel: ['[data-mr="bili"]', '[data-mr="norm"]', '#mobsurl', '#mobscopy', '#mlogin', '#mvol'],
+    why: '「怎么放」选了「音乐客户端」：B 站视频放不了，音量、响度、登录都在客户端里，这项用不上' },
+  { off: () => Number(S.music_rules?.guard) > 0, sel: ['[data-mr="medal"]', '[data-mr="follow"]'],
+    why: '「谁能点」选了舰长以上：舰长本来就不看粉丝牌和关注，这项设了也没用' },
+  { off: () => String(cfg.tts.voice || '').startsWith('ai:'), sel: ['[data-k="tts.pitch"]'], why: '音调对 AI 音色不起作用' },
+  { off: () => !cfg.tts.enter, sel: ['[data-k="tts.enterGuardOnly"]'], why: '先勾上「进房」' },
+  { off: () => !cfg.tts.dm, sel: ['[data-k="tts.maxLen"]', '[data-k="tts.readEmoticon"]'], why: '先勾上「弹幕」' },
+  { off: () => !cfg.tts.gift, sel: ['[data-k="tts.giftMin"]'], why: '先勾上「礼物」' },
+  { off: () => !cfg.dm.avatar, sel: ['[data-k="frames"]'], why: '弹幕里关了「头像」，头像框没地方显示' },
+  { off: () => !S.thanks?.on, sel: ['#thbox [data-th]:not([data-th="on"])'], why: '先打开「机器人答谢」' },
+];
+function applyDeps() {
+  for (const d of DEPS) {
+    let off = false;
+    try { off = !!d.off(); } catch {}
+    for (const sel of d.sel) document.querySelectorAll(sel).forEach(el => {
+      const box = el.closest('.opt, label.chip, .chips') || el;
+      if (box.dataset.depTitle === undefined) box.dataset.depTitle = box.getAttribute('title') || '';
+      box.classList.toggle('dep-off', off);
+      box.setAttribute('title', off ? d.why : box.dataset.depTitle);
+      box.querySelectorAll('input, select, textarea, button').forEach(x => { if (x.dataset.depKeep === undefined) x.dataset.depKeep = x.disabled ? '1' : ''; x.disabled = off || x.dataset.depKeep === '1'; });
+    });
+  }
+  // 关键词回应：「发弹幕」「念出来」都没勾的那条什么都不会做
+  document.querySelectorAll('#kwlist .kwrow').forEach(row => {
+    const say = row.querySelector('[data-kf="say"]')?.checked, read = row.querySelector('[data-kf="read"]')?.checked;
+    row.classList.toggle('dep-off-row', !say && !read);
+    row.title = !say && !read ? '「发弹幕」「念出来」至少勾一个，不然这条什么都不会做' : '';
+  });
+}
+let depT = 0;
+const depsSoon = () => { clearTimeout(depT); depT = setTimeout(applyDeps, 30); };
+['change', 'input', 'click'].forEach(t => document.addEventListener(t, depsSoon, true));
+setInterval(applyDeps, 2000);  // 后台推过来的改动（点歌设置、答谢开关）也跟上

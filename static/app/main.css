@@ -1689,3 +1689,8 @@ body.pop .dmfs { display: none; }
 /* OBS 已有放歌源、这个窗口又在出声：出声按钮标黄（2026-12-03） */
 .mhere.warn { border-color: #e0a030 !important; color: #c98a10 !important; }
 .mhere.warn::after { content: "⚠"; margin-left: 3px; font-size: 11px; }
+/* 设置之间的依赖：用不上的变灰、点不了（2026-12-03） */
+.dep-off { opacity: .42; }
+.dep-off, .dep-off * { cursor: not-allowed !important; }
+.kwrow.dep-off-row { opacity: .55; }
+.kwrow.dep-off-row .kwopts::after { content: "两个至少勾一个"; font-size: 11.5px; color: #d0574b; }
