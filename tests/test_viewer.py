@@ -26,6 +26,7 @@ class ViewerTests(unittest.TestCase):
 
     def test_snapshot_only_has_basics(self):
         s = self.state
+        s.session_start = 1000
         s.room.update(title='标题', live=1, watched=99, online=5, uid=7, login_ok=True, top=[{'uid': 1}], room_real=1, bili_ok=True)
         s.dm.append({'t': 1, 'uid': 2, 'name': 'a', 'face': '', 'text': 'hi', 'guard': 0, 'spend': 9})
         s.gifts.append({'id': 'g', 't': 1, 'uid': 2, 'name': 'a', 'face': '', 'gift': '花', 'num': 1, 'yuan': 52, 'guard': 0})

@@ -761,11 +761,13 @@ function applyDeps() {
     let off = false;
     try { off = !!d.off(); } catch {}
     for (const sel of d.sel) document.querySelectorAll(sel).forEach(el => {
-      const box = el.closest('.opt, label.chip, .chips') || el;
+      const box = el.closest('.opt, label.chip, .chips, label.mvol') || el;
       if (box.dataset.depTitle === undefined) box.dataset.depTitle = box.getAttribute('title') || '';
       box.classList.toggle('dep-off', off);
       box.setAttribute('title', off ? d.why : box.dataset.depTitle);
-      box.querySelectorAll('input, select, textarea, button').forEach(x => { if (x.dataset.depKeep === undefined) x.dataset.depKeep = x.disabled ? '1' : ''; x.disabled = off || x.dataset.depKeep === '1'; });
+      const ctls = [...box.querySelectorAll('input, select, textarea, button')];
+      if (box.matches('input, select, textarea, button')) ctls.push(box);
+      ctls.forEach(x => { if (x.dataset.depKeep === undefined) x.dataset.depKeep = x.disabled ? '1' : ''; x.disabled = off || x.dataset.depKeep === '1'; });
     });
   }
   // 关键词回应：「发弹幕」「念出来」都没勾的那条什么都不会做

@@ -1661,7 +1661,7 @@ body.pop.pop-through { background: transparent; }
 .lkwarn { margin-top: 6px; padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, #e59d2c 14%, transparent); border: 1px solid color-mix(in srgb, #e59d2c 40%, transparent); color: var(--ink); font-size: 12.5px; line-height: 1.6; }
 .lkwarn a { color: var(--mist-d); text-decoration: underline; }
 /* 设置页精简模式与视觉减负 */
-#settings.simple-set .stabs .sadv { display: none; }
+#settings.simple-set .stabs .sadv:not(.on) { display: none; }
 #settings .sadv-toggle { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; color: var(--ink2); font-size: 12.5px; }
 #settings .sadv-toggle input { width: 14px; height: 14px; margin: 0; accent-color: var(--mist-d); cursor: pointer; }
 #settings fieldset { border-color: var(--line-soft); border-radius: 12px; padding: 6px 14px 10px; margin-bottom: 14px; }

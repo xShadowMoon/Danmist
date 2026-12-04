@@ -218,6 +218,9 @@ class NetEase:
     async def url(self, sid):
         j, _ = await self.get('/api/song/enhance/player/url', {'ids': f'[{sid}]', 'br': '320000'})
         d = ((j or {}).get('data') or [{}])[0]
+        if not d.get('url') and not d.get('freeTrialInfo'):
+            j2, _ = await self.get('/api/song/enhance/player/url', {'ids': f'[{sid}]', 'br': '128000'})
+            d = ((j2 or {}).get('data') or [{}])[0]
         if d.get('freeTrialInfo'):  # 只能试听 30 秒的不算
             return ''
         return str(d.get('url') or '').replace('http://', 'https://')

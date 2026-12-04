@@ -103,7 +103,9 @@ class ApplyTests(unittest.TestCase):
                 f.write('9.9.9\n' + new + '\n')
             self.assertEqual(updates.staged(app)[0], '9.9.9')
             self.assertEqual(updates.apply(app, say=lambda t: None, later=('start.bat',)), '9.9.9')
-            read = lambda *p: open(os.path.join(app, *p), encoding='utf-8').read()
+            def read(*p):
+                with open(os.path.join(app, *p), encoding='utf-8') as fh:
+                    return fh.read()
             self.assertEqual(read('server.py'), 'new')
             self.assertEqual(read('config.json'), 'mine')
             self.assertEqual(read('data', 'keep.json'), 'x')
@@ -180,9 +182,13 @@ class SitePackagesTests(unittest.TestCase):
             s = os.path.join(root, 'python', 'Lib', 'site-packages')
             d = os.path.join(app, 'python', 'Lib', 'site-packages')
             os.makedirs(os.path.join(s, 'webview')); os.makedirs(os.path.join(s, 'aiohttp')); os.makedirs(os.path.join(d, 'aiohttp'))
-            open(os.path.join(s, 'webview', '__init__.py'), 'w').write('new')
-            open(os.path.join(s, 'aiohttp', 'x.pyd'), 'w').write('new')
-            open(os.path.join(d, 'aiohttp', 'x.pyd'), 'w').write('old')
+            for p, content in ((os.path.join(s, 'webview', '__init__.py'), 'new'),
+                               (os.path.join(s, 'aiohttp', 'x.pyd'), 'new'),
+                               (os.path.join(d, 'aiohttp', 'x.pyd'), 'old')):
+                with open(p, 'w', encoding='utf-8') as fh:
+                    fh.write(content)
             self.assertEqual(updates.add_site_packages(root, app, lambda t: None), 1)
-            self.assertEqual(open(os.path.join(d, 'webview', '__init__.py')).read(), 'new')
-            self.assertEqual(open(os.path.join(d, 'aiohttp', 'x.pyd')).read(), 'old')
+            with open(os.path.join(d, 'webview', '__init__.py'), encoding='utf-8') as fh:
+                self.assertEqual(fh.read(), 'new')
+            with open(os.path.join(d, 'aiohttp', 'x.pyd'), encoding='utf-8') as fh:
+                self.assertEqual(fh.read(), 'old')

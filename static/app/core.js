@@ -22,7 +22,7 @@ const DEF_LAYOUT = {
 };
 const clone = o => JSON.parse(JSON.stringify(o));
 const DEF = {
-  v: 6, theme: 'auto', pal: '', frames: true, enterMerge: true, songGroup: '',
+  v: 6, theme: 'auto', pal: '', frames: true, enterMerge: true, songGroup: '', musicHere: null,
   // 进房并入弹幕的样子：位置 flow（弹幕区底部常驻小栏，默认）/ top / bottom（有人进来才弹出），停几秒，显示哪些，带不带头像
   enterTip: { pos: 'flow', sec: 3.5, enter: true, follow: true, share: true, like: true, guardOnly: false, avatar: true }, compact: false,
   snd: { on: false, dm: false, sc: true, gift: true, guard: true, enterGuard: false, follow: false, giftMin: 10, scMin: 0, vol: 0.6 }, giftAnim: true, giftMerge: true, bigGift: { on: true, min: 10, guard: true }, dmSize: 15.5, giftMin: 0, snow: false,

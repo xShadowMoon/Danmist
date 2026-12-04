@@ -347,7 +347,7 @@ async function listOutDevs(ask) {
 }
 function applyOutDev() {
   sinkTo(tts.audio);
-  if (typeof mplayer !== 'undefined' && mplayer) sinkTo(mplayer.audio);
+  if (typeof mplayer !== 'undefined' && mplayer) mplayer.setOutputDevice(outDev);
   if (actx && typeof actx.setSinkId === 'function') actx.setSinkId(outDev).catch(() => {});
 }
 document.addEventListener('change', e => {

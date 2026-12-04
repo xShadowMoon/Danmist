@@ -50,7 +50,9 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const player = new MusicPlayer(location.pathname.replace(/[^/]*$/, ''));
 player.on = true;
-player.scale = Math.max(0, Math.min(1, (Number(P.get('vol')) || 100) / 100));  // 网址里的 vol（2026-11-26 起跟点歌姬面板上的音量乘起来）
+const pv = P.get('vol');
+player.scale = Math.max(0, Math.min(1, (pv !== null && pv !== '' && isFinite(Number(pv)) ? Number(pv) : 100) / 100));  // 网址里的 vol（2026-11-26 起跟点歌姬面板上的音量乘起来）
+document.addEventListener('pointerdown', () => player.unlock(), true);
 let M = null, skew = 0, toastT = 0;
 function showToast(d) {
   if (!d || !d.title || P.get('toast') === '0') return;

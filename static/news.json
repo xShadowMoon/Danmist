@@ -861,8 +861,8 @@
         },
         {
           "n": "账号（多个号、游客）",
-          "at": "设置 → 账号",
-          "go": "set:acct > #acclist",
+          "at": "设置 → 连接与账号",
+          "go": "set:room > #acclist",
           "v": "2026.11.26.4"
         },
         {
@@ -1096,7 +1096,7 @@
       "id": "login",
       "n": "扫码登录",
       "d": "登录后观众名字不打码",
-      "go": "set:acct > #accadd"
+      "go": "set:room > #accadd"
     },
     {
       "id": "switch",

@@ -4834,15 +4834,20 @@ async def main():
         it = hub.music.current()
         if not it or request.query.get('id') != it['id']:
             return web.json_response({'url': ''}, headers={'Cache-Control': 'no-store'})
+        err = ''
         try:
             url = await hub.music.url_for(it)
-        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError):
-            url = ''
+        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as e:
+            log.warning('拿放歌地址失败（%s）：%s', it.get('title', ''), e)
+            url, err = '', f'没拿到「{it.get("title", "这首歌")}」的播放地址：{e}'
         if url:  # 2026-11-26：放歌页从雾幕这里拿流（同源才能做响度均衡；B 站视频的声音要带 Referer 才给）
             stream_cache.clear()
             stream_cache[it['id']] = (url, time.time())
             url = 'api/music/stream?id=' + urllib.parse.quote(it['id'])
-        return web.json_response({'url': url, 'start': it.get('start', 0), 'now': time.time()}, headers={'Cache-Control': 'no-store'})
+        elif not err:
+            log.warning('放歌拿不到直链（%s，来源 %s）：可能无版权、仅试听 30 秒或音乐账号未登录', it.get('title', ''), it.get('src', ''))
+            err = f'「{it.get("title", "这首歌")}」拿不到完整音频（可能无版权或需在 设置 → 点歌 里登录音乐账号）'
+        return web.json_response({'url': url, 'err': err, 'start': it.get('start', 0), 'now': time.time()}, headers={'Cache-Control': 'no-store'})
 
     stream_cache = {}
     STREAM_REF = {'163': 'https://music.163.com/', 'qq': 'https://y.qq.com/', 'bili': 'https://www.bilibili.com/'}
@@ -4866,13 +4871,26 @@ async def main():
              'Referer': STREAM_REF.get(it['src'], '')}
         if request.headers.get('Range'):
             h['Range'] = request.headers['Range']
-        try:
-            up = await bare.get(url, headers=h, timeout=aiohttp.ClientTimeout(total=None, sock_connect=10, sock_read=60))
-        except (aiohttp.ClientError, asyncio.TimeoutError):
+        up = None
+        last_err = ''
+        tries = [url] + (['http://' + url[8:]] if url.startswith('https://') and it.get('src') in ('163', 'qq') else [])
+        for cand in tries:
+            try:
+                cand_up = await bare.get(cand, headers=h, timeout=aiohttp.ClientTimeout(total=None, sock_connect=10, sock_read=60))
+            except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+                last_err = str(e)
+                continue
+            if cand_up.status in (200, 206):
+                up = cand_up
+                if cand != url:
+                    stream_cache[it['id']] = (cand, time.time())
+                break
+            last_err = f'HTTP {cand_up.status}'
+            cand_up.release()
+        if up is None:
+            log.warning('转发音频流失败（%s）：%s', it.get('title', ''), last_err)
             raise web.HTTPBadGateway()
         try:
-            if up.status not in (200, 206):
-                raise web.HTTPBadGateway()
             resp = web.StreamResponse(status=up.status)
             for k in ('Content-Type', 'Content-Length', 'Content-Range', 'Accept-Ranges'):
                 if up.headers.get(k):

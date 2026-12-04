@@ -72,11 +72,18 @@ function drawObsMusicTip() {
 const musicHere = () => typeof cfg.musicHere === 'boolean' ? cfg.musicHere : !!S.desktop;
 function musicSync() {
   if (!S.music) return;
-  if (!mplayer && typeof MusicPlayer === 'function') { mplayer = new MusicPlayer(); if (typeof sinkTo === 'function') sinkTo(mplayer.audio); mplayer.blocked = () => note('浏览器不让自动出声：点一下页面再开「这页出声」', false); }
+  if (!mplayer && typeof MusicPlayer === 'function') {
+    mplayer = new MusicPlayer();
+    if (typeof outDev === 'string' && outDev) mplayer.setOutputDevice(outDev);
+    mplayer.blocked = () => note('浏览器暂停了自动放歌：点一下页面任意位置即可恢复出声', false);
+    mplayer.onFail = msg => note(msg, false);
+  }
   // 弹幕小窗不放歌（2026-12-03：小窗和主窗口一起出声会叠成两遍），只有主窗口出声
   if (mplayer) { mplayer.on = !POP && musicHere() && !!S.admin; mplayer.setVolume((S.music.vol ?? 80) / 100); mplayer.update(S.music); }
   drawObsMusicTip();
 }
+document.addEventListener('pointerdown', () => mplayer?.unlock(), true);
+document.addEventListener('keydown', () => mplayer?.unlock(), true);
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-mq]'); if (!b) return;
   e.stopPropagation();

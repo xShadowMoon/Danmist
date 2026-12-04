@@ -8,21 +8,34 @@ class MusicPlayer {
     this.audio = new Audio();
     this.audio.preload = 'auto';
     this.cur = '';
+    this.seq = 0;
     this.vol = 0.8;     // 面板上的音量
     this.scale = 1;     // OBS 网址里的 vol（只在 OBS 放歌源上用，跟面板上的乘起来）
     this.fade = 1;      // 渐入渐出：0 ~ 1
     this.norm = true;
     this.on = false;
     this.fadeT = 0;
-    this.ctx = null;    // 响度均衡用的 Web Audio（第一次放的时候才建）
-    this.audio.addEventListener('error', () => { this.cur = ''; });
-    this.audio.addEventListener('timeupdate', () => {  // 最后 2 秒渐出
+    this.goT = 0;
+    this.goFn = null;
+    this.fadingOut = false;
+    this.needResume = false;
+    this.ctx = null;    // 响度均衡用的 Web Audio（开启响度均衡时才建）
+    this.audio.addEventListener('error', () => {
+      if (!this.audio.getAttribute('src')) return;
+      const failed = this.cur;
+      this.cur = '';
+      if (failed) this.onFail?.('这首歌的音频加载失败（可能链接失效或平台限流）');
+    });
+    this.audio.addEventListener('timeupdate', () => {  // 最后 2 秒渐出（避开刚起播或时长异常时误静音）
       const a = this.audio, left = a.duration - a.currentTime;
-      if (isFinite(left) && left < 2 && this.fade > 0) this.ramp(0, Math.max(200, left * 1000));
+      if (isFinite(a.duration) && a.duration > 5 && a.currentTime > 3 && left > 0 && left < 2 && this.fade > 0 && !this.fadingOut) {
+        this.fadingOut = true;
+        this.ramp(0, Math.max(200, left * 1000));
+      }
     });
   }
   graph() {
-    if (this.ctx || !window.AudioContext) return;
+    if (this.ctx || !this.norm || !window.AudioContext) return;
     try {
       const c = new AudioContext();
       const src = c.createMediaElementSource(this.audio);
@@ -36,6 +49,27 @@ class MusicPlayer {
       if (typeof outDev === 'string' && outDev && c.setSinkId) c.setSinkId(outDev).catch(() => {});  // 设置 → 朗读 → 声音从哪出
       setInterval(() => this.measure(), 250);
     } catch { this.ctx = null; }
+  }
+  setOutputDevice(id) {
+    const dev = id || '';
+    if (this.ctx && typeof this.ctx.setSinkId === 'function') this.ctx.setSinkId(dev).catch(() => {});
+    else if (typeof this.audio.setSinkId === 'function') this.audio.setSinkId(dev).catch(() => {});
+  }
+  unlock() {
+    if (!this.on || !this.cur) return;
+    if (this.ctx?.state === 'suspended') this.ctx.resume().catch(() => {});
+    if (this.needResume) {
+      this.needResume = false;
+      this.audio.play().then(() => {
+        if (this.fade < 1 && !this.fadingOut) this.ramp(1, 500);
+      }).catch(() => { this.needResume = true; });
+    } else if (!this.audio.paused && this.fade === 0 && !this.fadingOut) {
+      this.ramp(1, 400);
+    }
+  }
+  clearPending() {
+    clearTimeout(this.goT); this.goT = 0;
+    if (this.goFn) { this.audio.removeEventListener('loadedmetadata', this.goFn); this.goFn = null; }
   }
   measure() {
     if (!this.ctx || this.audio.paused) return;
@@ -65,35 +99,75 @@ class MusicPlayer {
     });
   }
   async stop() {
+    this.seq++;
+    this.clearPending();
+    this.needResume = false;
+    this.fadingOut = false;
     if (!this.audio.paused) await this.ramp(0, 500);
-    this.audio.pause(); this.audio.removeAttribute('src'); this.cur = '';
+    this.audio.pause(); this.audio.removeAttribute('src'); this.audio.load(); this.cur = '';
   }
   async update(m) {
     if (m && typeof m.vol === 'number') this.setVolume(m.vol / 100);
     if (m && typeof m.norm === 'boolean') this.norm = m.norm;
     const now = m?.list?.find(x => x.state === 'play');
     if (!this.on || !m?.on || m.mode !== 'web' || !now) { if (this.cur) this.stop(); return; }
-    if (now.id === this.cur) return;
+    if (now.id === this.cur) {
+      if (this.needResume) this.unlock();
+      return;
+    }
+    const seq = ++this.seq;
+    this.clearPending();
+    this.needResume = false;
+    this.fadingOut = false;
     const switching = !!this.cur && !this.audio.paused;
     this.cur = now.id;
     let j;
-    try { j = await (await fetch(this.base + 'api/music/url?id=' + encodeURIComponent(now.id), { cache: 'no-store' })).json(); } catch { this.cur = ''; return; }
-    if (this.cur !== now.id || !j.url) return;
+    try { j = await (await fetch(this.base + 'api/music/url?id=' + encodeURIComponent(now.id), { cache: 'no-store' })).json(); } catch { if (seq === this.seq) this.cur = ''; return; }
+    if (seq !== this.seq || this.cur !== now.id) return;
+    if (!j.url) {
+      this.cur = '';
+      if (j.err) this.onFail?.(j.err);
+      return;
+    }
     if (switching) await this.ramp(0, 500);  // 切歌：先把上一首渐出
-    if (this.cur !== now.id) return;
+    if (seq !== this.seq || this.cur !== now.id || !this.on) return;
     const a = this.audio;
-    this.graph();
-    if (this.ctx?.state === 'suspended') this.ctx.resume().catch(() => {});
+    if (this.norm) this.graph();
+    if (this.ctx?.state === 'suspended') {
+      try { await this.ctx.resume(); } catch {}
+    }
     this.loud = null;
+    this.fadingOut = false;
     a.src = /^https?:/.test(j.url) ? j.url : this.base + j.url;
     this.fade = 0; this.apply();
-    const go = () => {
-      const pos = j.now - j.start + (performance.now() - t0) / 1000;
-      if (pos < 0) { setTimeout(go, -pos * 1000); return; }
-      try { a.currentTime = pos; } catch {}
-      a.play().then(() => this.ramp(1, 1200)).catch(() => { this.blocked?.(); });
-    };
     const t0 = performance.now();
-    if (a.readyState >= 1) go(); else a.addEventListener('loadedmetadata', go, { once: true });
+    const go = async () => {
+      if (seq !== this.seq || this.cur !== now.id || !this.on) return;
+      const pos = j.now - j.start + (performance.now() - t0) / 1000;
+      if (pos < 0) { this.goT = setTimeout(go, -pos * 1000); return; }
+      try { if (pos > 0.3 && (!isFinite(a.duration) || pos < a.duration - 1)) a.currentTime = pos; } catch {}
+      if (this.ctx?.state === 'suspended') {
+        try { await this.ctx.resume(); } catch {}
+      }
+      if (seq !== this.seq || this.cur !== now.id || !this.on) return;
+      try {
+        await a.play();
+        if (seq !== this.seq || this.cur !== now.id) return;
+        if (this.ctx && this.ctx.state !== 'running') {
+          this.needResume = true;
+          this.blocked?.();
+          return;
+        }
+        this.needResume = false;
+        this.ramp(1, 1000);
+      } catch {
+        if (seq !== this.seq) return;
+        this.needResume = true;
+        this.blocked?.();
+      }
+    };
+    this.goFn = go;
+    if (a.readyState >= 1) { this.goFn = null; go(); }
+    else a.addEventListener('loadedmetadata', go, { once: true });
   }
 }
