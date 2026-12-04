@@ -1530,7 +1530,7 @@ class Hub:
             if any(e['uid'] == uid and e['kind'] == 'like' and time.time() - e['t'] < 300 for e in s.enters[-100:]):
                 return
         if kind == 'enter':
-            # 机器人的号每 10 分钟查一次房管状态，B 站会把这当成进房，不记
+            # 机器人账号的进房不计入普通观众
             if uid in s.bot_uids:
                 return
             # 同一个人 10 分钟内重复进房（掉线重连、刷新页面）只记一次；舰长两条消息（普通进房 + 进场特效）也在这里合成一条
@@ -1783,7 +1783,15 @@ class Hub:
             log.warning('跳过无效房间状态：%s', e)
             return
         s = self.state
+        prev_bot = s.room.get('bot_uid')
         s.room.update(kw)
+        if 'bot_admin' not in kw:
+            if kw.get('login_ok') is False:
+                s.room['bot_admin'] = False
+            elif 'bot_uid' in kw and kw['bot_uid'] != prev_bot:
+                s.room.pop('bot_admin', None)
+            if s.room.get('bot_uid') and s.room.get('uid') and s.room['bot_uid'] == s.room['uid'] and s.room.get('login_ok') is not False:
+                s.room['bot_admin'] = True
         st = s.stats
         if kw.get('online'):
             st['peak_online'] = max(st.get('peak_online', 0), kw['online'])
@@ -1925,16 +1933,7 @@ async def watch_bili(hub, session):
                     else:
                         logging.shutdown()
                         os._exit(3)
-        if n % 60 == 0:  # 机器人号是不是这个直播间的房管（禁言要用），10 分钟查一次
-            try:
-                async with session.get('https://api.live.bilibili.com/xlive/web-room/v1/index/getInfoByUser'
-                                       f'?room_id={hub.state.room_id}&from=0', timeout=aiohttp.ClientTimeout(total=15)) as r:
-                    d = (await r.json(content_type=None)).get('data') or {}
-                adm = bool((d.get('badge') or {}).get('is_room_admin'))
-                if hub.state.room.get('bot_admin') != adm:
-                    hub.room_update(bot_admin=adm)
-            except Exception as e:
-                log.warning('查房管状态失败：%s', e)
+        # 房管权限改为按需检查（主播本人直接比对 bot_uid == room.uid），不再每 10 分钟调 getInfoByUser 触发进房
         if n % 30 == 0:  # 登录每 5 分钟查一次
             try:
                 async with session.get('https://api.bilibili.com/x/web-interface/nav',
@@ -3757,6 +3756,8 @@ async def main():
                                 if not selected:
                                     await ws.send_json({'type': 'result', 'data': {**operation_info(c), 'ok': False, 'msg': '所选账号登录已失效，请重新扫码登录'}})
                                     continue
+                            if not args.demo and not selected:
+                                await ensure_bot_admin()
                             if cmd == 'mute_list':
                                 ok, note, extra = await moderation.listing(mute_query, selected)
                             else:
@@ -4273,9 +4274,32 @@ async def main():
     async def news_set(acct, text):
         return await set_room_news(bare, state, args.room, acct, text)
 
+    async def ensure_bot_admin():
+        """按需检查连直播间的号是不是房管：主播本人直接放行，非主播号只在执行禁言相关操作时查一次并缓存。"""
+        r = state.room
+        if r.get('bot_admin') is not None:
+            return
+        if r.get('login_ok') is False:
+            hub.room_update(bot_admin=False)
+            return
+        if r.get('bot_uid') and r.get('uid') and r['bot_uid'] == r['uid']:
+            hub.room_update(bot_admin=True)
+            return
+        try:
+            room = r.get('room_real') or args.room
+            async with session.get('https://api.live.bilibili.com/xlive/web-room/v1/index/getInfoByUser'
+                                   f'?room_id={room}&from=0', timeout=aiohttp.ClientTimeout(total=15)) as resp:
+                d = (await resp.json(content_type=None)).get('data') or {}
+            adm = bool((d.get('badge') or {}).get('is_room_admin'))
+            hub.room_update(bot_admin=adm)
+        except Exception as e:
+            log.warning('按需查房管状态失败：%s', e)
+
     # 禁言：登录了自己的号就用自己的号（要是这个直播间的主播或房管），没登录就用机器人那个号（也要是房管）。
     # 每次都是管理身份的人在网页上点两下才会执行。
     async def mute_user(uid, name, acct=None):
+        if not args.demo and not acct:
+            await ensure_bot_admin()
         return await moderation.mute(uid, name, acct)
 
     # ---- 舰长名单：现在有哪些舰长 / 提督 / 总督，陪伴了多少天，什么时候到期 ----

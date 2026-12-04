@@ -229,3 +229,13 @@ class ModerationTests(HubTest):
             self.assertEqual(http.calls, [])
             service.cookie_reader.assert_not_called()
         asyncio.run(check())
+
+    def test_anchor_bot_uid_auto_sets_admin_and_resets_on_switch(self):
+        self.state.room.pop('bot_admin', None)
+        self.hub.room_update(uid=777, bot_uid=777, login_ok=True)
+        self.assertTrue(self.state.room.get('bot_admin'))
+        self.hub.room_update(bot_uid=888, login_ok=True)
+        self.assertNotIn('bot_admin', self.state.room)
+        self.hub.room_update(login_ok=False)
+        self.assertIs(self.state.room.get('bot_admin'), False)
+

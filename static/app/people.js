@@ -90,7 +90,7 @@ function openUser(uid) {
     $('cardreply').onclick = () => { $('cardclose').onclick(); const last = dms[dms.length - 1]; setReply({ uid, name, dmid: last?.dmid || '', text: last?.text || '' }); };
     let arm = 0;
     $('cardban').onclick = () => {
-      if (!sayAcct() && !S.room.bot_admin) { note(`${S.room.bot_name || '默认账号'} 不是房管，换成自己的号再禁言`, false); return; }
+      if (!sayAcct() && S.room.bot_admin === false) { note(`${S.room.bot_name || '默认账号'} 不是房管，换成自己的号再禁言`, false); return; }
       if (Date.now() - arm > 3000) { arm = Date.now(); $('cardban').textContent = '再点确认'; return; }
       window._ws?.send(JSON.stringify({ cmd: 'mute', uid, name, acct: sayAcct() })); $('cardban').innerHTML = icon('ban') + ' 禁言'; arm = 0;
     };
