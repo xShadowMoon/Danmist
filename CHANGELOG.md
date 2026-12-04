@@ -5,6 +5,15 @@ Release notes for each version are taken from this file. Downloads are on the [R
 
 ---
 
+## v0.9.21.1 · 2026-12-04
+
+### 修复 · Fixes
+
+- **修复连接账号每 10 分钟重复“进入直播间”的问题**：移除后台每 10 分钟轮询 B 站 `getInfoByUser` 的定时任务；主播本人连接直播间时直接比对 UID 放行管理权限（0 次调用），非主播账号仅在执行禁言相关操作时按需查一次并缓存。
+  Fixed the connected Bilibili account repeatedly triggering "entered the room" events every 10 minutes by removing periodic `getInfoByUser` polling; anchor accounts are now authorized automatically by UID match, and non-anchor accounts check moderator status lazily on demand.
+
+---
+
 ## v0.9.21 · 2026-12-03
 
 ### 新功能 · New
