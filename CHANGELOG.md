@@ -5,6 +5,20 @@ Release notes for each version are taken from this file. Downloads are on the [R
 
 ---
 
+## v0.9.21.2 · 2026-12-04
+
+### 修复 · Fixes
+
+- **修复点歌姬放歌没声音的一系列问题**：
+  - 修复 Web Audio `AudioContext` 挂起或浏览器自动播放拦截导致的“进度条在走但静音”死锁，点击页面或按键即可自动唤醒恢复出声；修复切歌/停止时的 `loadedmetadata` 竞态与误渐出静音。
+  - 修复网易云 / QQ 音乐部分 CDN 强走 `https://` 返回 502/403 的问题（自动回退 `http://` 并记录日志），网易云 `320kbps` 拿不到链接时自动降级 `128kbps`；拿不到音频或加载失败时前端给出明确提示。
+  - 修复「声音从哪出」切换输出设备未同步到点歌姬 `AudioContext` 的问题，以及浏览器端勾选「出声」刷新后丢失的问题；修复 `/obs-music?vol=0` 失效。
+  Fixed silent jukebox playback caused by suspended `AudioContext`/autoplay deadlocks, metadata/fade-out races, forced-HTTPS CDN failures (with HTTP fallback and 128kbps NetEase fallback), output device routing via `AudioContext.setSinkId`, `musicHere` persistence, and `/obs-music?vol=0`.
+- **设置页与测试稳定性修复**：修复「音乐客户端」模式下音量条 `#mvol` 未置灰禁用、精简模式下通过面板齿轮打开高级设置时左侧无高亮、`news.json` 旧跳转链接，以及 `test_viewer.py` 随机时间戳冲突与 `test_updates.py` 文件句柄警告。
+  Fixed `#mvol` dependency disabling in music-client mode, active advanced tab visibility in simple settings mode, stale `set:acct` links in `news.json`, and flaky timestamp/resource warnings in unit tests.
+
+---
+
 ## v0.9.21.1 · 2026-12-04
 
 ### 修复 · Fixes
