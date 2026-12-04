@@ -29,8 +29,10 @@ $('workmode').addEventListener('change', drawWorkMode);
 document.addEventListener('click', e => { if (!e.target.closest('.wmode')) wmOpen(false); });
 addEventListener('keydown', e => { if (e.key === 'Escape') wmOpen(false); });
 setTimeout(drawWorkMode, 0);  // workbench.js 读完上次的模式之后再画
-/* ---------- 弹幕小窗：浮在所有窗口最上面（Chrome / Edge 的画中画窗口），打游戏时放在角落 ---------- */
-// 按钮在弹幕面板的标题栏里，面板搬进小窗后按 id 在主页面找不到它，先记下来
+/* ---------- 悬浮小窗：支持弹幕 / 礼物 / SC / 礼物+SC / 观众 / 点歌 / 进房多窗独立弹出、吸附、合并 ---------- */
+const POP_SIZES = { dm: [400, 640], gift: [360, 520], sc: [360, 480], giftsc: [380, 640], users: [340, 540], req: [380, 540], enter: [320, 420] };
+const POP_TITLES = { dm: '弹幕小窗', gift: '礼物小窗', sc: 'SC 小窗', giftsc: '礼物与 SC 小窗', users: '观众小窗', req: '点歌小窗', enter: '进房小窗' };
+// 按钮在弹幕面板的标题栏里，面板搬进画中画后按 id 在主页面找不到它，先记下来
 const popBtn = document.getElementById('dmpop');
 function syncPop() {
   if (!pipWin) return;
@@ -39,11 +41,14 @@ function syncPop() {
   d.documentElement.style.cssText = document.documentElement.style.cssText;
   d.body.className = document.body.className + ' pip';
 }
-async function openPop() {
-  if (pipWin) { popBack(); return; }
-  if (window.pywebview?.api?.popout) { window.pywebview.api.popout(); return; }  // 雾幕软件窗口里：开雾幕自己的小窗（2026-11-28）
-  const fallback = () => window.open(location.pathname + '?pop=1', 'xwpop', 'width=420,height=680');  // 不支持画中画的浏览器：开一个只有弹幕的普通小窗
-  if (!window.documentPictureInPicture) { fallback(); return; }
+async function openPop(kind = 'dm') {
+  let target = POP_KINDS.has(kind) ? kind : 'dm';
+  if ((target === 'gift' || target === 'sc') && popMerge.giftSc) target = 'giftsc';
+  if (target === 'dm' && pipWin) { popBack(); return; }
+  if (window.pywebview?.api?.popout) { window.pywebview.api.popout(target); return; }  // 雾幕软件窗口里：开雾幕自己的小窗
+  const [w, h] = POP_SIZES[target] || [400, 640];
+  const fallback = () => window.open(`${location.pathname}?pop=${target}`, `xwpop_${target}`, `width=${w},height=${h}`);
+  if (target !== 'dm' || !window.documentPictureInPicture) { fallback(); return; }
   try { pipWin = await documentPictureInPicture.requestWindow({ width: 400, height: 620 }); } catch { pipWin = null; fallback(); return; }
   const d = pipWin.document, p = $('p-dm');
   d.title = '💬 弹幕';
@@ -67,8 +72,49 @@ function popBack() {
   try { if (w && !w.closed) w.close(); } catch {}
 }
 setInterval(() => { if (pipWin && pipWin.closed) popBack(); }, 2000);
-popBtn.onclick = e => { e.stopPropagation(); openPop(); };
-document.addEventListener('click', e => { if (e.target.closest('[data-popback]')) popBack(); });
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-popout]');
+  if (b) { e.stopPropagation(); openPop(b.dataset.popout || 'dm'); return; }
+  if (e.target.closest('[data-popback]')) popBack();
+});
+function drawPopMergeUi() {
+  document.querySelectorAll('[data-pm]').forEach(el => { el.checked = !!popMerge[el.dataset.pm]; });
+  const bar = $('popbar'), box = $('popmerge');
+  if (!POP || !bar || !box) return;
+  bar.hidden = false;
+  if (POP_KIND === 'dm') {
+    box.innerHTML = `<label class="popchip" title="把礼物和上舰直接混排显示在弹幕流里"><input type="checkbox" data-pm="dmGift"${popMerge.dmGift ? ' checked' : ''}><span>合礼物</span></label>`
+      + `<label class="popchip" title="把醒目留言（SC）直接混排显示在弹幕流里"><input type="checkbox" data-pm="dmSc"${popMerge.dmSc ? ' checked' : ''}><span>合SC</span></label>`;
+  } else if (POP_KIND === 'gift' || POP_KIND === 'sc' || POP_KIND === 'giftsc') {
+    const merged = popView === 'giftsc';
+    box.innerHTML = `<label class="popchip" title="在同一个小窗里上下分栏同时显示 SC 和礼物"><input type="checkbox" data-pm="giftSc"${merged ? ' checked' : ''}><span>SC+礼物合并</span></label>`;
+  } else {
+    box.innerHTML = `<span class="popkindlbl">${esc(POP_TITLES[POP_KIND] || '小窗')}</span>`;
+  }
+}
+function onPopMergeChanged() {
+  if (POP && (POP_KIND === 'gift' || POP_KIND === 'sc' || POP_KIND === 'giftsc')) {
+    const nextView = popMerge.giftSc ? 'giftsc' : (POP_KIND === 'giftsc' ? 'gift' : POP_KIND);
+    if (nextView !== popView) {
+      popView = nextView;
+      document.title = POP_TITLES[popView] || document.title;
+      renderLayout();
+    }
+  }
+  drawPopMergeUi();
+  if (POP && popView === 'dm') renderDm();
+}
+document.addEventListener('change', e => {
+  const el = e.target.closest('[data-pm]');
+  if (!el) return;
+  savePopMerge({ [el.dataset.pm]: el.checked });
+});
+addEventListener('storage', e => {
+  if (e.key !== 'xw-pop-merge') return;
+  popMerge = loadPopMerge();
+  onPopMergeChanged();
+});
+drawPopMergeUi();
 
 /* ---------- 按钮 ---------- */
 document.querySelectorAll('[data-g]').forEach(t => t.onclick = () => {
@@ -637,25 +683,44 @@ async function saveDesktopHotkeys(next) {
     note('快捷键已更新' + warn, !desktopHkFailed.length);
   } catch { if (tip) tip.textContent = '保存失败'; }
 }
+let desktopPopSnap = true;
 window.onDesktopState = st => {
   if (!st) return;
   desktopTopmost = !!st.topmost;
+  if (typeof st.pop_snap === 'boolean') desktopPopSnap = st.pop_snap;
   const pin = $('pinbtn');
   if (pin) {
     pin.classList.toggle('on', desktopTopmost);
     pin.title = desktopTopmost ? '已置顶（点一下取消）' : '窗口置顶：钉在所有窗口最上面';
   }
+  const dkSnap = $('dksnap');
+  if (dkSnap) dkSnap.checked = desktopPopSnap;
+  const snapBtn = $('popsnap');
+  if (snapBtn) {
+    snapBtn.classList.toggle('on', desktopPopSnap);
+    snapBtn.title = desktopPopSnap ? '已开启多小窗自动吸附（点一下关闭）' : '已关闭小窗吸附（点一下开启）';
+  }
+  const openKinds = new Set(Array.isArray(st.pop_kinds) ? st.pop_kinds : []);
+  document.querySelectorAll('[data-popout]').forEach(b => {
+    const k = b.dataset.popout;
+    const on = openKinds.has(k) || ((k === 'gift' || k === 'sc') && openKinds.has('giftsc'));
+    if (!pipWin) b.classList.toggle('on', on);
+  });
+  const curOp = (POP_KIND && st.pop_opacity_map && typeof st.pop_opacity_map[POP_KIND] === 'number')
+    ? st.pop_opacity_map[POP_KIND] : st.pop_opacity;
   const op = $('popop');
-  if (op && typeof st.pop_opacity === 'number' && document.activeElement !== op) op.value = String(Math.round(st.pop_opacity * 100));
+  if (op && typeof curOp === 'number' && document.activeElement !== op) op.value = String(Math.round(curOp * 100));
+  const curThru = (POP_KIND && st.pop_through_map && POP_KIND in st.pop_through_map)
+    ? !!st.pop_through_map[POP_KIND] : !!st.pop_through;
   const thru = $('popthru');
   if (thru) {
-    thru.classList.toggle('on', !!st.pop_through);
-    thru.textContent = st.pop_through ? '已穿透' : '穿透';
+    thru.classList.toggle('on', curThru);
+    thru.textContent = curThru ? '已穿透' : '穿透';
   }
   if (st.hotkeys && typeof st.hotkeys === 'object' && !Array.isArray(st.hotkeys)) desktopHotkeys = { ...desktopHotkeys, ...st.hotkeys };
   if (Array.isArray(st.hotkey_failed)) desktopHkFailed = st.hotkey_failed;
   drawHotkeys();
-  if (POP) document.body.classList.toggle('pop-through', !!st.pop_through);
+  if (POP) document.body.classList.toggle('pop-through', curThru);
 };
 window.desktopHotkey = action => {
   if (action === 'music_next') {
@@ -698,11 +763,13 @@ if (APPWIN) {
     pinBtn.hidden = false;
     pinBtn.onclick = () => window.pywebview?.api?.set_topmost?.(!desktopTopmost);
   }
+  $('dksnap')?.addEventListener('change', e => window.pywebview?.api?.set_pop_snap?.(e.target.checked));
   if (POP) {
     const popCtl = $('popctl');
     if (popCtl) popCtl.hidden = false;
-    $('popop')?.addEventListener('input', e => window.pywebview?.api?.set_pop_opacity?.(Number(e.target.value) / 100));
-    $('popthru')?.addEventListener('click', () => window.pywebview?.api?.toggle_pop_through?.());
+    $('popop')?.addEventListener('input', e => window.pywebview?.api?.set_pop_opacity?.(Number(e.target.value) / 100, POP_KIND));
+    $('popsnap')?.addEventListener('click', () => window.pywebview?.api?.set_pop_snap?.(!desktopPopSnap));
+    $('popthru')?.addEventListener('click', () => window.pywebview?.api?.toggle_pop_through?.(POP_KIND));
   }
   const initNativeDesktop = () => {
     syncNativeTheme();
@@ -728,8 +795,16 @@ if (APPWIN) {
     const items = [];
     if (sel) items.push(['复制', () => navigator.clipboard?.writeText(sel).then(() => note('已复制'))]);
     if (!POP && window.pywebview?.api?.set_topmost) items.push([desktopTopmost ? '取消窗口置顶' : '窗口置顶', () => window.pywebview.api.set_topmost(!desktopTopmost)]);
-    if (!POP && window.pywebview?.api?.popout) items.push(['悬浮弹幕小窗', () => window.pywebview.api.popout()]);
-    if (POP && window.pywebview?.api?.toggle_pop_through) items.push(['切换鼠标穿透 (Ctrl+Alt+T)', () => window.pywebview.api.toggle_pop_through()]);
+    if (!POP && window.pywebview?.api?.popout) {
+      items.push(['悬浮弹幕小窗', () => window.pywebview.api.popout('dm')]);
+      items.push(['悬浮礼物 + SC 合并小窗', () => window.pywebview.api.popout('giftsc')]);
+      items.push(['悬浮礼物小窗', () => window.pywebview.api.popout('gift')]);
+      items.push(['悬浮 SC 小窗', () => window.pywebview.api.popout('sc')]);
+      items.push(['悬浮观众小窗', () => window.pywebview.api.popout('users')]);
+      items.push(['悬浮点歌小窗', () => window.pywebview.api.popout('req')]);
+    }
+    if (POP && window.pywebview?.api?.toggle_pop_through) items.push(['切换鼠标穿透 (Ctrl+Alt+T)', () => window.pywebview.api.toggle_pop_through(POP_KIND)]);
+    if (POP && window.pywebview?.api?.set_pop_snap) items.push([desktopPopSnap ? '关闭多小窗吸附' : '开启多小窗吸附', () => window.pywebview.api.set_pop_snap(!desktopPopSnap)]);
     items.push(['设置', () => openSettings()]);
     items.push(['重新加载界面', () => location.reload()]);
     cm = document.createElement('div');

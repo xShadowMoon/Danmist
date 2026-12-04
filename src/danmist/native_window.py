@@ -17,7 +17,18 @@ import paths
 APP = paths.APP_DIR
 DATA = os.path.join(APP, 'data')
 STATE = os.path.join(DATA, 'window.json')     # 上次关窗口时的大小和位置
+POP_PREFS = os.path.join(DATA, 'popouts.json')  # 悬浮小窗的吸附开关、透明度和各自位置
 STORE = os.path.join(DATA, 'webview')         # 网页的设置、登录过的号（localStorage）存在这里
+
+POP_SPECS = {
+    'dm': ('弹幕小窗', 400, 640),
+    'gift': ('礼物小窗', 360, 520),
+    'sc': ('SC 小窗', 360, 480),
+    'giftsc': ('礼物与 SC 小窗', 380, 640),
+    'users': ('观众小窗', 340, 540),
+    'req': ('点歌小窗', 380, 540),
+    'enter': ('进房小窗', 320, 420),
+}
 
 
 def available():
@@ -64,6 +75,101 @@ def save_state(win):
             json.dump(s, f)
     except Exception:
         pass
+
+
+def load_pop_prefs(path=None):
+    """读取悬浮小窗偏好：是否开启边缘磁吸、默认透明度、每个小窗上次的位置尺寸"""
+    p = path or POP_PREFS
+    out = {'snap': True, 'opacity': 0.92, 'rects': {}}
+    try:
+        with open(p, encoding='utf-8') as f:
+            d = json.load(f)
+        if not isinstance(d, dict):
+            return out
+        if isinstance(d.get('snap'), bool):
+            out['snap'] = d['snap']
+        try:
+            out['opacity'] = round(max(0.3, min(1.0, float(d.get('opacity', 0.92)))), 2)
+        except (TypeError, ValueError):
+            pass
+        rects = d.get('rects')
+        if isinstance(rects, dict):
+            for k, r in rects.items():
+                if k not in POP_SPECS or not isinstance(r, dict):
+                    continue
+                try:
+                    w = max(240, min(int(r['w']), 3840))
+                    h = max(220, min(int(r['h']), 2160))
+                    x = int(r['x'])
+                    y = int(r['y'])
+                    if -10000 < x < 20000 and -10000 < y < 20000:
+                        out['rects'][k] = {'x': x, 'y': y, 'w': w, 'h': h}
+                except (KeyError, TypeError, ValueError):
+                    pass
+    except (OSError, ValueError, TypeError):
+        pass
+    return out
+
+
+def save_pop_prefs(prefs, path=None):
+    try:
+        p = path or POP_PREFS
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, 'w', encoding='utf-8') as f:
+            json.dump({
+                'snap': bool(prefs.get('snap', True)),
+                'opacity': round(max(0.3, min(1.0, float(prefs.get('opacity', 0.92)))), 2),
+                'rects': prefs.get('rects') or {},
+            }, f, ensure_ascii=False)
+    except Exception:
+        pass
+
+
+def snap_rect(rect, others, work_area=None, threshold=16):
+    """计算拖动小窗时的磁吸位置：靠近其他小窗边缘（贴边或对齐）或屏幕工作区边缘时自动吸附。
+    rect: (x, y, w, h)
+    others: [(x, y, w, h), ...]
+    work_area: (wx, wy, ww, wh) 或 None
+    返回 (new_x, new_y)。"""
+    x, y, w, h = (int(v) for v in rect)
+    L, R, T, B = x, x + w, y, y + h
+    best_x, best_dx, best_xp = x, threshold + 1, 2
+    best_y, best_dy, best_yp = y, threshold + 1, 2
+
+    def try_x(cand, dist, prio):
+        nonlocal best_x, best_dx, best_xp
+        if dist <= threshold and (dist < best_dx or (dist == best_dx and prio < best_xp)):
+            best_x, best_dx, best_xp = cand, dist, prio
+
+    def try_y(cand, dist, prio):
+        nonlocal best_y, best_dy, best_yp
+        if dist <= threshold and (dist < best_dy or (dist == best_dy and prio < best_yp)):
+            best_y, best_dy, best_yp = cand, dist, prio
+
+    for other in (others or ()):
+        ox, oy, ow, oh = (int(v) for v in other)
+        oL, oR, oT, oB = ox, ox + ow, oy, oy + oh
+        # 垂直方向有重叠或接近时，横向贴边 / 对齐
+        if B >= oT - threshold and T <= oB + threshold:
+            try_x(oR, abs(L - oR), 0)          # 左边贴对方右边
+            try_x(oL - w, abs(R - oL), 0)      # 右边贴对方左边
+            try_x(oL, abs(L - oL), 0)          # 左边对齐
+            try_x(oR - w, abs(R - oR), 0)      # 右边对齐
+        # 水平方向有重叠或接近时，纵向贴边 / 对齐
+        if R >= oL - threshold and L <= oR + threshold:
+            try_y(oB, abs(T - oB), 0)          # 上边贴对方下边
+            try_y(oT - h, abs(B - oT), 0)      # 下边贴对方上边
+            try_y(oT, abs(T - oT), 0)          # 上边对齐
+            try_y(oB - h, abs(B - oB), 0)      # 下边对齐
+
+    if work_area is not None:
+        wx, wy, ww, wh = (int(v) for v in work_area)
+        try_x(wx, abs(L - wx), 1)
+        try_x(wx + ww - w, abs(R - (wx + ww)), 1)
+        try_y(wy, abs(T - wy), 1)
+        try_y(wy + wh - h, abs(B - (wy + wh)), 1)
+
+    return best_x, best_y
 
 
 def carry_over_storage():
@@ -436,11 +542,14 @@ def show(url, title="雾幕", port=None, hidden=False, status=None, close_mode=N
     set_app_id()
     carry_over_storage()
     st = load_state()
+    pop_prefs = load_pop_prefs()
     shown = threading.Event()
     box = {
         'tray': None, 'hooked': False, 'topmost': False,
         'dark': True, 'bg': '#0c131d',
-        'pop': None, 'pop_through': False, 'pop_opacity': 0.92,
+        'pops': {}, 'pop_through': {}, 'pop_opacity': {}, 'pop_hooked': set(),
+        'default_pop_opacity': pop_prefs['opacity'],
+        'pop_snap': pop_prefs['snap'],
         'hotkeys': None,
     }
     # 点歌姬由雾幕自己出声（2026-11-26 用户：主播也要听到）：不用先点一下页面也能放
@@ -473,62 +582,121 @@ def show(url, title="雾幕", port=None, hidden=False, status=None, close_mode=N
         except Exception:
             return None
 
-    def _pop_alive():
-        p = box['pop']
-        if p is not None and p in list(webview.windows):
-            return p
-        for w in list(webview.windows):
-            if getattr(w, 'title', '') == '弹幕小窗':
-                box['pop'] = w
-                return w
-        box['pop'] = None
-        box['pop_through'] = False
-        return None
+    def _pops_alive():
+        live_wins = set(webview.windows)
+        alive = {}
+        for k, p in list(box['pops'].items()):
+            if p is not None and p in live_wins:
+                alive[k] = p
+            else:
+                box['pops'].pop(k, None)
+                box['pop_through'].pop(k, None)
+                box['pop_opacity'].pop(k, None)
+                box['pop_hooked'].discard(k)
+        return alive
 
-    def _push_desktop_state():
+    def _desktop_state_dict():
         hk = box['hotkeys']
-        payload = json.dumps({
+        alive = _pops_alive()
+        def_op = round(float(box['default_pop_opacity']), 2)
+        return {
             'topmost': bool(box['topmost']),
-            'pop_open': _pop_alive() is not None,
-            'pop_through': bool(box['pop_through']),
-            'pop_opacity': round(float(box['pop_opacity']), 2),
+            'pop_open': bool(alive),
+            'pop_kinds': sorted(alive.keys()),
+            'pop_through': any(box['pop_through'].get(k) for k in alive),
+            'pop_through_map': {k: bool(box['pop_through'].get(k)) for k in alive},
+            'pop_opacity': def_op,
+            'pop_opacity_map': {k: round(float(box['pop_opacity'].get(k, def_op)), 2) for k in alive},
+            'pop_snap': bool(box['pop_snap']),
             'hotkeys': dict(hk.bindings) if hk is not None else load_hotkeys(),
             'hotkey_failed': list(hk.failed) if hk is not None else [],
-        })
+        }
+
+    def _push_desktop_state():
+        payload = json.dumps(_desktop_state_dict())
         code = f'window.onDesktopState && window.onDesktopState({payload})'
         _eval(win, code)
-        p = _pop_alive()
-        if p is not None:
+        for p in _pops_alive().values():
             _eval(p, code)
 
-    def _apply_pop_mode(p, through):
-        box['pop_through'] = bool(through)
+    def _remember_pop_rect(kind, f):
+        try:
+            from System.Windows.Forms import FormWindowState
+            if box['pop_through'].get(kind) or f.WindowState != FormWindowState.Normal:
+                return
+            w, h, x, y = int(f.Width), int(f.Height), int(f.Left), int(f.Top)
+            if w >= 240 and h >= 220 and -10000 < x < 20000 and -10000 < y < 20000:
+                pop_prefs['rects'][kind] = {'x': x, 'y': y, 'w': w, 'h': h}
+                save_pop_prefs(pop_prefs)
+        except Exception:
+            pass
+
+    def _snap_pop_window(kind, p):
+        try:
+            from System.Drawing import Point
+            from System.Windows.Forms import FormWindowState, Screen
+            f = p.native
+            if f.WindowState != FormWindowState.Normal:
+                return
+            if box['pop_snap'] and not box['pop_through'].get(kind):
+                others = []
+                for ok, op in _pops_alive().items():
+                    if ok == kind:
+                        continue
+                    try:
+                        of = op.native
+                        if of.Visible and of.WindowState == FormWindowState.Normal:
+                            others.append((int(of.Left), int(of.Top), int(of.Width), int(of.Height)))
+                    except Exception:
+                        pass
+                wa = None
+                try:
+                    r = Screen.FromControl(f).WorkingArea
+                    wa = (int(r.Left), int(r.Top), int(r.Width), int(r.Height))
+                except Exception:
+                    pass
+                cur = (int(f.Left), int(f.Top), int(f.Width), int(f.Height))
+                nx, ny = snap_rect(cur, others, wa, threshold=16)
+                if (nx, ny) != (cur[0], cur[1]):
+                    f.Location = Point(int(nx), int(ny))
+            _remember_pop_rect(kind, f)
+        except Exception as ex:
+            log(f'小窗吸附出错：{ex}')
+
+    def _apply_pop_mode(kind, p, through):
+        box['pop_through'][kind] = bool(through)
+        op = max(0.3, min(1.0, float(box['pop_opacity'].get(kind, box['default_pop_opacity']))))
 
         def do():
             try:
                 from System.Windows.Forms import FormBorderStyle
                 f = p.native
+                if through:
+                    _remember_pop_rect(kind, f)
                 f.TopMost = True
                 f.FormBorderStyle = getattr(FormBorderStyle, 'None') if through else FormBorderStyle.Sizable
                 f.ShowInTaskbar = not through
-                f.Opacity = max(0.3, min(1.0, float(box['pop_opacity'])))
+                f.Opacity = op
                 set_click_through(hwnd_of(p), through)
                 if not through:
                     apply_titlebar_theme(hwnd_of(p), box['dark'], box['bg'])
             except Exception as ex:
-                log(f'切换弹幕小窗穿透出错：{ex}')
+                log(f'切换小窗穿透出错：{ex}')
         _ui(p, do)
-        _push_desktop_state()
 
-    def _hook_pop(p):
+    def _hook_pop(kind, p):
         def do_init():
             try:
                 import clr  # noqa: F401
                 from System.Drawing import Icon
-                p.native.Icon = Icon(icon_path())
-                p.native.TopMost = True
-                p.native.Opacity = max(0.3, min(1.0, float(box['pop_opacity'])))
+                f = p.native
+                f.Icon = Icon(icon_path())
+                f.TopMost = True
+                f.Opacity = max(0.3, min(1.0, float(box['pop_opacity'].get(kind, box['default_pop_opacity']))))
                 apply_titlebar_theme(hwnd_of(p), box['dark'], box['bg'])
+                if kind not in box['pop_hooked']:
+                    box['pop_hooked'].add(kind)
+                    f.ResizeEnd += lambda s, e, _k=kind, _p=p: _snap_pop_window(_k, _p)
             except Exception:
                 pass
             try:
@@ -539,47 +707,83 @@ def show(url, title="雾幕", port=None, hidden=False, status=None, close_mode=N
                 pass
         _ui(p, do_init)
 
-    def _open_or_toggle_pop(toggle=False):
-        p = _pop_alive()
+    def _open_or_toggle_pop(kind='dm', toggle=False):
+        k = kind if kind in POP_SPECS else 'dm'
+        alive = _pops_alive()
+        p = alive.get(k)
         if p is not None:
             if toggle:
                 try:
                     p.destroy()
                 except Exception:
                     pass
-                box['pop'] = None
-                box['pop_through'] = False
+                box['pops'].pop(k, None)
+                box['pop_through'].pop(k, None)
+                box['pop_opacity'].pop(k, None)
+                box['pop_hooked'].discard(k)
                 _push_desktop_state()
                 return False
             _ui(p, lambda: (p.native.Show(), p.native.Activate()))
             return True
-        p = webview.create_window(
-            '弹幕小窗', base + '?pop=1&app=1', width=400, height=640, min_size=(260, 260),
-            on_top=True, background_color=box['bg'], text_select=True, js_api=api,
-        )
-        box['pop'] = p
-        box['pop_through'] = False
+        ttl, def_w, def_h = POP_SPECS[k]
+        saved = pop_prefs['rects'].get(k)
+        w = saved['w'] if saved else def_w
+        h = saved['h'] if saved else def_h
+        x = saved['x'] if saved else None
+        y = saved['y'] if saved else None
+        # 没有存过位置且已经有其他小窗开着时，贴在旁边打开（方便直接吸附排列）
+        if x is None and alive:
+            try:
+                ref = next(iter(alive.values())).native
+                x = int(ref.Left) + int(ref.Width)
+                y = int(ref.Top)
+            except Exception:
+                x, y = None, None
+        kw = {'width': w, 'height': h, 'min_size': (240, 220),
+              'on_top': True, 'background_color': box['bg'], 'text_select': True, 'js_api': api}
+        if x is not None and y is not None:
+            kw['x'] = x
+            kw['y'] = y
+        p = webview.create_window(ttl, base + f'?pop={k}&app=1', **kw)
+        box['pops'][k] = p
+        box['pop_through'][k] = False
+        box['pop_opacity'][k] = box['default_pop_opacity']
         try:
-            p.events.loaded += lambda: (_hook_pop(p), _push_desktop_state())
-            p.events.closed += lambda: (box.update(pop=None, pop_through=False), _push_desktop_state())
+            p.events.loaded += lambda _k=k, _p=p: (_hook_pop(_k, _p), _push_desktop_state())
+            p.events.closing += lambda _k=k, _p=p: _ui(_p, lambda: _remember_pop_rect(_k, _p.native))
+            def _on_closed(_k=k):
+                box['pops'].pop(_k, None)
+                box['pop_through'].pop(_k, None)
+                box['pop_opacity'].pop(_k, None)
+                box['pop_hooked'].discard(_k)
+                _push_desktop_state()
+            p.events.closed += _on_closed
         except Exception:
             pass
+        _push_desktop_state()
         return True
 
-    def _toggle_pop_through():
-        p = _pop_alive()
-        if p is None:
-            _open_or_toggle_pop(toggle=False)
+    def _toggle_pop_through(kind=''):
+        alive = _pops_alive()
+        if not alive:
+            _open_or_toggle_pop(kind or 'dm', toggle=False)
             t = box['tray']
             if t is not None:
                 t.ui(lambda: t.balloon('已打开悬浮弹幕小窗', '再按一次 Ctrl+Alt+T 开启游戏鼠标穿透', 4))
             return False
-        nxt = not box['pop_through']
-        _apply_pop_mode(p, nxt)
+        if kind and kind in alive:
+            nxt = not box['pop_through'].get(kind, False)
+            _apply_pop_mode(kind, alive[kind], nxt)
+            _push_desktop_state()
+            return nxt
+        nxt = not any(box['pop_through'].get(k, False) for k in alive)
+        for k, p in alive.items():
+            _apply_pop_mode(k, p, nxt)
+        _push_desktop_state()
         t = box['tray']
         if t is not None:
             t.ui(lambda: t.balloon(
-                '弹幕小窗：已开启鼠标穿透' if nxt else '弹幕小窗：已解除鼠标穿透',
+                '悬浮小窗：已开启鼠标穿透' if nxt else '悬浮小窗：已解除鼠标穿透',
                 '现在鼠标可直接点穿打游戏，按 Ctrl+Alt+T 恢复拖动' if nxt else '现在可以拖动位置和调整大小',
                 3,
             ))
@@ -588,18 +792,29 @@ def show(url, title="雾幕", port=None, hidden=False, status=None, close_mode=N
     class Api:
         """页面里能叫的（window.pywebview.api.xxx）"""
 
-        def popout(self):
-            """弹幕小窗：在雾幕里开一个浮在最上面的透明/穿透小窗"""
-            return _open_or_toggle_pop(toggle=False)
+        def popout(self, kind='dm'):
+            """悬浮小窗：在雾幕里开一个浮在最上面的透明/穿透小窗（dm/gift/sc/giftsc/users/req/enter）"""
+            return _open_or_toggle_pop(kind or 'dm', toggle=False)
+
+        def close_popout(self, kind='dm'):
+            alive = _pops_alive()
+            p = alive.get(kind)
+            if p is None:
+                return False
+            try:
+                p.destroy()
+            except Exception:
+                pass
+            return True
 
         def set_theme(self, dark=True, bg_hex=''):
             box['dark'] = bool(dark)
             if bg_hex:
                 box['bg'] = str(bg_hex)
             _ui(win, lambda: apply_titlebar_theme(hwnd_of(win), box['dark'], box['bg']))
-            p = _pop_alive()
-            if p is not None and not box['pop_through']:
-                _ui(p, lambda: apply_titlebar_theme(hwnd_of(p), box['dark'], box['bg']))
+            for k, p in _pops_alive().items():
+                if not box['pop_through'].get(k):
+                    _ui(p, lambda _p=p: apply_titlebar_theme(hwnd_of(_p), box['dark'], box['bg']))
             return True
 
         def set_topmost(self, on):
@@ -608,40 +823,44 @@ def show(url, title="雾幕", port=None, hidden=False, status=None, close_mode=N
             _push_desktop_state()
             return box['topmost']
 
-        def set_pop_opacity(self, val):
+        def set_pop_opacity(self, val, kind=''):
             try:
                 op = max(0.3, min(1.0, float(val)))
             except (TypeError, ValueError):
                 op = 0.92
-            box['pop_opacity'] = op
-            p = _pop_alive()
-            if p is not None:
-                _ui(p, lambda: setattr(p.native, 'Opacity', op))
+            box['default_pop_opacity'] = op
+            pop_prefs['opacity'] = round(op, 2)
+            save_pop_prefs(pop_prefs)
+            alive = _pops_alive()
+            targets = [(kind, alive[kind])] if kind and kind in alive else list(alive.items())
+            for k, p in targets:
+                box['pop_opacity'][k] = op
+                _ui(p, lambda _p=p, _op=op: setattr(_p.native, 'Opacity', _op))
             _push_desktop_state()
             return round(op, 2)
 
-        def set_pop_through(self, on):
-            p = _pop_alive()
-            if p is None:
+        def set_pop_through(self, on, kind=''):
+            alive = _pops_alive()
+            if not alive:
                 return False
-            _apply_pop_mode(p, bool(on))
-            return box['pop_through']
+            targets = [(kind, alive[kind])] if kind and kind in alive else list(alive.items())
+            for k, p in targets:
+                _apply_pop_mode(k, p, bool(on))
+            _push_desktop_state()
+            return bool(on)
 
-        def toggle_pop_through(self):
-            return _toggle_pop_through()
+        def toggle_pop_through(self, kind=''):
+            return _toggle_pop_through(kind or '')
+
+        def set_pop_snap(self, on):
+            box['pop_snap'] = bool(on)
+            pop_prefs['snap'] = box['pop_snap']
+            save_pop_prefs(pop_prefs)
+            _push_desktop_state()
+            return box['pop_snap']
 
         def get_desktop_state(self):
-            hk = box['hotkeys']
-            bindings = dict(hk.bindings) if hk is not None else load_hotkeys()
-            failed = list(hk.failed) if hk is not None else []
-            return {
-                'topmost': bool(box['topmost']),
-                'pop_open': _pop_alive() is not None,
-                'pop_through': bool(box['pop_through']),
-                'pop_opacity': round(float(box['pop_opacity']), 2),
-                'hotkeys': bindings,
-                'hotkey_failed': failed,
-            }
+            return _desktop_state_dict()
 
         def set_hotkeys(self, bindings):
             try:

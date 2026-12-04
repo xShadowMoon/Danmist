@@ -1193,7 +1193,7 @@ class Hub:
         while sent and now - sent[0][1] > 30:
             sent.popleft()
         t = str(text or '').strip()
-        return any(t == x for x, _ in sent)
+        return any(t == x or (len(t) >= 6 and x.startswith(t)) for x, _ in sent)
 
     def mark_own_say(self, text):
         if not hasattr(self, 'own_sent'):

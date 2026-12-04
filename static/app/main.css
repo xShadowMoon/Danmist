@@ -209,6 +209,7 @@ body.resizing.ry { cursor: row-resize; }
 .tag.admin { background: #f0a14a; }
 .tag.mute { background: #8d9aa8; }
 .tag.bot { background: #6fa892; }
+.tag.auto { background: #5a96c7; }
 /* 身份标签（2026-11-26）：自己的标签、观众卡片里加标签、设置里改标签 */
 .tag.ct { background: #8a7cc8; }
 /* 第一次打开：选平台、填房间号（2026-11-26） */
@@ -645,16 +646,18 @@ a.btn { text-decoration: none; }
 .hdm .it img.emo, #card .hist img.emo { height: 1.4em; vertical-align: -.3em; }
 .hdm .more { display: block; margin: 0 auto 6px; }
 
-/* 弹幕小窗 */
-#dmpop { flex: none; padding: 2px 6px; }
-body.pop .top, body.pop .stats, body.pop #banner, body.pop .saybar, body.pop .ptools, body.pop #dmpop, body.pop .pinfo,
-body.pop .vsplit, body.pop .hsplit, body.pop .colw > .panel:not(#p-dm), body.pop .colw:not(:has(#p-dm)) { display: none !important; }
+/* 悬浮小窗（弹幕 / 礼物 / SC / 礼物+SC / 观众 / 点歌 / 进房） */
+#dmpop, .popbtn { flex: none; padding: 2px 6px; }
+body.pop .top, body.pop .stats, body.pop #banner, body.pop .saybar, body.pop .ptools, body.pop #dmpop, body.pop .popbtn, body.pop .pinfo,
+body.pop .vsplit { display: none !important; }
+body.pop:not([data-pop="giftsc"]) .hsplit { display: none !important; }
 body.pop .app { padding: 0; gap: 0; }
-body.pop .panel { border: 0; border-radius: 0; box-shadow: none; height: 100%; background: transparent; }
+body.pop .panel { border: 0; border-radius: 0; box-shadow: none; background: transparent; }
+body.pop[data-pop="giftsc"] .panel { min-height: 80px; }
 body.pip > .panel { height: 100%; border: 0; border-radius: 0; box-shadow: none; }
 body.pip > .panel > header { cursor: default; }
 body.pip .ptools, body.pip .pinfo { display: none; }
-#dmpop.on { background: var(--chip); color: var(--mist-d); }
+#dmpop.on, .popbtn.on { background: var(--chip); color: var(--mist-d); border-color: color-mix(in srgb, var(--mist) 45%, var(--line)); }
 .popph { display: grid; place-items: center; border-style: dashed; box-shadow: none; background: transparent; }
 
 /* ---------- 2026-11-12 美化 ---------- */
@@ -1284,8 +1287,11 @@ body.side .saybar, body.side #tprebtn, body.side #tedit, body.side #golive { dis
 .mqh svg.ic { width: 15px; height: 15px; color: var(--mist-d); }
 .mqh small { color: var(--ink3); }
 .mqh .sp { flex: 1; }
-.mqh .mhere { padding: 2px 6px; }
-.mqh .mhere svg.ic { width: 14px; height: 14px; }
+.mqh .mhere { padding: 3px 5px; border-color: transparent; background: transparent; color: var(--mist-d); line-height: 1; }
+.mqh .mhere:hover { background: var(--hover); border-color: var(--line-soft); }
+.mqh .mhere.muted { color: #d0574b; opacity: .88; }
+.mqh .mhere.muted svg.ic { color: #d0574b; }
+.mqh .mhere svg.ic { width: 15px; height: 15px; }
 .mrow .mcov { width: 34px; height: 34px; border-radius: 6px; object-fit: cover; flex: none; }
 .mrow .mart { color: var(--ink3); font-weight: 400; }
 .mwho { color: var(--mist-d); font-weight: 600; }
@@ -1407,9 +1413,12 @@ body.host #viewbtn, body.host #copylink, body.host #stabs [data-st="link"], body
 .gift .n .tag.off { flex: none; }
 /* 模块设置（2026-11-18）：标题栏右边的齿轮和弹出的设置框 */
 .pgear { flex: none; order: 99; margin-left: 2px; width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 8px; background: transparent; color: var(--ink3); cursor: pointer; }
-.panel > header:not(:has(.tabs)) .pgear { margin-left: auto; }  /* 没有页签的面板：推到最右 */
-/* 齿轮在最右边，窄的时候让中间的页签、筛选收窄（页签可以左右滑），齿轮不被挤出去 */
-.panel > header > :not(.ttl):not(.pgear):not(.ptools):not(.ginc):not(.xrwrap):not(.dmfilter) { flex-shrink: 1; min-width: 0; }
+.panel > header:not(:has(.tabs)):not(:has(.popbtn)) .pgear { margin-left: auto; }  /* 没有页签和小窗按钮的面板：推到最右 */
+.popbtn { flex: none; order: 97; margin-left: 2px; }
+.panel > header:not(:has(.tabs)) .popbtn, #p-req.jukebox > header .popbtn { margin-left: auto; }
+#p-sc > header:has(#screadall:not([style*="display: none"]):not([style*="display:none"])) .popbtn { margin-left: 2px; }
+/* 齿轮和小窗按钮在最右边，窄的时候让中间的页签、筛选收窄（页签可以左右滑），按钮不被挤出去 */
+.panel > header > :not(.ttl):not(.pgear):not(.phelp):not(.popbtn):not(.ptools):not(.ginc):not(.xrwrap):not(.dmfilter) { flex-shrink: 1; min-width: 0; }
 .panel > header .tabs { overflow-x: auto; scrollbar-width: none; }
 .panel > header .tabs > * { flex: none; }
 .panel > header select { min-width: 4.6em; }
@@ -1433,7 +1442,7 @@ body.touring #spot { transition: opacity .3s, left .2s, top .2s, width .2s, heig
 .phelp { flex: none; order: 98; width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 8px; background: transparent; color: var(--ink3); cursor: pointer; margin-left: 2px; }
 .phelp:hover { background: var(--hover); color: var(--mist-d); }
 .phelp svg.ic { width: 15px; height: 15px; }
-.panel > header:not(:has(.tabs)) .phelp { margin-left: auto; }
+.panel > header:not(:has(.tabs)):not(:has(.popbtn)) .phelp { margin-left: auto; }
 .panel > header:not(:has(.tabs)) .phelp + .pgear { margin-left: 2px; }
 .editing .phelp, body.pop .phelp, body.viewer .phelp { display: none; }
 .pgear:hover { background: var(--hover); color: var(--ink); }
@@ -1642,12 +1651,36 @@ body.touring #spot { transition: opacity .3s, left .2s, top .2s, width .2s, heig
 .trimp { border-top: 1px solid var(--line-soft); margin-top: 8px; padding-top: 8px; }
 .trimp select { max-width: 100%; }
 #trainbox [hidden], #evbox [hidden], #databox [hidden] { display: none !important; }  /* .chips 的 display 会盖掉 hidden */
-/* 桌面客户端增强（2026-11-29 路线 A）：悬浮弹幕小窗透明度/游戏穿透 + 全局快捷键说明 */
-.popctl { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+/* 桌面客户端增强：多悬浮小窗顶栏（合并开关、透明度滑块标注、磁吸吸附、游戏穿透） */
+#popbar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 5px 8px; border-bottom: 1px solid var(--line-soft); background: color-mix(in srgb, var(--card) 86%, transparent); flex: none; }
+#popbar[hidden] { display: none !important; }
+.popmerge { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.popkindlbl { font-size: 12px; font-weight: 600; color: var(--ink2); padding: 0 2px; }
+.popchip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 999px; border: 1px solid var(--line); background: var(--input); color: var(--ink2); font-size: 11.5px; cursor: pointer; user-select: none; transition: border-color .15s, background .15s, color .15s; }
+.popchip input { width: 12px; height: 12px; margin: 0; accent-color: var(--mist-d); cursor: pointer; }
+.popchip:has(input:checked) { border-color: color-mix(in srgb, var(--mist) 55%, var(--line)); background: var(--chip); color: var(--mist-d); font-weight: 600; }
+.popctl { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; flex-wrap: wrap; }
 .popctl[hidden] { display: none !important; }
+.popopw { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--ink2); user-select: none; }
+.poplbl { white-space: nowrap; }
 .popctl input[type=range] { width: 64px; height: 18px; accent-color: var(--mist); cursor: pointer; }
-body.pop.pop-through #p-dm > header { display: none !important; }
+.popctl .btn.on { background: var(--chip); color: var(--mist-d); border-color: color-mix(in srgb, var(--mist) 55%, var(--line)); }
+body.pop.pop-through #popbar, body.pop.pop-through .panel > header { display: none !important; }
 body.pop.pop-through { background: transparent; }
+/* 弹幕小窗内混排的礼物 / 上舰 / SC 条目 */
+.dm.dm-merge { border-radius: 8px; padding: 5px 8px; margin: 2px 0; border-left: 3px solid var(--mist); background: color-mix(in srgb, var(--chip) 55%, transparent); }
+.dm.dm-gift { border-left-color: #e5a336; background: color-mix(in srgb, #e5a336 12%, transparent); }
+.dm.dm-gift .gi { width: 18px; height: 18px; object-fit: contain; vertical-align: -4px; margin: 0 2px; }
+.dm.dm-guard { border-left-color: var(--g3); background: color-mix(in srgb, var(--g3) 14%, transparent); }
+.dm.dm-guard.g2 { border-left-color: var(--g2); background: color-mix(in srgb, var(--g2) 14%, transparent); }
+.dm.dm-guard.g1 { border-left-color: var(--g1); background: color-mix(in srgb, var(--g1) 14%, transparent); }
+.dm.dm-sc { border-left-color: var(--msc1, #2a60b2); background: color-mix(in srgb, var(--msc1, #2a60b2) 16%, transparent); }
+.dm.dm-merge .mact { font-size: 12px; color: var(--ink3); margin: 0 3px; }
+.dm.dm-merge .mgift { font-size: 12.5px; color: var(--ink); }
+.dm.dm-merge .mnum { font-size: 12px; color: var(--money-ink); font-weight: 700; margin-left: 2px; }
+.dm.dm-merge .mprice, .dm.dm-merge .msc-p { font-size: 11.5px; font-weight: 700; color: var(--money-ink); margin-left: 5px; }
+.tag.mtag-gift { background: #e5a336; }
+.tag.mtag-sc { background: var(--msc1, #2a60b2); }
 .dkhk { display: flex; flex-wrap: wrap; gap: 6px 10px; font-size: 12px; color: var(--ink2); padding: 6px 0 4px; }
 .dkhk span { display: inline-flex; align-items: center; gap: 4px; }
 .dkhk kbd { font-family: ui-monospace, Consolas, monospace; font-size: 11px; padding: 1px 5px; border: 1px solid var(--line); border-radius: 5px; background: var(--input); color: var(--ink); }

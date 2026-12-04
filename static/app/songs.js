@@ -34,8 +34,12 @@ function musicHtml() {
   const drag = x => S.admin && (x.state === 'ok' || x.state === 'wait') ? ` draggable="true" data-mdrag="${x.id}" title="按住拖动换顺序"` : '';
   const row = (x, i) => `<div class="req mrow${x.state === 'deny' ? ' over' : ''}"${drag(x)} data-k="m${x.id}${x.state}${malts?.id === x.id ? 'a' + malts.list.length : ''}">${x.cover ? `<img class="mcov" src="${esc(x.cover)}" alt="" loading="lazy">` : `<span class="sn">${i}</span>`}<div class="b"><div class="s">${esc(x.title)}${x.artist ? `<small class="mart"> · ${esc(x.artist)}</small>` : ''}</div><div class="w">${who(x)}${x.state === 'wait' ? ' · <b class="mwait">等你同意</b>' : ''}${x.why ? ' · ' + esc(x.why) : ''}</div>${alts(x)}</div>${acts(x, i)}</div>`;
   const pct = now && now.dur ? Math.max(0, Math.min(100, (Date.now() / 1000 + (m.skew || 0) - now.start) / now.dur * 100)) : 0;
+  const muted = m.mode !== 'app' && !musicHere();
+  const spk = m.mode !== 'app'
+    ? `<button type="button" class="btn sm mhere${muted ? ' muted' : ''}" id="mhere" aria-pressed="${muted}" title="${muted ? '已静音（点一下打开本窗口声音）' : '本窗口正在出声（点一下静音）'}">${icon(muted ? 'mute' : 'volume')}</button>`
+    : icon('volume');
   const head = `<div class="mqh">${icon('music')}<b>${m.on ? (m.mode === 'app' ? '音乐客户端放' : '雾幕自己放') : '点歌姬没开'}</b><span class="sp"></span>`
-    + (S.admin ? `<label class="mvol" title="放歌音量（网页放、OBS 放歌源都跟着它）">${icon('volume')}<input type="range" min="0" max="100" step="5" id="mvol" value="${m.vol ?? 80}"></label>${m.mode !== 'app' ? `<label class="chip mhere" title="这个窗口放歌出声。在这台电脑上打开的雾幕默认就出声；手机、别的电脑上打开的默认不出声"><input type="checkbox" id="mhere"${musicHere() ? ' checked' : ''}><span>出声</span></label>` : ''}${now ? `<button class="btn sm" data-mq="music_next" title="切歌">${icon('skip')}</button>` : ''}` : '') + '</div>';
+    + (S.admin ? `<span class="mvol" title="放歌音量（网页放、OBS 放歌源都跟着它）">${spk}<input type="range" min="0" max="100" step="5" id="mvol" value="${m.vol ?? 80}"></span>${now ? `<button class="btn sm" data-mq="music_next" title="切歌">${icon('skip')}</button>` : ''}` : '') + '</div>';
   const add = S.admin ? `<div class="songadd madd"><input id="maddinput" maxlength="60" placeholder="＋ 搜歌名（可以写「歌名 - 歌手」），回车加进去" autocomplete="off"></div>` : '';
   const nowRow = now ? `<div class="req mrow mnow" data-k="m${now.id}play${malts?.id === now.id ? 'a' + malts.list.length : ''}">${now.cover ? `<img class="mcov" src="${esc(now.cover)}" alt="">` : `<span class="sn">♪</span>`}<div class="b"><div class="s">${esc(now.title)}${now.artist ? `<small class="mart"> · ${esc(now.artist)}</small>` : ''}</div><div class="w">${who(now)}</div><div class="mbar"><i style="transform:scaleX(${pct / 100})"></i></div>${alts(now)}</div>${S.admin && now.sid && now.src !== 'bili' ? `<button class="btn sm" data-malt="${now.id}" title="放错版本了？换一首">换</button>` : ''}</div>` : '';
   const empty = !now && !queue.length && !deny.length ? `<div class="empty xw">${m.on ? '还没有人点<br><small>观众发「点歌 歌名」就会排进来；发「取消点歌」能撤回</small>' : '点歌姬没开<br><small>设置 → 点歌 里选「点歌姬」</small>'}</div>` : '';
@@ -60,14 +64,19 @@ function musicTick() {
 }
 setInterval(musicTick, 1000);
 // 雾幕自己放（2026-11-26 用户：主播也要听到，别靠 OBS 放歌源）：在运行雾幕的这台电脑上打开的窗口默认出声；
-// 手机、别的电脑上打开的默认不出声（不然几处一起响）。自己点「出声」改过就按改的
+// 手机、别的电脑上打开的默认不出声（不然几处一起响）。点喇叭图标可直接切换静音 / 出声
 // OBS 里加了放歌源，这个窗口又在出声：直播里可能有两份歌（OBS 也在采集电脑声音时），提示一下（2026-12-03）
 function drawObsMusicTip() {
-  const chip = $('mhere'); if (!chip) return;
-  const row = chip.closest('.mhere'); if (!row) return;
-  const warn = (S.obs_music || 0) > 0 && musicHere() && S.music?.on && S.music?.mode !== 'app';
-  row.classList.toggle('warn', !!warn);
-  row.title = warn ? 'OBS 里已经有放歌源在放了。OBS 也在采集电脑声音的话，直播里会有两份歌，建议把这里的「出声」关掉，只让 OBS 放' : '这个窗口放歌出声。在这台电脑上打开的雾幕默认就出声；手机、别的电脑上打开的默认不出声';
+  const btn = $('mhere'); if (!btn) return;
+  const on = musicHere();
+  const warn = (S.obs_music || 0) > 0 && on && S.music?.on && S.music?.mode !== 'app';
+  btn.classList.toggle('muted', !on);
+  btn.classList.toggle('warn', !!warn);
+  btn.setAttribute('aria-pressed', String(!on));
+  btn.innerHTML = icon(on ? 'volume' : 'mute');
+  btn.title = warn
+    ? 'OBS 里已经有放歌源在放了。OBS 也在采集电脑声音的话，直播里会有两份歌，建议点这里静音，只让 OBS 放'
+    : (on ? '本窗口正在出声（点一下静音）' : '已静音（点一下打开本窗口声音）');
 }
 const musicHere = () => typeof cfg.musicHere === 'boolean' ? cfg.musicHere : !!S.desktop;
 function musicSync() {
@@ -114,9 +123,10 @@ document.addEventListener('input', e => {
   if (mplayer) mplayer.setVolume(v / 100);
   clearTimeout(mvolT); mvolT = setTimeout(() => window._ws?.send(JSON.stringify({ cmd: 'music_vol', vol: v })), 250);
 });
-document.addEventListener('change', e => {
-  if (e.target.id !== 'mhere') return;
-  cfg.musicHere = e.target.checked; saveCfg(); musicSync();
+document.addEventListener('click', e => {
+  const b = e.target.closest('#mhere'); if (!b) return;
+  e.stopPropagation();
+  cfg.musicHere = !musicHere(); saveCfg(); musicSync();
 });
 // 设置 → 点歌 → 弹幕点歌直接放
 const MSRC = { '163': '网易云', qq: 'QQ 音乐' };
@@ -398,21 +408,33 @@ $('userlist').addEventListener('click', e => {
   if (b.dataset.arm !== '1') { b.dataset.arm = '1'; b.textContent = '再点一次'; setTimeout(() => { b.dataset.arm = ''; b.textContent = '解除'; }, 3000); return; }
   window._ws?.send(JSON.stringify({ cmd: 'unmute', id: b.dataset.unmute, acct: sayAcct() }));
 });
+let lastSingTab = 'list', prevReqMode = null;
 function drawReqHead() {
   const all = S.reqs || [], todo = k => all.filter(r => r.kind === k && !r.done && !r.over).length, songs = S.songs || [];
-  // 页签：歌单 / 点歌（歌回点歌，主播唱）或 点歌姬（直接放）—— 二选一，设置 → 点歌 里选（2026-11-26）
+  // 设置 → 点歌 里二选一（歌回点歌 / 点歌姬）：选了哪个就只显示哪个，不同时显示两个页签
   const ji = !!S.music?.on, mq = (S.music?.list || []).filter(x => ['ok', 'wait', 'play'].includes(x.state) && !x.idle).length;
+  if (ji) {
+    reqTab = 'song';
+  } else if (prevReqMode === true) {
+    reqTab = lastSingTab;
+  }
+  prevReqMode = ji;
+  const tabsEl = document.querySelector('#p-req > header .tabs');
+  const ttlEl = document.querySelector('#p-req > header .ttl');
+  $('p-req')?.classList.toggle('jukebox', ji);
+  if (tabsEl) tabsEl.style.display = ji ? 'none' : '';
+  if (ttlEl) ttlEl.innerHTML = `${icon('p-req')}${ji ? '点歌姬' : '点歌'}`;
   const ts = document.querySelector('#p-req [data-r="song"]'), tl = document.querySelector('#p-req [data-r="list"]');
   const left = songs.filter(x => !x.done).length;
-  if (ts) ts.innerHTML = `${ji ? '点歌姬' : '点歌'}${(ji ? mq : todo('song')) ? `<em>${ji ? mq : todo('song')}</em>` : ''}`;
-  if (tl) tl.innerHTML = `歌单${left ? `<em>${left}</em>` : ''}`;
-  $('reqn').textContent = '';
-  $('songadd').style.display = reqTab === 'list' ? '' : 'none';
-  $('songgroup').style.display = reqTab === 'list' ? '' : 'none';
+  if (ts) { ts.innerHTML = `点歌${todo('song') ? `<em>${todo('song')}</em>` : ''}`; ts.classList.toggle('on', reqTab === 'song'); }
+  if (tl) { tl.innerHTML = `歌单${left ? `<em>${left}</em>` : ''}`; tl.classList.toggle('on', reqTab === 'list'); }
+  $('reqn').textContent = ji && mq ? `${mq} 首` : '';
+  $('songadd').style.display = !ji && reqTab === 'list' ? '' : 'none';
+  $('songgroup').style.display = !ji && reqTab === 'list' ? '' : 'none';
   $('songgroup').value = cfg.songGroup || '';
   $('scmin').value = String(cfg.sc.min || 0);
-  $('reqrules').style.display = reqTab === 'song' && S.admin && !ji ? '' : 'none';
-  document.querySelector('#p-req .wb-filters').style.display = reqTab === 'list' ? '' : 'none';
+  $('reqrules').style.display = !ji && reqTab === 'song' && S.admin ? '' : 'none';
+  document.querySelector('#p-req .wb-filters').style.display = !ji && reqTab === 'list' ? '' : 'none';
   const R = S.req_rules || {};
   for (const [id, k] of [['rr-max', 'max'], ['rr-medal', 'medal']]) if (document.activeElement !== $(id)) $(id).value = R[k] || 0;
 }
@@ -454,8 +476,8 @@ document.addEventListener('click', e => {
 }, true);
 function renderReqs() {
   drawReqHead();
+  if (S.music?.on) return setList($('reqlist'), musicHtml());  // 点歌姬模式：只显示点歌姬
   if (reqTab === 'list') return renderSongs();
-  if (reqTab === 'song' && S.music?.on) return setList($('reqlist'), musicHtml());  // 点歌姬（2026-11-26：单独一个页签）
   const all = S.reqs || [], list = all.filter(r => r.kind === reqTab);
   // 没处理的在上面（先来的排前面），勾掉的沉到下面
   const sorted = [...list.filter(r => !r.done && !r.over), ...list.filter(r => !r.done && r.over), ...list.filter(r => r.done).reverse()];
@@ -464,7 +486,9 @@ function renderReqs() {
     : `<div class="empty xw">${reqTab === 'song' ? '还没有人点<br><small>观众发「点歌 歌名」就会记在这里；发「取消点歌」能撤回</small>' : '还没有人提问～'}</div>`);
 }
 document.querySelectorAll('[data-r]').forEach(t => t.onclick = () => {
-  reqTab = t.dataset.r; document.querySelectorAll('[data-r]').forEach(x => x.classList.toggle('on', x === t)); renderReqs();
+  if (S.music?.on) return;
+  reqTab = t.dataset.r; lastSingTab = reqTab;
+  document.querySelectorAll('[data-r]').forEach(x => x.classList.toggle('on', x === t)); renderReqs();
 });
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-rq]');

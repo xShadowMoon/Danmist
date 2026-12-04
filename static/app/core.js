@@ -68,9 +68,29 @@ if (new URLSearchParams(location.search).has('replay')) {
   try { localStorage.removeItem('xw-tour'); localStorage.removeItem('xw-pwa-asked'); } catch {}
   const u = new URL(location.href); u.searchParams.delete('replay'); history.replaceState(null, '', u.pathname + u.search + u.hash);
 }
-// 网址带 ?pop=1：只显示弹幕的小窗口（浏览器不支持「浮在最上面」时用）。小窗里不朗读、不响、不存设置，免得跟主窗口重复
-const POP = new URLSearchParams(location.search).has('pop');
-if (POP) { document.body.classList.add('pop'); cfg = clone(cfg); cfg.tts.on = false; cfg.snd.on = false; }
+// 网址带 ?pop=1 / ?pop=dm / ?pop=gift / ?pop=sc / ?pop=giftsc / ?pop=users / ?pop=req / ?pop=enter：
+// 独立悬浮小窗。小窗里不朗读、不响、不覆写主窗口布局设置，免得跟主窗口重复
+const POP_RAW = new URLSearchParams(location.search).get('pop');
+const POP_KINDS = new Set(['dm', 'gift', 'sc', 'giftsc', 'users', 'req', 'enter']);
+const POP_KIND = POP_RAW ? (POP_KINDS.has(POP_RAW) ? POP_RAW : 'dm') : '';
+const POP = !!POP_KIND;
+let popView = POP_KIND;  // gift / sc 小窗内勾选「SC+礼物合并」时切到 giftsc
+const POP_MERGE_DEF = { dmGift: false, dmSc: false, giftSc: false, split: 0.45 };
+function loadPopMerge() {
+  try { return { ...POP_MERGE_DEF, ...(JSON.parse(localStorage.getItem('xw-pop-merge') || '{}') || {}) }; } catch { return { ...POP_MERGE_DEF }; }
+}
+let popMerge = loadPopMerge();
+function savePopMerge(patch) {
+  popMerge = { ...popMerge, ...(patch || {}) };
+  try { localStorage.setItem('xw-pop-merge', JSON.stringify(popMerge)); } catch {}
+  if (typeof onPopMergeChanged === 'function') onPopMergeChanged();
+}
+if (POP) {
+  if ((POP_KIND === 'gift' || POP_KIND === 'sc') && popMerge.giftSc) popView = 'giftsc';
+  document.body.classList.add('pop');
+  document.body.dataset.pop = popView;
+  cfg = clone(cfg); cfg.tts.on = false; cfg.snd.on = false;
+}
 // 普通链接 / 普通视角用一套固定的简单布局：原来的布局先收在 stashLayout 里，存设置时存的还是它
 let stashLayout = null;
 const saveCfg = () => { if (POP) return; try { localStorage.setItem('xw-cfg', JSON.stringify(stashLayout ? { ...cfg, layout: stashLayout } : cfg)); } catch {} };
@@ -367,7 +387,7 @@ function medalHtml(name, lv, guard, dim) {  // dim：牌子是灰的（没点亮
 }
 const GS = { 1: '总', 2: '提', 3: '舰' };
 // 身份标签（2026-11-26 用户要的）：自带的名字、简称、颜色能在 设置 → 弹幕 → 身份标签 里改；自己的标签在观众卡片里给人加上
-const TAG_DEF = { g1: ['总督', '总'], g2: ['提督', '提'], g3: ['舰长', '舰'], admin: ['房管', '房'], bot: ['机器人', '机器人'], anchor: ['主播', '主播'] };
+const TAG_DEF = { g1: ['总督', '总'], g2: ['提督', '提'], g3: ['舰长', '舰'], admin: ['房管', '房'], bot: ['机器人', '机'], anchor: ['主播', '主'], auto: ['自动', '自'] };
 const tagName = k => S.tags?.builtin?.[k]?.name || TAG_DEF[k][0];
 const tagShort = k => S.tags?.builtin?.[k]?.short || S.tags?.builtin?.[k]?.name || TAG_DEF[k][1];
 function applyTags() {

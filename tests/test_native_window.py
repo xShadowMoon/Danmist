@@ -70,6 +70,33 @@ class StateTests(unittest.TestCase):
         hk = nw.GlobalHotkeys(lambda a: None)
         hk.stop()  # 未启动时调用 stop 应安全无报错
 
+    def test_snap_rect_and_pop_prefs(self):
+        # 贴到另一个小窗右边 + 顶边对齐
+        other = (100, 100, 400, 600)
+        self.assertEqual(nw.snap_rect((510, 108, 360, 500), [other], (0, 0, 1920, 1040), threshold=16), (500, 100))
+        # 贴到另一个小窗下边 + 左边对齐
+        self.assertEqual(nw.snap_rect((105, 712, 400, 300), [other], (0, 0, 1920, 1040), threshold=16), (100, 700))
+        # 距离超过阈值时不吸附
+        self.assertEqual(nw.snap_rect((530, 130, 360, 500), [other], (0, 0, 1920, 1040), threshold=16), (530, 130))
+        # 靠近屏幕工作区右/下边时吸附屏幕边
+        self.assertEqual(nw.snap_rect((1550, 530, 360, 500), [], (0, 0, 1920, 1040), threshold=16), (1560, 540))
+        # 窗口贴边优先于屏幕边（同距时）
+        self.assertEqual(nw.snap_rect((10, 10, 300, 400), [(310, 10, 300, 400)], (0, 0, 1920, 1040), threshold=16), (10, 10))
+
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, 'popouts.json')
+            self.assertEqual(nw.load_pop_prefs(p), {'snap': True, 'opacity': 0.92, 'rects': {}})
+            nw.save_pop_prefs({
+                'snap': False,
+                'opacity': 0.85,
+                'rects': {'dm': {'x': 120, 'y': 80, 'w': 420, 'h': 640}, 'giftsc': {'x': 540, 'y': 80, 'w': 380, 'h': 640}},
+            }, p)
+            loaded = nw.load_pop_prefs(p)
+            self.assertFalse(loaded['snap'])
+            self.assertEqual(loaded['opacity'], 0.85)
+            self.assertEqual(loaded['rects']['dm'], {'x': 120, 'y': 80, 'w': 420, 'h': 640})
+            self.assertEqual(loaded['rects']['giftsc']['x'], 540)
+
 
 if __name__ == '__main__':
     unittest.main()

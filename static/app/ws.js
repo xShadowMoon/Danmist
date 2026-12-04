@@ -111,16 +111,26 @@ function connect() {
       if (i < 0 && data.item.source === '下播') refreshOffDot();
       if (data.flow) S.flow = data.flow; putUser(data.user);
       soon(renderGifts, 'g'); renderStats(); speakGiftLater(data.item);
+      if (POP && popView === 'dm' && popMerge.dmGift && data.item.yuan >= (Number(cfg.giftMin) || 0)) {
+        if (i >= 0 && typeof updateMergedGiftRow === 'function' && updateMergedGiftRow(data.item)) { /* updated in place */ }
+        else addDm({ ...data.item, _kind: 'gift' });
+      }
       // 大额礼物的大提示卡用户不要了（2026-11-18）；上舰、大额 SC 的大提示还在
     } else if (type === 'sc') {
       window.mobPing?.('sc');
       S.scs.push(data.item); if (data.flow) S.flow = data.flow; putUser(data.user);
       renderSc(); renderStats(); if (giftTab === 'rank') soon(renderGifts, 'g'); speakSc(data.item); if (data.item.price >= (Number(cfg.snd.scMin) || 0)) sound('sc');
+      if (POP && popView === 'dm' && popMerge.dmSc && !(cfg.sc.min > 0 && data.item.price < cfg.sc.min)) {
+        addDm({ ...data.item, _kind: 'sc' });
+      }
     } else if (type === 'guard') {
       S.guards.push(data.item); if (data.flow) S.flow = data.flow; putUser(data.user);
       if (data.item.source === '下播') refreshOffDot();
       soon(renderGifts, 'g'); renderStats(); speakGuard(data.item); sound('guard');
       if (cfg.bigGift.on && cfg.bigGift.guard !== false) bigGiftFx({ ...data.item, face: data.user?.face || '', _guard: true });  // 上舰大特效（2026-11-18，代替原来的大提示卡）
+      if (POP && popView === 'dm' && popMerge.dmGift) {
+        addDm({ ...data.item, face: data.user?.face || data.item.face || '', _kind: 'guard' });
+      }
     } else if (type === 'room') {
       // 看过人数、点赞这些一直在变，高能榜真变了才重画，免得列表一直闪
       const topKey = JSON.stringify(data.top || []), changed = topKey !== S.topKey;

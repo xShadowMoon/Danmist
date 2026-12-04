@@ -364,7 +364,7 @@ function drawCardTags(uid) {
 // - 标成机器人的号：列出来，能取消
 // 改了马上保存（不用再找保存按钮）
 let tagDraft = null, tagSaveT = 0;
-const TAG_TIP = { g1: 'B 站大航海最高一档', g2: 'B 站大航海第二档', g3: 'B 站大航海第三档', admin: '直播间房管', bot: '机器人发的弹幕（不朗读，可以筛掉）', anchor: '主播自己发的弹幕' };
+const TAG_TIP = { g1: 'B 站大航海最高一档', g2: 'B 站大航海第二档', g3: 'B 站大航海第三档', admin: '直播间房管', bot: '机器人发的弹幕（不朗读，可以筛掉）', anchor: '主播自己发的弹幕', auto: '雾幕自动发送的答谢、回复、公告弹幕（仅在雾幕内可见）' };
 function whoName(uid) {
   uid = Number(uid);
   const u = (S.users || []).find(x => x.uid === uid) || [...(S.dm || [])].reverse().find(x => x.uid === uid);

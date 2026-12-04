@@ -15,7 +15,25 @@ function emoText(d) {
   const s = esc(d.text);
   return s.includes('[') ? s.replace(/\[[^\[\]\s]{1,12}\]/g, k => map[k] ? `<img class="emo" referrerpolicy="no-referrer" src="${emoSrc(map[k])}" alt="${k}" title="${k}">` : k) : s;
 }
+function dmMergedHtml(d) {
+  if (d._kind === 'gift') {
+    const ic = d.img ? `<img class="gi" src="img?u=${encodeURIComponent(d.img)}" alt="">` : '';
+    const price = S.admin && d.yuan > 0 ? `<span class="mprice">${yuan(d.yuan)}</span>` : '';
+    return `<div class="dm dm-merge dm-gift" data-uid="${d.uid || 0}" data-gid="${esc(d.id ?? '')}">${avatar(d.face, d.name, d.guard, 24)}<div class="body"><div class="who"><span class="tag mtag-gift">礼</span><span class="n">${esc(d.name)}</span><span class="mact">送出</span>${ic}<b class="mgift">${esc(d.gift)}</b><span class="mnum">×${d.num || 1}</span>${price}</div></div><span class="time">${hhmm(d.t)}</span></div>`;
+  }
+  if (d._kind === 'guard') {
+    const lv = [1, 2, 3].includes(d.level) ? d.level : 3;
+    const price = S.admin && d.yuan > 0 ? `<span class="mprice">${yuan(d.yuan)}</span>` : '';
+    return `<div class="dm dm-merge dm-guard g${lv}" data-uid="${d.uid || 0}">${avatar(d.face, d.name, lv, 24)}<div class="body"><div class="who"><span class="tag g${lv}">${GS[lv]}</span><span class="n guard n${lv}">${esc(d.name)}</span><span class="mact">开通了</span><b class="mgift">${esc(d.level_name || GN[lv])}</b><span class="mnum">×${d.num || 1}${esc(d.unit || '月')}</span>${price}</div></div><span class="time">${hhmm(d.t)}</span></div>`;
+  }
+  if (d._kind === 'sc') {
+    const [c1, c2] = typeof scColors === 'function' ? scColors(d.price) : ['#2a60b2', '#427d9e'];
+    return `<div class="dm dm-merge dm-sc" style="--msc1:${c1};--msc2:${c2}" data-uid="${d.uid || 0}">${avatar(d.face, d.name, d.guard, 24)}<div class="body"><div class="who"><span class="tag mtag-sc">SC</span><span class="n">${esc(d.name)}</span><span class="msc-p">¥${d.price}</span></div><div class="txt">${esc(d.text)}</div></div><span class="time">${hhmm(d.t)}</span></div>`;
+  }
+  return '';
+}
 function dmHtml(d) {
+  if (d._kind) return dmMergedHtml(d);
   // 禁言提示（2026-11-18）：和 B 站直播间一样，一行粉色小字
   // B 站的活动 / 系统横幅（2026-11-23）：一行小字，有链接就带「查看」
   if (d.kind === 'notice') return `<div class="dm dmsys notice" data-i="${d.i ?? ''}"><span>${icon('bell')}</span><span class="txt">${esc(d.text)}${d.link ? ` <a href="${esc(d.link)}" target="_blank" rel="noopener">查看</a>` : ''}</span><span class="time">${hhmm(d.t)}</span></div>`;
@@ -23,6 +41,7 @@ function dmHtml(d) {
   const tags = [];
   if (d.plat) tags.push(platTag(d.plat));  // 其他平台的弹幕（2026-11-25）
   if (isAnchorDm(d)) tags.push(`<span class="tag anchor" title="${esc(tagName('anchor'))}本人">${esc(tagShort('anchor'))}</span>`);  // 2026-11-19 跟 B 站一样
+  if (d.auto) tags.push(`<span class="tag auto" title="${esc(tagName('auto'))}发送（仅雾幕内可见）">${esc(tagShort('auto'))}</span>`);
   if (d.wealth) tags.push(wealthHtml(d.wealth));
   if (d.guard) tags.push(`<span class="tag g${d.guard}" title="${GN[d.guard]}">${GS[d.guard]}</span>`);
   if (d.admin) tags.push(`<span class="tag admin" title="${esc(tagName('admin'))}">${esc(tagShort('admin'))}</span>`);
@@ -140,6 +159,7 @@ $('newbar').onclick = () => followNow();
 // 高亮关键词（设置里改），弹幕筛选（弹幕面板右上角选）
 const hlWords = () => String(cfg.hlWords || '').toLowerCase().split(/[\s,，、;；]+/).filter(Boolean);
 function dmPass(d) {
+  if (d._kind) return cfg.dmFilter !== 'hl';
   const f = cfg.dmFilter;
   if (f === 'guard') return !!d.guard;
   if (f === 'medal') {
@@ -150,7 +170,17 @@ function dmPass(d) {
   if (f === 'hl') return hlWords().some(w => String(d.text).toLowerCase().includes(w));
   return true;
 }
-const dmMatch = d => dmPass(d) && (!dmQuery || String(d.name).toLowerCase().includes(dmQuery) || String(d.text).toLowerCase().includes(dmQuery));
+const dmMatch = d => dmPass(d) && (!dmQuery || String(d.name || '').toLowerCase().includes(dmQuery) || String(d.text || '').toLowerCase().includes(dmQuery) || String(d.gift || '').toLowerCase().includes(dmQuery) || String(d.level_name || '').toLowerCase().includes(dmQuery));
+function updateMergedGiftRow(g) {
+  if (!g || g.id == null) return false;
+  const rows = dmList.querySelectorAll(`.dm-gift[data-gid="${CSS.escape(String(g.id))}"]`);
+  const row = rows[rows.length - 1];
+  if (!row) return false;
+  const tpl = document.createElement('template');
+  tpl.innerHTML = dmMergedHtml({ ...g, _kind: 'gift' });
+  if (tpl.content.firstElementChild) row.replaceWith(tpl.content.firstElementChild);
+  return true;
+}
 // 新弹幕先攒着，每一帧画面最多更新一次（刷屏时一秒几十条也只排一次版）
 let dmPending = [], dmQueued = false;
 function addDm(d) {
@@ -244,12 +274,28 @@ async function renderDm() {
       arr = j.items.filter(dmPass); more = j.more; next = j.next;
     } catch { if (seq !== DMV.seq) return; arr = S.dm.filter(dmMatch); }
   } else arr = S.dm.filter(dmMatch);
+  // 弹幕小窗开启「合礼物 / 合SC」时，将近期礼物、上舰、SC 按时间混排进弹幕流
+  if (POP && popView === 'dm' && (popMerge.dmGift || popMerge.dmSc) && !dmQuery) {
+    const merged = [...arr];
+    if (popMerge.dmGift) {
+      const gmin = Number(cfg.giftMin) || 0;
+      for (const g of (S.gifts || []).slice(-100)) if (g.yuan >= gmin) merged.push({ ...g, _kind: 'gift' });
+      for (const gd of (S.guards || []).slice(-40)) merged.push({ ...gd, _kind: 'guard' });
+    }
+    if (popMerge.dmSc) {
+      const smin = Number(cfg.sc?.min) || 0;
+      for (const sc of (S.scs || []).slice(-60)) if (!(smin > 0 && sc.price < smin)) merged.push({ ...sc, _kind: 'sc' });
+    }
+    merged.sort((a, b) => (a.t || 0) - (b.t || 0));
+    arr = merged.filter(dmMatch).slice(-300);
+  }
   const canTry = !filtering && !POP && !document.body.classList.contains('viewer');
   dmList.innerHTML = arr.length ? arr.map(dmHtml).join('')
     : (canTry
       ? '<div class="empty empty-dm"><b>暂无弹幕</b><small>还没开播？点下面试试效果</small><button class="btn sm" id="dmtrybtn" type="button">发一条测试弹幕</button></div>'
       : `<div class="empty">${filtering ? '没有匹配的' : '暂无弹幕'}</div>`);
-  olderFrom(dmQuery ? next : arr[0]?.i ?? next, more);
+  const firstReal = arr.find(x => !x._kind && x.i != null);
+  olderFrom(dmQuery ? next : firstReal?.i ?? next, more);
   $('dmn').textContent = filtering ? `${arr.length}${DMV.more ? '+' : ''} 条` : '';
   followNow();
 }
@@ -838,6 +884,25 @@ function renderLayout() {
   const away = id => pipWin && id === 'dm';  // 弹幕在小窗里，先不搬回来
   for (const id of Object.keys(PANELS)) if (!away(id)) pool.appendChild($('p-' + id));
   main.innerHTML = '';
+  if (POP) {
+    const ids = popView === 'giftsc' ? ['sc', 'gift'] : (PANELS[popView] ? [popView] : ['dm']);
+    const c = mk('colw', { ci: 0 });
+    c.style.flex = '1 1 0';
+    const r = Math.max(0.2, Math.min(0.8, Number(popMerge.split) || 0.45));
+    ids.forEach((id, ii) => {
+      if (ii > 0) c.appendChild(mk('hsplit', { ci: 0, ii: ii - 1 }));
+      const p = $('p-' + id);
+      if (!p) return;
+      p.style.display = '';
+      p.style.flex = ids.length === 2 ? `${ii === 0 ? r : 1 - r} 1 0` : '1 1 0';
+      c.appendChild(p);
+    });
+    main.appendChild(c);
+    document.body.dataset.pop = popView;
+    renderExtra();
+    if (keepScroll && ids.includes('dm')) toBottom();
+    return;
+  }
   L.cols.forEach((col, ci) => {
     if (ci > 0) main.appendChild(mk('vsplit', { ci: ci - 1 }));
     const c = mk('colw', { ci });
@@ -947,6 +1012,7 @@ document.addEventListener('pointerdown', e => {
   const vs = e.target.closest('.vsplit'), hs = e.target.closest('.hsplit');
   if (vs) return resizeCols(e, vs);
   if (hs) return resizeRows(e, hs);
+  if (POP) return;
   // 按住面板标题拖一小段就开始挪（只是点一下不会动）
   const head = e.target.closest('.panel > header');
   if (!head || e.target.closest('button, input, select, textarea, a, .tab, .pinfo')) return;
@@ -978,9 +1044,21 @@ function resizeCols(e, bar) {
 }
 function resizeRows(e, bar) {
   const ci = Number(bar.dataset.ci), ii = Number(bar.dataset.ii);
-  const col = cfg.layout.cols[ci], panels = [...$('main').querySelectorAll(`:scope > .colw[data-ci="${ci}"] > .panel`)];
+  const panels = [...$('main').querySelectorAll(`:scope > .colw[data-ci="${ci}"] > .panel`)];
   const px = panels.map(p => p.getBoundingClientRect().height), y0 = e.clientY, a0 = px[ii], b0 = px[ii + 1];
   const min = Math.min(80, (a0 + b0) / 2 - 1);
+  if (POP) {
+    let ratio = Number(popMerge.split) || 0.45;
+    dragLook(bar, 'ry', true);
+    track(e, ev => {
+      const a = Math.max(min, Math.min(a0 + b0 - min, a0 + ev.clientY - y0));
+      ratio = Math.max(0.2, Math.min(0.8, a / Math.max(1, a0 + b0)));
+      panels[0].style.flex = `${ratio} 1 0`;
+      panels[1].style.flex = `${1 - ratio} 1 0`;
+    }, () => { dragLook(bar, 'ry', false); savePopMerge({ split: Number(ratio.toFixed(3)) }); });
+    return;
+  }
+  const col = cfg.layout.cols[ci];
   dragLook(bar, 'ry', true);
   track(e, ev => {
     const a = Math.max(min, Math.min(a0 + b0 - min, a0 + ev.clientY - y0));
