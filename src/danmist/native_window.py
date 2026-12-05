@@ -23,14 +23,16 @@ STORE = os.path.join(DATA, 'webview')         # 网页的设置、登录过的�
 POP_SPECS = {
     'dm': ('弹幕', 360, 400),
     'sc': ('SC', 360, 175),
-    'gift': ('礼物', 360, 200),
-    'giftsc': ('SC 与礼物', 360, 310),
+    'gift': ('礼物', 360, 210),
+    'giftsc': ('礼物 & SC', 360, 220),
     'users': ('观众', 360, 360),
     'req': ('点歌', 360, 380),
     'enter': ('进房', 360, 220),
+    'dock': ('悬浮小窗', 360, 610),
 }
-DEFAULT_POP_GROUP = ('sc', 'gift', 'dm')
-POP_PREFS_VERSION = 2
+POP_ORDER = ('sc', 'gift', 'giftsc', 'dm', 'users', 'req', 'enter')
+DEFAULT_POP_GROUP = ('gift', 'dm')
+POP_PREFS_VERSION = 3
 
 
 def available():
@@ -80,21 +82,25 @@ def save_state(win):
 
 
 def load_pop_prefs(path=None):
-    """读取悬浮小窗偏好：是否开启边缘磁吸、默认透明度、每个小窗上次的位置尺寸"""
+    """读取悬浮小窗偏好：是否连锁合体、默认透明度、每个小窗上次的位置尺寸"""
     p = path or POP_PREFS
-    out = {'snap': True, 'opacity': 0.92, 'rects': {}}
+    out = {'link': True, 'snap': True, 'opacity': 0.92, 'rects': {}}
     try:
         with open(p, encoding='utf-8') as f:
             d = json.load(f)
         if not isinstance(d, dict):
             return out
-        if isinstance(d.get('snap'), bool):
+        if isinstance(d.get('link'), bool):
+            out['link'] = d['link']
+            out['snap'] = d['link']
+        elif isinstance(d.get('snap'), bool):
+            out['link'] = d['snap']
             out['snap'] = d['snap']
         try:
             out['opacity'] = round(max(0.3, min(1.0, float(d.get('opacity', 0.92)))), 2)
         except (TypeError, ValueError):
             pass
-        # v2 起统一小窗默认宽度并精简 SC/礼物高度，旧版过宽过高的尺寸不沿用
+        # v3 起支持连锁合体单窗与更紧凑默认尺寸，旧版尺寸不沿用
         if d.get('v', 1) >= POP_PREFS_VERSION:
             rects = d.get('rects')
             if isinstance(rects, dict):
@@ -119,10 +125,12 @@ def save_pop_prefs(prefs, path=None):
     try:
         p = path or POP_PREFS
         os.makedirs(os.path.dirname(p), exist_ok=True)
+        linked = bool(prefs.get('link', prefs.get('snap', True)))
         with open(p, 'w', encoding='utf-8') as f:
             json.dump({
                 'v': POP_PREFS_VERSION,
-                'snap': bool(prefs.get('snap', True)),
+                'link': linked,
+                'snap': linked,
                 'opacity': round(max(0.3, min(1.0, float(prefs.get('opacity', 0.92)))), 2),
                 'rects': prefs.get('rects') or {},
             }, f, ensure_ascii=False)
@@ -181,11 +189,7 @@ def find_docked_group(seed_key, rects_by_key, tol=8):
 
 
 def snap_group_rects(group_rects, others, work_area=None, threshold=16):
-    """计算整组联动小窗拖动结束后的磁吸偏移量 (dx, dy)。
-    group_rects: [(x, y, w, h), ...] 正在一起移动的窗口（可见矩形）
-    others: [(x, y, w, h), ...] 未参与本次拖动的其他小窗（可见矩形）
-    work_area: (wx, wy, ww, wh) 或 None
-    返回 (dx, dy)。"""
+    """计算整组联动小窗拖动结束后的磁吸偏移量 (dx, dy)。"""
     best_dx, best_ax, best_xp = 0, threshold + 1, 2
     best_dy, best_ay, best_yp = 0, threshold + 1, 2
 
@@ -208,15 +212,15 @@ def snap_group_rects(group_rects, others, work_area=None, threshold=16):
             ox, oy, ow, oh = (int(v) for v in other)
             oL, oR, oT, oB = ox, ox + ow, oy, oy + oh
             if B >= oT - threshold and T <= oB + threshold:
-                try_dx(oR - L, 0)          # 左边贴对方右边
-                try_dx(oL - R, 0)          # 右边贴对方左边
-                try_dx(oL - L, 0)          # 左边对齐
-                try_dx(oR - R, 0)          # 右边对齐
+                try_dx(oR - L, 0)
+                try_dx(oL - R, 0)
+                try_dx(oL - L, 0)
+                try_dx(oR - R, 0)
             if R >= oL - threshold and L <= oR + threshold:
-                try_dy(oB - T, 0)          # 上边贴对方下边
-                try_dy(oT - B, 0)          # 下边贴对方上边
-                try_dy(oT - T, 0)          # 上边对齐
-                try_dy(oB - B, 0)          # 下边对齐
+                try_dy(oB - T, 0)
+                try_dy(oT - B, 0)
+                try_dy(oT - T, 0)
+                try_dy(oB - B, 0)
         if work_area is not None:
             wx, wy, ww, wh = (int(v) for v in work_area)
             try_dx(wx - L, 1)
@@ -238,7 +242,7 @@ def stack_pop_rects(kinds, work_area=(0, 0, 1920, 1040), specs=None, bottom_inse
     """为一组同宽小窗计算竖向无缝堆叠的初始位置，默认靠屏幕右侧居中排布。"""
     sp = specs or POP_SPECS
     wx, wy, ww, wh = (int(v) for v in work_area)
-    valid = [k for k in kinds if k in sp]
+    valid = [k for k in kinds if k in sp and k != 'dock']
     if not valid:
         return {}
     w = max(sp[k][1] for k in valid)
@@ -250,6 +254,54 @@ def stack_pop_rects(kinds, work_area=(0, 0, 1920, 1040), specs=None, bottom_inse
     cur_y = y
     for k, h in zip(valid, hs):
         out[k] = {'x': x, 'y': cur_y, 'w': w, 'h': h}
+        cur_y += h - int(bottom_inset)
+    return out
+
+
+def merge_dock_bounds(rects_by_kind, work_area=(0, 0, 1920, 1040)):
+    """把分散在屏幕各处的多个独立小窗合为一体：按顺序合进一个窗口，返回 (ordered_kinds, dock_rect)。"""
+    wx, wy, ww, wh = (int(v) for v in work_area)
+    valid = {k: r for k, r in (rects_by_kind or {}).items() if k in POP_SPECS and k != 'dock'}
+    if not valid:
+        return list(DEFAULT_POP_GROUP), {'x': max(wx + 8, wx + ww - 360 - 24), 'y': wy + 60, 'w': 360, 'h': 610}
+    rank = {k: i for i, k in enumerate(POP_ORDER)}
+    ordered = sorted(valid.keys(), key=lambda k: (int(valid[k]['y']), rank.get(k, 99)))
+    anchor = valid[ordered[0]]
+    w = max(240, min(ww - 16, max(int(r['w']) for r in valid.values())))
+    total_h = sum(int(valid[k]['h']) for k in ordered)
+    h = max(240, min(wh - 32, total_h))
+    x = max(wx, min(wx + ww - w, int(anchor['x'])))
+    y = max(wy, min(wy + wh - h, int(anchor['y'])))
+    return ordered, {'x': x, 'y': y, 'w': w, 'h': h}
+
+
+def split_dock_bounds(kinds, dock_rect, work_area=(0, 0, 1920, 1040), bottom_inset=0):
+    """把连锁合体的一体窗口拆回多个独立窗口：保持相同宽度，按默认高度比例竖向原地展开。"""
+    wx, wy, ww, wh = (int(v) for v in work_area)
+    valid = [k for k in (kinds or ()) if k in POP_SPECS and k != 'dock']
+    if not valid:
+        return {}
+    dx = int(dock_rect.get('x', wx + ww - 384))
+    dy = int(dock_rect.get('y', wy + 60))
+    dw = max(200, int(dock_rect.get('w', 360)))
+    dh = max(120 * len(valid), int(dock_rect.get('h', 600)))
+    weights = [POP_SPECS[k][2] for k in valid]
+    wsum = sum(weights) or 1
+    out = {}
+    cur_y = max(wy, min(wy + wh - 160, dy))
+    used = 0
+    for idx, (k, wt) in enumerate(zip(valid, weights)):
+        if idx == len(valid) - 1:
+            h = max(140, dh - used)
+        else:
+            h = max(140, round(dh * wt / wsum))
+            used += h
+        out[k] = {
+            'x': max(wx, min(wx + ww - dw, dx)),
+            'y': max(wy, min(wy + wh - 120, cur_y)),
+            'w': dw,
+            'h': h,
+        }
         cur_y += h - int(bottom_inset)
     return out
 
@@ -631,7 +683,9 @@ def show(url, title="雾幕", port=None, hidden=False, status=None, close_mode=N
         'dark': True, 'bg': '#0c131d',
         'pops': {}, 'pop_through': {}, 'pop_opacity': {}, 'pop_hooked': set(),
         'default_pop_opacity': pop_prefs['opacity'],
-        'pop_snap': pop_prefs['snap'],
+        'pop_link': pop_prefs['link'],
+        'pop_snap': pop_prefs['link'],
+        'dock_panels': [],
         'hotkeys': None,
     }
     # 点歌姬由雾幕自己出声（2026-11-26 用户：主播也要听到）：不用先点一下页面也能放
@@ -675,7 +729,18 @@ def show(url, title="雾幕", port=None, hidden=False, status=None, close_mode=N
                 box['pop_through'].pop(k, None)
                 box['pop_opacity'].pop(k, None)
                 box['pop_hooked'].discard(k)
+                if k == 'dock':
+                    box['dock_panels'] = []
         return alive
+
+    def _active_kinds(alive):
+        kinds = set()
+        for k in alive:
+            if k == 'dock':
+                kinds.update(box['dock_panels'])
+            else:
+                kinds.add(k)
+        return sorted(kinds)
 
     def _desktop_state_dict():
         hk = box['hotkeys']
@@ -684,12 +749,14 @@ def show(url, title="雾幕", port=None, hidden=False, status=None, close_mode=N
         return {
             'topmost': bool(box['topmost']),
             'pop_open': bool(alive),
-            'pop_kinds': sorted(alive.keys()),
+            'pop_kinds': _active_kinds(alive),
             'pop_through': any(box['pop_through'].get(k) for k in alive),
             'pop_through_map': {k: bool(box['pop_through'].get(k)) for k in alive},
             'pop_opacity': def_op,
             'pop_opacity_map': {k: round(float(box['pop_opacity'].get(k, def_op)), 2) for k in alive},
-            'pop_snap': bool(box['pop_snap']),
+            'pop_link': bool(box['pop_link']),
+            'pop_snap': bool(box['pop_link']),
+            'dock_panels': list(box['dock_panels']) if 'dock' in alive else [],
             'hotkeys': dict(hk.bindings) if hk is not None else load_hotkeys(),
             'hotkey_failed': list(hk.failed) if hk is not None else [],
         }
@@ -701,10 +768,8 @@ def show(url, title="雾幕", port=None, hidden=False, status=None, close_mode=N
         for p in _pops_alive().values():
             _eval(p, code)
 
-    drag_ctx = {}
-    syncing_group = [False]
-    pending_stack = []
     last_group = list(DEFAULT_POP_GROUP)
+    link_lock = threading.Lock()
 
     def _vis_rect_and_insets(p):
         f = p.native
@@ -726,124 +791,17 @@ def show(url, title="雾幕", port=None, hidden=False, status=None, close_mode=N
         except Exception:
             pass
 
-    def _on_pop_resize_begin(kind, p):
-        try:
-            from System.Windows.Forms import Control, FormWindowState, Keys
-            f = p.native
-            if f.WindowState != FormWindowState.Normal:
-                return
-            detach = bool(Control.ModifierKeys & Keys.Shift)
-            followers = {}
-            if box['pop_snap'] and not detach and not box['pop_through'].get(kind):
-                alive = _pops_alive()
-                vis_map = {}
-                for ok, op in alive.items():
-                    try:
-                        of = op.native
-                        if of.Visible and of.WindowState == FormWindowState.Normal and not box['pop_through'].get(ok):
-                            vis_map[ok], _ = _vis_rect_and_insets(op)
-                    except Exception:
-                        pass
-                grp = find_docked_group(kind, vis_map, tol=10) - {kind}
-                for fk in grp:
-                    fp = alive.get(fk)
-                    if fp is not None:
-                        try:
-                            ff = fp.native
-                            followers[fk] = (fp, int(ff.Left), int(ff.Top))
-                        except Exception:
-                            pass
-            drag_ctx[kind] = {
-                'x': int(f.Left), 'y': int(f.Top),
-                'w': int(f.Width), 'h': int(f.Height),
-                'followers': followers,
-            }
-        except Exception:
-            pass
-
-    def _on_pop_location_changed(kind, p):
-        if syncing_group[0]:
-            return
-        ctx = drag_ctx.get(kind)
-        if not ctx or not ctx['followers']:
-            return
-        try:
-            from System.Drawing import Point
-            f = p.native
-            # 只有平移时带着贴合的小窗一起走；拉伸改大小时不连带移动
-            if int(f.Width) != ctx['w'] or int(f.Height) != ctx['h']:
-                return
-            dx = int(f.Left) - ctx['x']
-            dy = int(f.Top) - ctx['y']
-            syncing_group[0] = True
-            try:
-                for fk, (fp, fx0, fy0) in list(ctx['followers'].items()):
-                    try:
-                        fp.native.Location = Point(fx0 + dx, fy0 + dy)
-                    except Exception:
-                        pass
-            finally:
-                syncing_group[0] = False
-        except Exception:
-            pass
-
     def _on_pop_resize_end(kind, p):
-        ctx = drag_ctx.pop(kind, None)
         try:
-            from System.Drawing import Point
-            from System.Windows.Forms import FormWindowState, Screen
+            from System.Windows.Forms import FormWindowState
             f = p.native
             if f.WindowState == FormWindowState.Maximized:
                 f.WindowState = FormWindowState.Normal
             if f.WindowState != FormWindowState.Normal:
                 return
-            alive = _pops_alive()
-            moved = ctx is None or (int(f.Width) == ctx['w'] and int(f.Height) == ctx['h'])
-            followers = ctx['followers'] if (ctx and moved) else {}
-            if box['pop_snap'] and not box['pop_through'].get(kind) and moved:
-                moving_keys = {kind} | set(followers.keys())
-                group_vis = []
-                other_vis = []
-                for ok, op in alive.items():
-                    try:
-                        of = op.native
-                        if not of.Visible or of.WindowState != FormWindowState.Normal or box['pop_through'].get(ok):
-                            continue
-                        vr, _ = _vis_rect_and_insets(op)
-                        if ok in moving_keys:
-                            group_vis.append(vr)
-                        else:
-                            other_vis.append(vr)
-                    except Exception:
-                        pass
-                wa = None
-                try:
-                    r = Screen.FromControl(f).WorkingArea
-                    wa = (int(r.Left), int(r.Top), int(r.Width), int(r.Height))
-                except Exception:
-                    pass
-                sdx, sdy = snap_group_rects(group_vis, other_vis, wa, threshold=18)
-                if sdx or sdy:
-                    syncing_group[0] = True
-                    try:
-                        f.Location = Point(int(f.Left) + sdx, int(f.Top) + sdy)
-                        for fk, (fp, _, _) in followers.items():
-                            try:
-                                ff = fp.native
-                                ff.Location = Point(int(ff.Left) + sdx, int(ff.Top) + sdy)
-                            except Exception:
-                                pass
-                    finally:
-                        syncing_group[0] = False
-            _remember_pop_rect(kind, f, save=False)
-            for fk, (fp, _, _) in followers.items():
-                try:
-                    _remember_pop_rect(fk, fp.native, save=False)
-                except Exception:
-                    pass
-            save_pop_prefs(pop_prefs)
-        except Exception as ex:
-            log(f'小窗吸附出错：{ex}')
+            _remember_pop_rect(kind, f, save=True)
+        except Exception:
+            pass
 
     def _on_pop_size_changed(kind, p):
         """兜底防止小窗被系统拖顶一键全屏 / 最大化"""
@@ -854,46 +812,6 @@ def show(url, title="雾幕", port=None, hidden=False, status=None, close_mode=N
                 f.WindowState = FormWindowState.Normal
         except Exception:
             pass
-
-    def _flush_pending_stack():
-        """首次同组弹出 SC / 礼物 / 弹幕后，用真实的 DWM 边框缩进把它们精准无缝贴齐"""
-        if not pending_stack:
-            return
-        alive = _pops_alive()
-        if not all(k in alive and k in box['pop_hooked'] for k in pending_stack):
-            return
-        order = list(pending_stack)
-        pending_stack.clear()
-        first_p = alive.get(order[0])
-        if first_p is None:
-            return
-
-        def do_align():
-            try:
-                from System.Drawing import Point
-                syncing_group[0] = True
-                try:
-                    f0 = first_p.native
-                    vis0, ins0 = _vis_rect_and_insets(first_p)
-                    base_x = int(f0.Left)
-                    cur_vis_y = vis0[1] + vis0[3]
-                    _remember_pop_rect(order[0], f0, save=False)
-                    for k in order[1:]:
-                        pk = alive.get(k)
-                        if pk is None:
-                            continue
-                        fk = pk.native
-                        _, insk = _vis_rect_and_insets(pk)
-                        fk.Location = Point(base_x, int(cur_vis_y - insk[1]))
-                        vk, _ = _vis_rect_and_insets(pk)
-                        cur_vis_y = vk[1] + vk[3]
-                        _remember_pop_rect(k, fk, save=False)
-                    save_pop_prefs(pop_prefs)
-                finally:
-                    syncing_group[0] = False
-            except Exception:
-                pass
-        _ui(first_p, do_align)
 
     def _apply_pop_mode(kind, p, through):
         box['pop_through'][kind] = bool(through)
@@ -930,8 +848,6 @@ def show(url, title="雾幕", port=None, hidden=False, status=None, close_mode=N
                 apply_titlebar_theme(hwnd_of(p), box['dark'], box['bg'])
                 if kind not in box['pop_hooked']:
                     box['pop_hooked'].add(kind)
-                    f.ResizeBegin += lambda s, e, _k=kind, _p=p: _on_pop_resize_begin(_k, _p)
-                    f.LocationChanged += lambda s, e, _k=kind, _p=p: _on_pop_location_changed(_k, _p)
                     f.ResizeEnd += lambda s, e, _k=kind, _p=p: _on_pop_resize_end(_k, _p)
                     f.SizeChanged += lambda s, e, _k=kind, _p=p: _on_pop_size_changed(_k, _p)
             except Exception:
@@ -942,7 +858,6 @@ def show(url, title="雾幕", port=None, hidden=False, status=None, close_mode=N
                     _configure_webview_settings(core)
             except Exception:
                 pass
-            _flush_pending_stack()
         _ui(p, do_init)
 
     def _primary_work_area():
@@ -953,8 +868,66 @@ def show(url, title="雾幕", port=None, hidden=False, status=None, close_mode=N
         except Exception:
             return (0, 0, 1920, 1040)
 
+    def _clean_panel_list(kinds):
+        out = []
+        for k in (kinds or ()):
+            if k in POP_SPECS and k != 'dock' and k not in out:
+                out.append(k)
+        return out or list(DEFAULT_POP_GROUP)
+
+    def _dock_title(panels):
+        names = [POP_SPECS[k][0] for k in panels if k in POP_SPECS]
+        return ' · '.join(names) if names else '悬浮小窗'
+
+    def _open_dock_window(panels, preset=None):
+        seq = _clean_panel_list(panels)
+        last_group[:] = seq
+        alive = _pops_alive()
+        p = alive.get('dock')
+        box['dock_panels'] = list(seq)
+        if p is not None:
+            ttl = _dock_title(seq)
+            _ui(p, lambda: (setattr(p.native, 'Text', ttl), p.native.Show(), p.native.Activate()))
+            _eval(p, f'window.onDockPanels && window.onDockPanels({json.dumps(seq)})')
+            _push_desktop_state()
+            return True
+        saved = preset or pop_prefs['rects'].get('dock')
+        if saved:
+            w, h, x, y = saved['w'], saved['h'], saved['x'], saved['y']
+        else:
+            wa = _primary_work_area()
+            w = 360
+            h = max(240, min(wa[3] - 48, sum(POP_SPECS[k][2] for k in seq)))
+            x = max(wa[0] + 8, wa[0] + wa[2] - w - 24)
+            y = max(wa[1] + 24, wa[1] + (wa[3] - h) // 2)
+        q = ','.join(seq)
+        p = webview.create_window(
+            _dock_title(seq), base + f'?pop=dock&panels={q}&app=1',
+            width=w, height=h, x=x, y=y, min_size=(200, 160),
+            on_top=True, background_color=box['bg'], text_select=True, js_api=api,
+        )
+        box['pops']['dock'] = p
+        box['pop_through']['dock'] = False
+        box['pop_opacity']['dock'] = box['default_pop_opacity']
+        try:
+            p.events.loaded += lambda _p=p: (_hook_pop('dock', _p), _push_desktop_state())
+            p.events.closing += lambda _p=p: _ui(_p, lambda: _remember_pop_rect('dock', _p.native))
+            def _on_closed():
+                if box['pops'].get('dock') is p:
+                    box['pops'].pop('dock', None)
+                    box['pop_through'].pop('dock', None)
+                    box['pop_opacity'].pop('dock', None)
+                    box['pop_hooked'].discard('dock')
+                    box['dock_panels'] = []
+                    _push_desktop_state()
+            p.events.closed += _on_closed
+        except Exception:
+            pass
+        _push_desktop_state()
+        return True
+
     def _open_single_pop(kind='dm', preset=None):
-        k = kind if kind in POP_SPECS else 'dm'
+        k = kind if (kind in POP_SPECS and kind != 'dock') else 'dm'
         alive = _pops_alive()
         p = alive.get(k)
         if p is not None:
@@ -966,7 +939,6 @@ def show(url, title="雾幕", port=None, hidden=False, status=None, close_mode=N
         h = saved['h'] if saved else def_h
         x = saved['x'] if saved else None
         y = saved['y'] if saved else None
-        # 没有存过位置且已经有其他小窗开着时，紧贴着它下方/右侧同宽打开
         if x is None and alive:
             try:
                 ref_p = next(iter(alive.values()))
@@ -995,13 +967,13 @@ def show(url, title="雾幕", port=None, hidden=False, status=None, close_mode=N
         try:
             p.events.loaded += lambda _k=k, _p=p: (_hook_pop(_k, _p), _push_desktop_state())
             p.events.closing += lambda _k=k, _p=p: _ui(_p, lambda: _remember_pop_rect(_k, _p.native))
-            def _on_closed(_k=k):
-                drag_ctx.pop(_k, None)
-                box['pops'].pop(_k, None)
-                box['pop_through'].pop(_k, None)
-                box['pop_opacity'].pop(_k, None)
-                box['pop_hooked'].discard(_k)
-                _push_desktop_state()
+            def _on_closed(_k=k, _p=p):
+                if box['pops'].get(_k) is _p:
+                    box['pops'].pop(_k, None)
+                    box['pop_through'].pop(_k, None)
+                    box['pop_opacity'].pop(_k, None)
+                    box['pop_hooked'].discard(_k)
+                    _push_desktop_state()
             p.events.closed += _on_closed
         except Exception:
             pass
@@ -1009,14 +981,19 @@ def show(url, title="雾幕", port=None, hidden=False, status=None, close_mode=N
         return True
 
     def _open_pop_group(kinds=None):
-        seq = []
-        for k in (kinds or DEFAULT_POP_GROUP):
-            if k in POP_SPECS and k not in seq:
-                seq.append(k)
-        if not seq:
-            seq = list(DEFAULT_POP_GROUP)
+        seq = _clean_panel_list(kinds)
         last_group[:] = seq
+        if box['pop_link']:
+            # 连锁开启：如果已有零散独立窗，一并合进同一个连锁窗口
+            alive = _pops_alive()
+            extras = [k for k in alive if k != 'dock' and k not in seq]
+            if extras:
+                _close_all_pops(save=True)
+            return _open_dock_window(seq + extras)
         alive = _pops_alive()
+        if 'dock' in alive:
+            _close_all_pops(save=True)
+            alive = {}
         missing = [k for k in seq if k not in alive]
         if not missing:
             for k in seq:
@@ -1029,33 +1006,101 @@ def show(url, title="雾幕", port=None, hidden=False, status=None, close_mode=N
         if unsaved and len(unsaved) == len(seq):
             wa = _primary_work_area()
             presets = stack_pop_rects(seq, work_area=wa, bottom_inset=7 if sys.platform == 'win32' else 0)
-            pending_stack[:] = list(seq)
         for k in seq:
             _open_single_pop(k, preset=presets.get(k))
         return True
 
-    def _toggle_pop_group():
+    def _close_all_pops(save=True):
         alive = _pops_alive()
-        if alive:
-            for k, p in list(alive.items()):
+        for k, p in list(alive.items()):
+            if save:
                 try:
                     _remember_pop_rect(k, p.native, save=False)
                 except Exception:
                     pass
-                try:
-                    p.destroy()
-                except Exception:
-                    pass
+            try:
+                p.destroy()
+            except Exception:
+                pass
+        if save:
             save_pop_prefs(pop_prefs)
-            box['pops'].clear()
-            box['pop_through'].clear()
-            box['pop_opacity'].clear()
-            box['pop_hooked'].clear()
-            drag_ctx.clear()
-            pending_stack.clear()
+        box['pops'].clear()
+        box['pop_through'].clear()
+        box['pop_opacity'].clear()
+        box['pop_hooked'].clear()
+        box['dock_panels'] = []
+
+    def _toggle_pop_group():
+        alive = _pops_alive()
+        if alive:
+            _close_all_pops(save=True)
             _push_desktop_state()
             return False
         return _open_pop_group(last_group)
+
+    def _apply_link_transition(on):
+        with link_lock:
+            alive = _pops_alive()
+            if not alive:
+                _push_desktop_state()
+                return
+            wa = _primary_work_area()
+            if on:
+                # 连锁 ON：不管分散在哪里，把全部独立小窗吸到一起合为一个整体窗口
+                if 'dock' in alive and len(alive) == 1:
+                    _push_desktop_state()
+                    return
+                rects = {}
+                for k, p in alive.items():
+                    if k == 'dock':
+                        continue
+                    try:
+                        f = p.native
+                        rects[k] = {'x': int(f.Left), 'y': int(f.Top), 'w': int(f.Width), 'h': int(f.Height)}
+                    except Exception:
+                        _, dw, dh = POP_SPECS[k]
+                        rects[k] = {'x': wa[0] + wa[2] - dw - 24, 'y': wa[1] + 60, 'w': dw, 'h': dh}
+                ordered, dock_rect = merge_dock_bounds(rects, work_area=wa)
+                # 如果已经存在 dock 且又新开了独立窗，一并合入
+                if 'dock' in alive:
+                    for dk in box['dock_panels']:
+                        if dk not in ordered:
+                            ordered.insert(0, dk)
+                _close_all_pops(save=True)
+                pop_prefs['rects']['dock'] = dock_rect
+                save_pop_prefs(pop_prefs)
+                _open_dock_window(ordered, preset=dock_rect)
+            else:
+                # 连锁 OFF：把一体窗口拆成多个独立窗口
+                dp = alive.get('dock')
+                if dp is None:
+                    _push_desktop_state()
+                    return
+                panels = list(box['dock_panels']) or list(DEFAULT_POP_GROUP)
+                try:
+                    f = dp.native
+                    dock_rect = {'x': int(f.Left), 'y': int(f.Top), 'w': int(f.Width), 'h': int(f.Height)}
+                except Exception:
+                    dock_rect = pop_prefs['rects'].get('dock') or {'x': wa[0] + wa[2] - 384, 'y': wa[1] + 60, 'w': 360, 'h': 600}
+                _close_all_pops(save=True)
+                split = split_dock_bounds(panels, dock_rect, work_area=wa, bottom_inset=7 if sys.platform == 'win32' else 0)
+                for k in panels:
+                    r = split.get(k)
+                    if r:
+                        pop_prefs['rects'][k] = r
+                    _open_single_pop(k, preset=r)
+                save_pop_prefs(pop_prefs)
+
+    def _set_pop_link(on):
+        nxt = bool(on)
+        box['pop_link'] = nxt
+        box['pop_snap'] = nxt
+        pop_prefs['link'] = nxt
+        pop_prefs['snap'] = nxt
+        save_pop_prefs(pop_prefs)
+        # 异步执行拆/合窗口，让调用方的 WebView JS Promise 先正常返回，不会自杀卡死
+        threading.Timer(0.05, lambda: _apply_link_transition(nxt)).start()
+        return nxt
 
     def _toggle_pop_through(kind=''):
         alive = _pops_alive()
@@ -1087,12 +1132,39 @@ def show(url, title="雾幕", port=None, hidden=False, status=None, close_mode=N
         """页面里能叫的（window.pywebview.api.xxx）"""
 
         def popout(self, kind='dm'):
-            """悬浮小窗：在雾幕里开一个浮在最上面的透明/穿透小窗（dm/gift/sc/giftsc/users/req/enter）"""
-            return _open_single_pop(kind or 'dm')
+            """悬浮小窗：连锁开启时合进一体窗口，关闭时单独开独立小窗"""
+            k = kind if (kind in POP_SPECS and kind != 'dock') else 'dm'
+            if box['pop_link']:
+                alive = _pops_alive()
+                if 'dock' in alive:
+                    cur = list(box['dock_panels'])
+                    if k not in cur:
+                        rank = {x: i for i, x in enumerate(POP_ORDER)}
+                        cur = sorted(cur + [k], key=lambda x: rank.get(x, 99))
+                    return _open_dock_window(cur)
+                return _open_dock_window([k])
+            return _open_single_pop(k)
 
         def popout_group(self, kinds=None):
-            """同宽成组打开多个悬浮小窗（默认 SC + 礼物 + 弹幕，已无缝贴合在一起）"""
+            """打开悬浮小窗组合（默认礼物含SC + 弹幕；连锁开启时合为一体，关闭时分成多个窗口）"""
             return _open_pop_group(kinds)
+
+        def set_dock_panels(self, panels):
+            seq = _clean_panel_list(panels)
+            if 'dock' in _pops_alive():
+                return _open_dock_window(seq)
+            return False
+
+        def remove_dock_panel(self, kind):
+            alive = _pops_alive()
+            p = alive.get('dock')
+            if p is None:
+                return False
+            cur = [k for k in box['dock_panels'] if k != kind]
+            if not cur:
+                threading.Timer(0.05, lambda: (_close_all_pops(save=True), _push_desktop_state())).start()
+                return True
+            return _open_dock_window(cur)
 
         def close_popout(self, kind='dm'):
             alive = _pops_alive()
@@ -1150,12 +1222,14 @@ def show(url, title="雾幕", port=None, hidden=False, status=None, close_mode=N
         def toggle_pop_through(self, kind=''):
             return _toggle_pop_through(kind or '')
 
+        def set_pop_link(self, on):
+            return _set_pop_link(on)
+
+        def toggle_pop_link(self):
+            return _set_pop_link(not box['pop_link'])
+
         def set_pop_snap(self, on):
-            box['pop_snap'] = bool(on)
-            pop_prefs['snap'] = box['pop_snap']
-            save_pop_prefs(pop_prefs)
-            _push_desktop_state()
-            return box['pop_snap']
+            return _set_pop_link(on)
 
         def get_desktop_state(self):
             return _desktop_state_dict()

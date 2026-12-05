@@ -111,7 +111,7 @@ function connect() {
       if (i < 0 && data.item.source === '下播') refreshOffDot();
       if (data.flow) S.flow = data.flow; putUser(data.user);
       soon(renderGifts, 'g'); renderStats(); speakGiftLater(data.item);
-      if (POP && popView === 'dm' && popMerge.dmGift && data.item.yuan >= (Number(cfg.giftMin) || 0)) {
+      if (POP && popHasKind('dm') && popMerge.dmGift && data.item.yuan >= (Number(cfg.giftMin) || 0)) {
         if (i >= 0 && typeof updateMergedGiftRow === 'function' && updateMergedGiftRow(data.item)) { /* updated in place */ }
         else addDm({ ...data.item, _kind: 'gift' });
       }
@@ -119,8 +119,8 @@ function connect() {
     } else if (type === 'sc') {
       window.mobPing?.('sc');
       S.scs.push(data.item); if (data.flow) S.flow = data.flow; putUser(data.user);
-      renderSc(); renderStats(); if (giftTab === 'rank') soon(renderGifts, 'g'); speakSc(data.item); if (data.item.price >= (Number(cfg.snd.scMin) || 0)) sound('sc');
-      if (POP && popView === 'dm' && popMerge.dmSc && !(cfg.sc.min > 0 && data.item.price < cfg.sc.min)) {
+      renderSc(); renderStats(); if (giftTab === 'rank' || (typeof scInGift === 'function' && scInGift())) soon(renderGifts, 'g'); speakSc(data.item); if (data.item.price >= (Number(cfg.snd.scMin) || 0)) sound('sc');
+      if (POP && popHasKind('dm') && popMerge.dmSc && !(cfg.sc.min > 0 && data.item.price < cfg.sc.min)) {
         addDm({ ...data.item, _kind: 'sc' });
       }
     } else if (type === 'guard') {
@@ -128,7 +128,7 @@ function connect() {
       if (data.item.source === '下播') refreshOffDot();
       soon(renderGifts, 'g'); renderStats(); speakGuard(data.item); sound('guard');
       if (cfg.bigGift.on && cfg.bigGift.guard !== false) bigGiftFx({ ...data.item, face: data.user?.face || '', _guard: true });  // 上舰大特效（2026-11-18，代替原来的大提示卡）
-      if (POP && popView === 'dm' && popMerge.dmGift) {
+      if (POP && popHasKind('dm') && popMerge.dmGift) {
         addDm({ ...data.item, face: data.user?.face || data.item.face || '', _kind: 'guard' });
       }
     } else if (type === 'room') {
@@ -191,7 +191,7 @@ function connect() {
       if (it) { if (data.done) it.thanked = true; else delete it.thanked; soon(renderGifts, 'g'); }
       offThanked(data.id, data.done);
     } else if (type === 'sc_read') {
-      S.sc_read = data; scRead = new Set(data.map(String)); renderSc();
+      S.sc_read = data; scRead = new Set(data.map(String)); renderSc(); if (typeof scInGift === 'function' && scInGift()) soon(renderGifts, 'g');
     } else if (type === 'mutes') {
       askMutes();  // 有人被禁言 / 解除了：开着名单的话重新查一次
     } else if (type === 'update') {  // GitHub 上出了新版本

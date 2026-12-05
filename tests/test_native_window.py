@@ -100,34 +100,56 @@ class StateTests(unittest.TestCase):
         dx, dy = nw.snap_group_rects([rects['sc'], rects['gift'], rects['dm']], [], (0, 0, 1870, 1040), threshold=16)
         self.assertEqual((dx, dy), (10, 0))
 
-        # 默认同宽紧凑堆叠
+        # 默认同宽紧凑堆叠（默认小窗为 礼物 + 弹幕）
         widths = {spec[1] for spec in nw.POP_SPECS.values()}
         self.assertEqual(widths, {360})
-        stacked = nw.stack_pop_rects(nw.DEFAULT_POP_GROUP, work_area=(0, 0, 1920, 1040), bottom_inset=7)
+        self.assertEqual(nw.DEFAULT_POP_GROUP, ('gift', 'dm'))
+        stacked = nw.stack_pop_rects(('sc', 'gift', 'dm'), work_area=(0, 0, 1920, 1040), bottom_inset=7)
         self.assertEqual(list(stacked.keys()), ['sc', 'gift', 'dm'])
         self.assertEqual(stacked['sc']['w'], stacked['gift']['w'])
         self.assertEqual(stacked['gift']['w'], stacked['dm']['w'])
         self.assertEqual(stacked['gift']['y'], stacked['sc']['y'] + stacked['sc']['h'] - 7)
         self.assertEqual(stacked['dm']['y'], stacked['gift']['y'] + stacked['gift']['h'] - 7)
 
+        # 连锁合体（merge_dock_bounds）与拆分（split_dock_bounds）
+        panels, dock_rect = nw.merge_dock_bounds({
+            'dm': {'x': 1200, 'y': 420, 'w': 360, 'h': 400},
+            'gift': {'x': 300, 'y': 120, 'w': 380, 'h': 210},
+        }, work_area=(0, 0, 1920, 1040))
+        self.assertEqual(panels, ['gift', 'dm'])  # 按位置/规范排序，礼物在上弹幕在下
+        self.assertEqual(dock_rect['w'], 380)  # 取最宽统一宽度
+        self.assertEqual(dock_rect['h'], 610)  # 400 + 210
+        self.assertGreaterEqual(dock_rect['x'], 0)
+        self.assertLessEqual(dock_rect['x'] + dock_rect['w'], 1920)
+        self.assertLessEqual(dock_rect['y'] + dock_rect['h'], 1040)
+
+        split = nw.split_dock_bounds(['gift', 'dm'], {'x': 1400, 'y': 100, 'w': 380, 'h': 610}, work_area=(0, 0, 1920, 1040), bottom_inset=7)
+        self.assertEqual(list(split.keys()), ['gift', 'dm'])
+        self.assertEqual(split['gift']['w'], 380)
+        self.assertEqual(split['dm']['w'], 380)
+        self.assertEqual(split['gift']['x'], 1400)
+        self.assertEqual(split['dm']['x'], 1400)
+        self.assertEqual(split['dm']['y'], split['gift']['y'] + split['gift']['h'] - 7)
+
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, 'popouts.json')
-            self.assertEqual(nw.load_pop_prefs(p), {'snap': True, 'opacity': 0.92, 'rects': {}})
+            self.assertEqual(nw.load_pop_prefs(p), {'link': True, 'snap': True, 'opacity': 0.92, 'rects': {}})
             nw.save_pop_prefs({
-                'snap': False,
+                'link': False,
                 'opacity': 0.85,
-                'rects': {'dm': {'x': 120, 'y': 80, 'w': 360, 'h': 400}, 'sc': {'x': 120, 'y': 0, 'w': 360, 'h': 175}},
+                'rects': {'dm': {'x': 120, 'y': 80, 'w': 360, 'h': 400}, 'dock': {'x': 120, 'y': 60, 'w': 360, 'h': 610}},
             }, p)
             loaded = nw.load_pop_prefs(p)
+            self.assertFalse(loaded['link'])
             self.assertFalse(loaded['snap'])
             self.assertEqual(loaded['opacity'], 0.85)
             self.assertEqual(loaded['rects']['dm'], {'x': 120, 'y': 80, 'w': 360, 'h': 400})
-            self.assertEqual(loaded['rects']['sc']['h'], 175)
-            # v1 旧尺寸升级时自动重置 rects（保留 snap/opacity）
+            self.assertEqual(loaded['rects']['dock']['h'], 610)
+            # 旧版（v1/v2）升级到 v3 时自动重置 rects（保留 link/opacity）
             with open(p, 'w', encoding='utf-8') as f:
-                json.dump({'snap': False, 'opacity': 0.8, 'rects': {'dm': {'x': 10, 'y': 10, 'w': 400, 'h': 640}}}, f)
+                json.dump({'v': 2, 'snap': False, 'opacity': 0.8, 'rects': {'dm': {'x': 10, 'y': 10, 'w': 400, 'h': 640}}}, f)
             migrated = nw.load_pop_prefs(p)
-            self.assertEqual(migrated, {'snap': False, 'opacity': 0.8, 'rects': {}})
+            self.assertEqual(migrated, {'link': False, 'snap': False, 'opacity': 0.8, 'rects': {}})
 
 
 if __name__ == '__main__':

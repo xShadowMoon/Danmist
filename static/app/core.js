@@ -22,7 +22,7 @@ const DEF_LAYOUT = {
 };
 const clone = o => JSON.parse(JSON.stringify(o));
 const DEF = {
-  v: 6, theme: 'auto', pal: '', frames: true, enterMerge: true, songGroup: '', musicHere: null,
+  v: 6, theme: 'auto', pal: '', frames: true, enterMerge: true, scMerge: false, songGroup: '', musicHere: null,
   // 进房并入弹幕的样子：位置 flow（弹幕区底部常驻小栏，默认）/ top / bottom（有人进来才弹出），停几秒，显示哪些，带不带头像
   enterTip: { pos: 'flow', sec: 3.5, enter: true, follow: true, share: true, like: true, guardOnly: false, avatar: true }, compact: false,
   snd: { on: false, dm: false, sc: true, gift: true, guard: true, enterGuard: false, follow: false, giftMin: 10, scMin: 0, vol: 0.6 }, giftAnim: true, giftMerge: true, bigGift: { on: true, min: 10, guard: true }, dmSize: 15.5, giftMin: 0, snow: false,
@@ -68,25 +68,38 @@ if (new URLSearchParams(location.search).has('replay')) {
   try { localStorage.removeItem('xw-tour'); localStorage.removeItem('xw-pwa-asked'); } catch {}
   const u = new URL(location.href); u.searchParams.delete('replay'); history.replaceState(null, '', u.pathname + u.search + u.hash);
 }
-// 网址带 ?pop=1 / ?pop=dm / ?pop=gift / ?pop=sc / ?pop=giftsc / ?pop=users / ?pop=req / ?pop=enter：
-// 独立悬浮小窗。小窗里不朗读、不响、不覆写主窗口布局设置，免得跟主窗口重复
-const POP_RAW = new URLSearchParams(location.search).get('pop');
-const POP_KINDS = new Set(['dm', 'gift', 'sc', 'giftsc', 'users', 'req', 'enter']);
+// 网址带 ?pop=dock&panels=gift,dm 或 ?pop=dm / gift / sc / giftsc / users / req / enter：
+// 独立或连锁合体悬浮小窗。小窗里不朗读、不响、不覆写主窗口布局设置，免得跟主窗口重复
+const POP_QS = new URLSearchParams(location.search);
+const POP_RAW = POP_QS.get('pop');
+const POP_KINDS = new Set(['dm', 'gift', 'sc', 'giftsc', 'users', 'req', 'enter', 'dock']);
 const POP_KIND = POP_RAW ? (POP_KINDS.has(POP_RAW) ? POP_RAW : 'dm') : '';
 const POP = !!POP_KIND;
-let popView = POP_KIND;  // gift / sc 小窗内勾选「SC+礼物合并」时切到 giftsc
-const POP_MERGE_DEF = { dmGift: false, dmSc: false, giftSc: false, split: 0.45 };
+let popView = POP_KIND;
+let dockPanels = POP_KIND === 'dock'
+  ? (POP_QS.get('panels') || 'gift,dm').split(',').filter(k => k && k !== 'dock' && POP_KINDS.has(k))
+  : [];
+if (POP_KIND === 'dock' && !dockPanels.length) dockPanels = ['gift', 'dm'];
+const POP_MERGE_VER = 2;
+const POP_MERGE_DEF = { v: POP_MERGE_VER, dmGift: false, dmSc: false, giftSc: true, split: 0.45, ratios: {} };
 function loadPopMerge() {
-  try { return { ...POP_MERGE_DEF, ...(JSON.parse(localStorage.getItem('xw-pop-merge') || '{}') || {}) }; } catch { return { ...POP_MERGE_DEF }; }
+  try {
+    const raw = JSON.parse(localStorage.getItem('xw-pop-merge') || '{}') || {};
+    const out = { ...POP_MERGE_DEF, ...raw, ratios: { ...(raw.ratios || {}) } };
+    // v2 起小窗内默认把 SC 并入礼物栏（仅限小窗，不影响主界面）
+    if (!(raw.v >= POP_MERGE_VER)) { out.giftSc = true; out.v = POP_MERGE_VER; }
+    return out;
+  } catch { return { ...POP_MERGE_DEF, ratios: {} }; }
 }
 let popMerge = loadPopMerge();
 function savePopMerge(patch) {
-  popMerge = { ...popMerge, ...(patch || {}) };
+  popMerge = { ...popMerge, ...(patch || {}), v: POP_MERGE_VER };
   try { localStorage.setItem('xw-pop-merge', JSON.stringify(popMerge)); } catch {}
   if (typeof onPopMergeChanged === 'function') onPopMergeChanged();
 }
+const popHasKind = k => POP && (POP_KIND === 'dock' ? dockPanels.includes(k) : (popView === k || (popView === 'giftsc' && (k === 'gift' || k === 'sc'))));
 if (POP) {
-  if ((POP_KIND === 'gift' || POP_KIND === 'sc') && popMerge.giftSc) popView = 'giftsc';
+  if (POP_KIND === 'giftsc') popView = 'gift';
   document.body.classList.add('pop');
   document.body.dataset.pop = popView;
   cfg = clone(cfg); cfg.tts.on = false; cfg.snd.on = false;
@@ -241,9 +254,14 @@ document.querySelectorAll('[data-k]').forEach(el => {
     saveCfg(); applyCfg();
     if (el.dataset.k === 'giftMin' || el.dataset.k === 'giftMerge') renderGifts();
     if (el.dataset.k === 'enterMerge') renderLayout();
+    if (el.dataset.k === 'scMerge') {
+      document.querySelectorAll('[data-k="scMerge"]').forEach(x => { if (x !== el) x.checked = !!cfg.scMerge; });
+      if (typeof fillSettings === 'function') fillSettings();
+      renderLayout(); renderGifts();
+    }
     if (el.dataset.k.startsWith('enterTip.') || el.dataset.k === 'enterMerge') previewEnter();
     if (el.dataset.k === 'hlWords' || el.dataset.k === 'dmMedalMin') renderDm();
-    if (el.dataset.k.startsWith('sc.')) renderSc();
+    if (el.dataset.k.startsWith('sc.')) { renderSc(); if (typeof scInGift === 'function' && scInGift()) renderGifts(); }
     if (el.dataset.k === 'tts.on' && v) ttsUnlockHint();
   });
 });

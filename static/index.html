@@ -95,7 +95,7 @@
     <div class="popmerge" id="popmerge"></div>
     <span class="popctl" id="popctl" hidden>
       <label class="popopw" title="小窗透明度"><span class="poplbl">透明度</span><input type="range" id="popop" min="30" max="100" value="92"></label>
-      <button type="button" class="btn sm" id="popsnap" title="多小窗自动吸附：靠近贴合后可一起拖动；按住 Shift 拖动可单独拆开">吸附</button>
+      <button type="button" class="btn sm" id="poplink" title="连锁合体：开启后把所有悬浮小窗吸到一起合为一个窗口；关闭后拆回多个独立窗口">连锁</button>
       <button type="button" class="btn sm" id="popthru" title="鼠标穿透（游戏模式）：开启后鼠标直接点穿打游戏，按 Ctrl+Alt+T 或右键托盘解除">穿透</button>
     </span>
   </div>
@@ -113,13 +113,13 @@
     <div class="saybar admin-only"><button class="btn sm" id="sayas" title="换账号"></button><input id="sayinput" maxlength="40" placeholder="发弹幕"><button class="btn sm" id="saybtn">发送</button></div>
   </section>
   <section class="panel" id="p-sc" data-id="sc">
-    <header><span class="ttl"><i class="ic" data-ic="p-sc"></i>SC</span> <span class="count" id="scn"></span><select class="dmfilter" id="scmin" title="只看多少元以上的 SC"><option value="0">全部</option><option value="30">≥ ¥30</option><option value="50">≥ ¥50</option><option value="100">≥ ¥100</option></select><button class="btn sm" id="screadall" style="margin-left:auto;display:none" title="全部标成已读">✓ 已读</button><button type="button" class="btn sm popbtn" data-popout="sc" title="悬浮 SC 小窗（可与礼物合并）"><i class="ic" data-ic="popout"></i></button><span class="ptools"><button class="btn sm" data-hide="sc">✕ 移除</button></span></header>
+    <header><span class="ttl"><i class="ic" data-ic="p-sc"></i>SC</span> <span class="count" id="scn"></span><select class="dmfilter" id="scmin" title="只看多少元以上的 SC"><option value="0">全部</option><option value="30">≥ ¥30</option><option value="50">≥ ¥50</option><option value="100">≥ ¥100</option></select><button class="btn sm" id="screadall" style="margin-left:auto;display:none" title="全部标成已读">✓ 已读</button><button type="button" class="btn sm popbtn" data-popout="sc" title="悬浮 SC 小窗"><i class="ic" data-ic="popout"></i></button><span class="ptools"><button class="btn sm" data-hide="sc">✕ 移除</button></span></header>
     <div class="list" id="sclist"></div>
   </section>
   <section class="panel" id="p-gift" data-id="gift">
     <header><span class="ttl"><i class="ic" data-ic="p-gift"></i>礼物</span><span class="ginc money-only" id="t-money"><i class="ic" data-ic="coin"></i><b id="income">¥0</b><span id="flowdetail" hidden></span></span>
-      <div class="tabs"><span class="tab on" data-g="all">全部</span><span class="tab" data-g="guard">上舰</span><span class="tab" data-g="rank">送礼榜</span></div>
-      <button type="button" class="btn sm popbtn" data-popout="gift" title="悬浮礼物小窗（可与 SC 合并）"><i class="ic" data-ic="popout"></i></button>
+      <div class="tabs"><span class="tab on" data-g="all">全部</span><span class="tab" data-g="sc" id="gtab-sc" hidden>SC <b id="gscn"></b></span><span class="tab" data-g="guard">上舰</span><span class="tab" data-g="rank">送礼榜</span></div>
+      <button type="button" class="btn sm popbtn" data-popout="gift" title="悬浮礼物小窗"><i class="ic" data-ic="popout"></i></button>
       <span class="ptools" style="margin-left:auto"><button class="btn sm" data-hide="gift">✕ 移除</button></span>
     </header>
     <div class="list" id="giftlist"></div>
@@ -354,9 +354,9 @@
         <div class="chips">
           <label class="chip" title="弹幕悬浮小窗里直接混排显示礼物和上舰，不用另开礼物窗"><input type="checkbox" data-pm="dmGift"><span>弹幕小窗合并礼物</span></label>
           <label class="chip" title="弹幕悬浮小窗里直接混排显示 SC，不用另开 SC 窗"><input type="checkbox" data-pm="dmSc"><span>弹幕小窗合并 SC</span></label>
-          <label class="chip" title="弹出礼物或 SC 小窗时合并到一个窗口里（上下分栏显示）"><input type="checkbox" data-pm="giftSc"><span>SC 与礼物合并小窗</span></label>
+          <label class="chip" title="仅在悬浮小窗内把 SC 并入礼物栏（默认开启，不影响主界面布局）"><input type="checkbox" data-pm="giftSc"><span>小窗内 SC 并入礼物栏</span></label>
         </div>
-        <div class="note">这些开关也可以在悬浮小窗顶栏里随时切换，立刻生效。</div>
+        <div class="note">这些开关只作用于悬浮小窗，也可以在悬浮小窗顶栏里随时切换，立刻生效。</div>
       </fieldset>
       <fieldset class="admin-only" id="tagbox"><legend>身份标签</legend><div id="tagset"></div></fieldset>
       <fieldset><legend>文字</legend>
@@ -433,6 +433,7 @@
     <div class="spage" data-sp="sc">
       <h2 class="ptitle">SC</h2>
       <fieldset><legend>显示</legend>
+        <div class="opt r" title="SC 很少时可以合并到礼物栏里，省出一个面板位置（有 SC 时自动置顶显示，没 SC 时不占空间）"><span>SC 位置</span><div class="ctl"><span class="seg" data-segk="scMerge"><button type="button" data-val="false">单独一栏</button><button type="button" data-val="true">并入礼物栏</button></span><input type="checkbox" data-k="scMerge" hidden></div><button class="rs" title="恢复默认">↺</button></div>
         <div class="opt r"><span>字号</span><div class="ctl"><input type="range" min="80" max="160" step="5" data-u="%" data-k="fs.sc"></div><button class="rs" title="恢复默认">↺</button></div>
         <div class="opt r"><span>已读后</span><div class="ctl"><span class="seg" data-segk="sc.read"><button type="button" data-val="dim">变淡</button><button type="button" data-val="fold">收起</button><button type="button" data-val="hide">隐藏</button><button type="button" data-val="keep">不变</button></span><select data-k="sc.read" hidden><option value="dim">变淡</option><option value="fold">收起</option><option value="hide">隐藏</option><option value="keep">不变</option></select></div><button class="rs" title="恢复默认">↺</button></div>
       </fieldset>
@@ -449,6 +450,7 @@
     <div class="spage" data-sp="gift">
       <h2 class="ptitle">礼物</h2>
       <fieldset><legend>礼物栏</legend>
+        <div class="opt r" title="开启后主界面隐藏独立的 SC 板块，把 SC 合并到礼物栏里（置顶显示 + 单独 SC 页签），节省一个面板位"><span>SC 并入礼物栏</span><div class="ctl"><label class="switch"><input type="checkbox" data-k="scMerge"><i></i></label></div><button class="rs" title="恢复默认">↺</button></div>
         <div class="opt r"><span>字号</span><div class="ctl"><input type="range" min="80" max="160" step="5" data-u="%" data-k="fs.gift"></div><button class="rs" title="恢复默认">↺</button></div>
         <div class="opt r" title="礼物栏只显示这个价以上的"><span>只显示 ≥</span><div class="ctl"><input type="number" min="0" step="0.1" data-k="giftMin"><small>元</small></div><button class="rs" title="恢复默认">↺</button></div>
         <div class="opt r" title="同一个人连着送同一个礼物，10 秒内的合成一条，显示总数（只是显示，记录不变）"><span>连送合并</span><div class="ctl"><label class="switch"><input type="checkbox" data-k="giftMerge"><i></i></label></div><button class="rs" title="恢复默认">↺</button></div>
@@ -587,7 +589,7 @@ type 有：dm 弹幕、gift 礼物、sc 醒目留言、guard 上舰、enter 进�
         <div class="opt r" title="下次双击桌面上的「雾幕」时，是开软件窗口，还是在平时用的浏览器里打开"><span>打开方式</span><div class="ctl"><span class="seg" id="dkmode"><button type="button" data-val="app">软件窗口</button><button type="button" data-val="web">浏览器</button></span></div><span></span></div>
         <div class="opt r dkapp-only" title="点窗口右上角的 ✕ 时：缩到右下角托盘（弹幕、朗读、点歌照常），还是直接退出雾幕"><span>关窗口时</span><div class="ctl"><span class="seg" id="dkclose"><button type="button" data-val="ask">每次问</button><button type="button" data-val="tray">缩到托盘</button><button type="button" data-val="quit">直接退出</button></span></div><span></span></div>
         <div class="opt r dkapp-only" title="开电脑后雾幕自己打开，缩在右下角托盘里，不弹窗口"><span>开机自启</span><div class="ctl"><label class="switch"><input type="checkbox" id="dkauto"><i></i></label></div><span></span></div>
-        <div class="opt r dkapp-only" title="开启后，拖动弹幕、礼物、SC 等悬浮小窗靠近其他小窗或屏幕边缘时会自动吸附对齐"><span>小窗自动吸附</span><div class="ctl"><label class="switch"><input type="checkbox" id="dksnap" checked><i></i></label></div><span></span></div>
+        <div class="opt r dkapp-only" title="开启后，多个悬浮小窗会自动合为一个整体窗口一起拖动；关闭后各自拆为独立窗口"><span>小窗连锁合体</span><div class="ctl"><label class="switch"><input type="checkbox" id="dksnap" checked><i></i></label></div><span></span></div>
         <div class="chips"><button class="btn sm" id="dkcheck" title="检查有没有新版本">检查更新</button><button class="btn sm" id="dkshortcut" title="桌面上没有「雾幕」的话，点这个建一个"><i class="ic" data-ic="download"></i> 建桌面快捷方式</button><span class="mtip" id="dkver"></span></div>
         <details class="sfold dkapp-only" style="margin-top:8px"><summary>全局快捷键与安装目录<small>打游戏切屏控制、打开程序/存档文件夹</small></summary>
           <div class="opt r dkapp-only" title="点击按键框后直接按下新的组合键即可修改，立即生效"><span>全局快捷键</span><div class="ctl"><div id="dkhklist" class="dkhk-edit"></div><div class="chips" style="padding:4px 0 0"><button type="button" class="btn sm" id="dkhkreset">恢复默认快捷键</button><span class="mtip" id="dkhktip"></span></div></div><span></span></div>

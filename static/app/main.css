@@ -600,18 +600,18 @@ a.btn { text-decoration: none; }
   .hrow .d { grid-column: 1 / -1; }
   .hgrid { grid-template-columns: 1fr; }
 }
-/* 只有手机这么窄才排成一列 */
+/* 只有手机这么窄才排成一列（不影响悬浮小窗） */
 @media (max-width: 640px) {
-  body { overflow: auto; }
-  .app { height: auto; min-height: 100%; }
-  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .stats .stat.money { grid-column: span 2; }
-  .main { flex-direction: column; gap: 12px; }
-  .colw { flex: none !important; gap: 12px; }
-  .vsplit, .hsplit { display: none; }
-  .colw > .panel { height: 420px; flex: none !important; }
-  .brand .title { max-width: 60vw; }
-  #ttsbar { max-width: 100%; }
+  body:not(.pop) { overflow: auto; }
+  body:not(.pop) .app { height: auto; min-height: 100%; }
+  body:not(.pop) .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  body:not(.pop) .stats .stat.money { grid-column: span 2; }
+  body:not(.pop) .main { flex-direction: column; gap: 12px; }
+  body:not(.pop) .colw { flex: none !important; gap: 12px; }
+  body:not(.pop) .vsplit, body:not(.pop) .hsplit { display: none; }
+  body:not(.pop) .colw > .panel { height: 420px; flex: none !important; }
+  body:not(.pop) .brand .title { max-width: 60vw; }
+  body:not(.pop) #ttsbar { max-width: 100%; }
 }
 
 /* 观众备注、舰长名单、观众档案 */
@@ -646,19 +646,30 @@ a.btn { text-decoration: none; }
 .hdm .it img.emo, #card .hist img.emo { height: 1.4em; vertical-align: -.3em; }
 .hdm .more { display: block; margin: 0 auto 6px; }
 
-/* 悬浮小窗（弹幕 / 礼物 / SC / 礼物+SC / 观众 / 点歌 / 进房） */
+/* 悬浮小窗（弹幕 / 礼物 / SC / 连锁合体 / 观众 / 点歌 / 进房） */
 #dmpop, .popbtn { flex: none; padding: 2px 6px; }
 body.pop .top, body.pop .stats, body.pop #banner, body.pop .saybar, body.pop .ptools, body.pop #dmpop, body.pop .popbtn, body.pop .pinfo,
 body.pop .vsplit { display: none !important; }
-body.pop:not([data-pop="giftsc"]) .hsplit { display: none !important; }
+body.pop:not([data-pop-multi="1"]) .hsplit { display: none !important; }
+body.pop[data-pop-multi="1"] .hsplit { display: block !important; flex: none; }
 body.pop .app { padding: 0; gap: 0; }
-body.pop .panel { border: 0; border-radius: 0; box-shadow: none; background: transparent; }
-body.pop[data-pop="giftsc"] .panel { min-height: 80px; }
+body.pop .main { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+body.pop .colw { flex: 1 1 0 !important; min-height: 0; gap: 0 !important; }
+body.pop .panel { border: 0; border-radius: 0; box-shadow: none; background: transparent; height: auto !important; min-height: 72px; }
+body.pop[data-pop-multi="1"] .panel { border-bottom: 1px solid var(--line-soft); }
 body.pip > .panel { height: 100%; border: 0; border-radius: 0; box-shadow: none; }
 body.pip > .panel > header { cursor: default; }
 body.pip .ptools, body.pip .pinfo { display: none; }
 #dmpop.on, .popbtn.on { background: var(--chip); color: var(--mist-d); border-color: color-mix(in srgb, var(--mist) 45%, var(--line)); }
 .popph { display: grid; place-items: center; border-style: dashed; box-shadow: none; background: transparent; }
+.dockrm { flex: none; order: 100; margin-left: 2px; padding: 0 5px !important; font-size: 11px !important; opacity: .72; }
+.dockrm:hover { opacity: 1; }
+/* SC 合并到礼物栏的置顶区 */
+.gsc-wrap { margin-bottom: 6px; padding-bottom: 6px; border-bottom: 1px dashed var(--line); }
+.gsc-head { display: flex; align-items: center; gap: 6px; padding: 0 2px 4px; font-size: 11.5px; color: var(--ink3); }
+.gsc-head .btn { margin-left: auto; padding: 1px 6px; font-size: 11px; }
+.gsc-wrap .sc { margin-bottom: 6px; }
+.gsc-wrap .sc:last-child { margin-bottom: 0; }
 
 /* ---------- 2026-11-12 美化 ---------- */
 /* 顶栏：窗口不够宽时按钮只留图标（说明在悬停提示里），一行放得下 */

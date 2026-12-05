@@ -275,7 +275,7 @@ async function renderDm() {
     } catch { if (seq !== DMV.seq) return; arr = S.dm.filter(dmMatch); }
   } else arr = S.dm.filter(dmMatch);
   // 弹幕小窗开启「合礼物 / 合SC」时，将近期礼物、上舰、SC 按时间混排进弹幕流
-  if (POP && popView === 'dm' && (popMerge.dmGift || popMerge.dmSc) && !dmQuery) {
+  if (POP && popHasKind('dm') && (popMerge.dmGift || popMerge.dmSc) && !dmQuery) {
     const merged = [...arr];
     if (popMerge.dmGift) {
       const gmin = Number(cfg.giftMin) || 0;
@@ -323,7 +323,15 @@ let dmSearchT;
 $('dmsearch').addEventListener('input', e => { clearTimeout(dmSearchT); dmSearchT = setTimeout(() => { dmQuery = e.target.value.trim().toLowerCase(); renderDm(); }, 250); });
 $('dmfilter').value = cfg.dmFilter;
 $('dmfilter').onchange = e => { cfg.dmFilter = e.target.value; saveCfg(); renderDm(); };
-$('screadall').onclick = () => { S.scs.forEach(s => scRead.add(String(s.id))); saveScRead(); renderSc(); if (scSynced()) window._ws?.send(JSON.stringify({ cmd: 'sc_read_all' })); };
+const scInGift = () => POP ? !!popMerge.giftSc : !!cfg.scMerge;
+function markAllScRead() {
+  S.scs.forEach(s => scRead.add(String(s.id)));
+  saveScRead(); renderSc();
+  if (scInGift()) renderGifts();
+  if (scSynced()) window._ws?.send(JSON.stringify({ cmd: 'sc_read_all' }));
+}
+$('screadall').onclick = markAllScRead;
+document.addEventListener('click', e => { if (e.target.closest('[data-gscreadall]')) { e.stopPropagation(); markAllScRead(); } }, true);
 
 function renderSc() {
   const unread = S.scs.filter(s => !scRead.has(String(s.id))).length;
@@ -347,13 +355,13 @@ document.addEventListener('click', e => { if (e.target.id === 'scmore') { scAll 
 // 倒计时每秒走一下；有 SC 到时间了就重新排一次
 setInterval(() => {
   let expired = false;
-  for (const el of document.querySelectorAll('#sclist .sc[data-end]')) {
+  for (const el of document.querySelectorAll('#sclist .sc[data-end], #giftlist .sc[data-end]')) {
     const end = Number(el.dataset.end), left = end - Date.now() / 1000;
     if (left <= 0) { expired = true; continue; }
     el.querySelector('.left').textContent = scLeft(end);
     el.querySelector('.bar i').style.transform = `scaleX(${left / Number(el.dataset.total)})`;  // 2026-11-21 省 CPU：改宽度每帧都要重新排版，缩放交给显卡
   }
-  if (expired) renderSc();
+  if (expired) { renderSc(); if (scInGift()) renderGifts(); }
 }, 1000);
 // SC 上的 ▶：马上把这条再读一遍（朗读关着也读），正在读别的就先停下
 document.addEventListener('click', e => {
@@ -371,7 +379,7 @@ document.addEventListener('click', e => {
   const was = scRead.has(id);
   if (was) scRead.delete(id); else scRead.add(id);
   if (scSynced()) window._ws?.send(JSON.stringify({ cmd: 'sc_read', id, read: !was }));
-  saveScRead(); renderSc();
+  saveScRead(); renderSc(); if (scInGift()) renderGifts();
 }, true);
 
 // 礼物图：刚送来的几秒播 B 站的动图，之后换回静态小图（2026-11-18）
@@ -615,6 +623,26 @@ function mergeGifts(list) {
 }
 function renderGifts() {
   const el = $('giftlist');
+  const mergedSc = scInGift();
+  const scTab = $('gtab-sc');
+  if (scTab) {
+    scTab.hidden = !mergedSc;
+    const now = Date.now() / 1000;
+    const scList = S.scs.filter(s => !(cfg.sc.min > 0) || s.price >= cfg.sc.min);
+    const unread = scList.filter(s => !scRead.has(String(s.id))).length;
+    if ($('gscn')) $('gscn').textContent = unread ? String(unread) : (scList.length ? String(scList.length) : '');
+    if (!mergedSc && giftTab === 'sc') {
+      giftTab = 'all';
+      document.querySelectorAll('[data-g]').forEach(x => x.classList.toggle('on', x.dataset.g === 'all'));
+    }
+    if (giftTab === 'sc') {
+      const rd = s => scRead.has(String(s.id));
+      const sorted = scList.slice().sort((a, b) => (cfg.sc.unreadTop ? rd(a) - rd(b) : 0) || ((b.end > now) - (a.end > now)) || b.t - a.t);
+      const head = unread ? `<div class="gsc-head"><span>未读 SC ${unread} 条</span><button type="button" class="btn sm" data-gscreadall>✓ 全部已读</button></div>` : '';
+      setList(el, sorted.length ? head + sorted.slice(0, 120).map(s => scHtml(s, true)).join('') : '<div class="empty xw">暂无 SC</div>');
+      return;
+    }
+  }
   if (giftTab === 'guard') {
     setList(el, S.guards.length ? S.guards.slice().reverse().map(guardRow).join('') : '<div class="empty xw">暂无上舰</div>');
     return;
@@ -634,13 +662,26 @@ function renderGifts() {
     setList(el, bar + (arr.length ? arr.map(rankRow).join('') : '<div class="empty">暂无</div>'));
     return;
   }
+  let scTopHtml = '';
+  if (mergedSc) {
+    const now = Date.now() / 1000;
+    const rd = s => scRead.has(String(s.id));
+    const scList = S.scs.filter(s => !(cfg.sc.min > 0) || s.price >= cfg.sc.min)
+      .filter(s => !rd(s) || s.end > now)  // 全部页签只置顶未读或置顶中的 SC，已读过期的去「SC」页签看，不挤占礼物空间
+      .sort((a, b) => ((b.end > now) - (a.end > now)) || b.t - a.t)
+      .slice(0, 12);
+    if (scList.length) {
+      const unread = scList.filter(s => !rd(s)).length;
+      scTopHtml = `<div class="gsc-wrap"><div class="gsc-head"><span>醒目留言（${scList.length}）</span>${unread ? '<button type="button" class="btn sm" data-gscreadall>✓ 已读</button>' : ''}</div>${scList.map(s => scHtml(s, true)).join('')}</div>`;
+    }
+  }
   // 2026-11-25：上一段下播带过来的，点了感谢就不再列（「下播期间」页里还有）
   const carried = g => g.source === '下播' && g.thanked && g.t < (S.session_start || 0);
   const items = [
     ...mergeGifts(S.gifts.filter(g => !carried(g))).filter(g => g.yuan == null || g.yuan >= cfg.giftMin).map(g => ({ t: g.t, html: `<div class="gift${g.yuan >= 50 || g.big ? ' big' : ''}" data-uid="${g.uid}" data-k="${g.id}" data-t="${g.t}">${avatar(g.face, g.name, g.guard)}<div class="body"><div class="n"><span class="nm">${esc(g.name)}</span>${g.plat ? platTag(g.plat) : ''}${g.source === '下播' ? '<span class="tag off" title="下播期间送的">下播</span>' : ''}</div><div class="g">${g.blind ? `${esc(g.blind)} 爆出 ${esc(g.gift)}` : `投喂 ${esc(g.gift)}`} × ${g.num} · ${g.source === '下播' ? fmtMd(g.t) : hhmm(g.t)}</div></div>${giftIcon(g)}${thxBtn(g)}${g.yuan == null ? '' : `<span class="y">${yuan(g.yuan)}</span>`}</div>` })),
     ...S.guards.filter(g => !carried(g)).map(g => ({ t: g.t, html: guardRow(g).slice(0, -6) + thxBtn(g) + '</div>' })),
   ].sort((a, b) => b.t - a.t).slice(0, 200);
-  setList(el, items.length ? items.map(x => x.html).join('') : '<div class="empty xw">暂无礼物</div>');
+  setList(el, scTopHtml || items.length ? scTopHtml + items.map(x => x.html).join('') : `<div class="empty xw">${mergedSc ? '暂无礼物 / SC' : '暂无礼物'}</div>`);
 }
 
 const ACT = { enter: '进入直播间', get follow() { return '关注了' + ANCHOR(); }, share: '分享了直播间', like: '点赞了直播间' };
@@ -878,27 +919,62 @@ function fixLayout(L) {
   return L;
 }
 const mk = (cls, attrs = {}) => { const e = document.createElement('div'); e.className = cls; Object.assign(e.dataset, attrs); return e; };
+function hideMergedPanel(p) {
+  if (!p || !p.closest('#main')) return;
+  const col = p.parentElement;
+  p.style.display = 'none';
+  const sp = p.previousElementSibling?.classList.contains('hsplit') ? p.previousElementSibling : p.nextElementSibling;
+  if (sp?.classList.contains('hsplit')) sp.style.display = 'none';
+  if (![...col.children].some(x => x.classList.contains('panel') && x.style.display !== 'none')) {
+    col.style.display = 'none';
+    const vs = col.previousElementSibling?.classList.contains('vsplit') ? col.previousElementSibling : col.nextElementSibling;
+    if (vs?.classList.contains('vsplit')) vs.style.display = 'none';
+  }
+}
+const POP_WEIGHTS = { sc: 175, gift: 210, giftsc: 220, dm: 400, users: 360, req: 380, enter: 220 };
 function renderLayout() {
   const L = cfg.layout, main = $('main'), pool = $('pool');
   const keepScroll = stick;
   const away = id => pipWin && id === 'dm';  // 弹幕在小窗里，先不搬回来
-  for (const id of Object.keys(PANELS)) if (!away(id)) pool.appendChild($('p-' + id));
+  for (const id of Object.keys(PANELS)) {
+    const p = $('p-' + id);
+    if (!away(id)) pool.appendChild(p);
+    p.querySelector(':scope > header .dockrm')?.remove();
+  }
   main.innerHTML = '';
   if (POP) {
-    const ids = popView === 'giftsc' ? ['sc', 'gift'] : (PANELS[popView] ? [popView] : ['dm']);
+    let ids;
+    if (POP_KIND === 'dock') {
+      ids = dockPanels.map(k => (k === 'giftsc' ? 'gift' : k)).filter(k => PANELS[k]);
+      // 小窗内开启「SC合入礼物」且同时包含 sc 和 gift 时，合并进礼物栏不再占两格
+      if (popMerge.giftSc && ids.includes('gift')) ids = ids.filter(k => k !== 'sc');
+      ids = [...new Set(ids)];
+      if (!ids.length) ids = ['gift', 'dm'];
+    } else {
+      const k = popView === 'giftsc' ? 'gift' : popView;
+      ids = PANELS[k] ? [k] : ['dm'];
+    }
     const c = mk('colw', { ci: 0 });
     c.style.flex = '1 1 0';
-    const r = Math.max(0.2, Math.min(0.8, Number(popMerge.split) || 0.45));
+    const ratios = popMerge.ratios || {};
     ids.forEach((id, ii) => {
       if (ii > 0) c.appendChild(mk('hsplit', { ci: 0, ii: ii - 1 }));
       const p = $('p-' + id);
       if (!p) return;
       p.style.display = '';
-      p.style.flex = ids.length === 2 ? `${ii === 0 ? r : 1 - r} 1 0` : '1 1 0';
+      const w = Number(ratios[id]) > 0 ? Number(ratios[id]) : (POP_WEIGHTS[id] || 300);
+      p.style.flex = `${w} 1 0`;
+      if (POP_KIND === 'dock' && ids.length > 1) {
+        const rm = document.createElement('button');
+        rm.type = 'button'; rm.className = 'btn sm dockrm'; rm.dataset.dockrm = id;
+        rm.title = '从连锁小窗移出此栏'; rm.textContent = '✕';
+        p.querySelector(':scope > header')?.appendChild(rm);
+      }
       c.appendChild(p);
     });
     main.appendChild(c);
-    document.body.dataset.pop = popView;
+    document.body.dataset.pop = POP_KIND === 'dock' ? 'dock' : ids[0];
+    document.body.dataset.popMulti = ids.length > 1 ? '1' : '0';
     renderExtra();
     if (keepScroll && ids.includes('dm')) toBottom();
     return;
@@ -917,26 +993,15 @@ function renderLayout() {
         return;
       }
       const p = $('p-' + it.id);
+      p.style.display = '';
       p.style.flex = `${it.h} 1 0`;
       c.appendChild(p);
     });
     main.appendChild(c);
   });
-  // 进房并入弹幕时：进房栏先不摆出来（布局里的位置留着，取消合并就回来）
-  const ep = $('p-enter');
-  ep.style.display = '';
-  ep.parentElement?.querySelectorAll(':scope > .hsplit').forEach(x => x.style.display = '');
-  if (cfg.enterMerge && ep.closest('#main')) {
-    const col = ep.parentElement;
-    ep.style.display = 'none';
-    const sp = ep.previousElementSibling?.classList.contains('hsplit') ? ep.previousElementSibling : ep.nextElementSibling;
-    if (sp?.classList.contains('hsplit')) sp.style.display = 'none';
-    if (![...col.children].some(x => x.classList.contains('panel') && x.style.display !== 'none')) {
-      col.style.display = 'none';
-      const vs = col.previousElementSibling?.classList.contains('vsplit') ? col.previousElementSibling : col.nextElementSibling;
-      if (vs?.classList.contains('vsplit')) vs.style.display = 'none';
-    }
-  }
+  // 进房并入弹幕 / SC 并入礼物时：原面板先不摆出来（布局里的位置留着，取消合并就回来）
+  if (cfg.enterMerge) hideMergedPanel($('p-enter'));
+  if (cfg.scMerge) hideMergedPanel($('p-sc'));
   // 顶部数据块
   const shown = Object.keys(TILES).filter(k => L.tiles[k] && (k !== 'money' || S.admin));  // 收益只有管理身份看得到
   Object.keys(TILES).forEach(k => $('t-' + k).style.display = L.tiles[k] ? '' : 'none');
@@ -1046,16 +1111,19 @@ function resizeRows(e, bar) {
   const ci = Number(bar.dataset.ci), ii = Number(bar.dataset.ii);
   const panels = [...$('main').querySelectorAll(`:scope > .colw[data-ci="${ci}"] > .panel`)];
   const px = panels.map(p => p.getBoundingClientRect().height), y0 = e.clientY, a0 = px[ii], b0 = px[ii + 1];
-  const min = Math.min(80, (a0 + b0) / 2 - 1);
+  const min = Math.min(72, (a0 + b0) / 2 - 1);
   if (POP) {
-    let ratio = Number(popMerge.split) || 0.45;
     dragLook(bar, 'ry', true);
     track(e, ev => {
       const a = Math.max(min, Math.min(a0 + b0 - min, a0 + ev.clientY - y0));
-      ratio = Math.max(0.2, Math.min(0.8, a / Math.max(1, a0 + b0)));
-      panels[0].style.flex = `${ratio} 1 0`;
-      panels[1].style.flex = `${1 - ratio} 1 0`;
-    }, () => { dragLook(bar, 'ry', false); savePopMerge({ split: Number(ratio.toFixed(3)) }); });
+      px[ii] = a; px[ii + 1] = a0 + b0 - a;
+      panels.forEach((p, i) => { p.style.flex = `${Math.max(72, Math.round(px[i]))} 1 0`; });
+    }, () => {
+      dragLook(bar, 'ry', false);
+      const next = { ...(popMerge.ratios || {}) };
+      panels.forEach((p, i) => { if (p.dataset.id) next[p.dataset.id] = Math.max(72, Math.round(px[i])); });
+      savePopMerge({ ratios: next });
+    });
     return;
   }
   const col = cfg.layout.cols[ci];
