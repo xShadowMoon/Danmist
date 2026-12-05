@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "danmist"
-version = "0.9.22"
+version = "0.9.22.1"
 description = "Local-first Bilibili & multi-platform live danmaku workbench, OBS overlay suite, and jukebox."
 readme = "README.md"
 license = { file = "LICENSE" }
