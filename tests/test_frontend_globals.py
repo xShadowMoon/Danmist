@@ -19,14 +19,18 @@ class FrontendGlobalsTests(unittest.TestCase):
                 continue
             with open(os.path.join(APP, name), encoding='utf-8') as f:
                 src = f.read()
-            names = set(DECL.findall(src))
-            for a, b in DESTRUCT.findall(src):
-                names.update((a, b))
-            for n in names:
-                if n in seen and seen[n] != name:
+            raw_names = list(DECL.findall(src))
+            for _a, b in DESTRUCT.findall(src):
+                raw_names.append(b)
+            local_seen = set()
+            for n in raw_names:
+                if n in local_seen:
+                    dups.append(f'{n}：在 {name} 里重复声明了')
+                elif n in seen:
                     dups.append(f'{n}：{seen[n]} 和 {name}')
+                local_seen.add(n)
                 seen.setdefault(n, name)
-        self.assertEqual(dups, [], '这些名字在两个脚本里都声明了：' + '；'.join(dups))
+        self.assertEqual(dups, [], '这些顶层名字重复声明了：' + '；'.join(dups))
 
 
 if __name__ == '__main__':

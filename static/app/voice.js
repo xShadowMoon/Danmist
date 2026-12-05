@@ -34,15 +34,20 @@ const isSysVoice = v => String(v || '').startsWith('sys:');
 const aiId = () => isAiVoice(cfg.tts.voice) ? cfg.tts.voice.slice(3) : '';
 // 浏览器语音的语速默认 1.15 倍，AI / 内置语音 1 倍就是正常说话的速度，所以按比例换算
 const aiSpeed = () => Math.min(1.6, Math.max(0.6, Math.round(cfg.tts.rate / 1.15 * 100) / 100));
+function applyServerVoices(j) {
+  if (!j || typeof j !== 'object') return;
+  const was = JSON.stringify([AI.voices, AI.sysVoices, AI.online]);
+  AI.voices = Array.isArray(j.voices) ? j.voices : [];
+  AI.sysVoices = Array.isArray(j.sys_voices) ? j.sys_voices : [];
+  AI.online = !!j.online;
+  if (JSON.stringify([AI.voices, AI.sysVoices, AI.online]) !== was) fillVoices();
+}
 function loadAiVoices() {
-  if (!S.admin) { if (AI.voices.length || AI.sysVoices.length) { AI.voices = []; AI.sysVoices = []; fillVoices(); } return; }
-  fetch('api/tts/voices', { cache: 'no-store' }).then(r => r.json()).then(j => {
-    const was = JSON.stringify([AI.voices, AI.sysVoices, AI.online]);
-    AI.voices = Array.isArray(j.voices) ? j.voices : [];
-    AI.sysVoices = Array.isArray(j.sys_voices) ? j.sys_voices : [];
-    AI.online = !!j.online;
-    if (JSON.stringify([AI.voices, AI.sysVoices, AI.online]) !== was) fillVoices();
-  }).catch(() => {});
+  if (!S.admin) { if (AI.voices.length || AI.sysVoices.length) { AI.voices = []; AI.sysVoices = []; fillVoices(); } return Promise.resolve(null); }
+  return fetch('api/tts/voices', { cache: 'no-store' }).then(r => r.json()).then(j => {
+    applyServerVoices(j);
+    return j;
+  }).catch(() => null);
 }
 setTimeout(loadAiVoices, 1500); setTimeout(loadAiVoices, 6000);  // 刚打开时还不知道是不是管理身份，多问一次
 setInterval(loadAiVoices, 60000);
@@ -308,6 +313,7 @@ async function drawAiBox() {
   if (!$('aiurl') || !S.admin) return;
   try {
     const j = await (await fetch('api/tts/voices', { cache: 'no-store' })).json();
+    applyServerVoices(j);
     if (document.activeElement !== $('aiurl')) $('aiurl').value = j.url || '';
     $('aiapi').value = j.url ? (j.api || 'api_v2') : 'api_v2';  // 没设过的默认 GPT-SoVITS
     $('aitip').textContent = !j.url ? '没开' : j.online ? `连着，${(j.voices || []).length} 个音色` : '连不上';
@@ -320,7 +326,8 @@ document.addEventListener('click', async e => {
   try {
     const j = await (await fetch('api/tts/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: $('aiurl').value.trim(), api: $('aiapi').value }) })).json();
     $('aitip').textContent = j.msg || (j.ok ? '好了' : '没成功');
-    if (typeof loadVoices === 'function') loadVoices();
+    await loadAiVoices();
+    await loadAiVoiceConfig();
   } catch { $('aitip').textContent = '没保存上'; }
 });
 
@@ -378,9 +385,11 @@ function drawAiVoices() {
     <label>SoVITS 模型</label>${pick(i, 'sovits', 'sovits', '可以不填（.pth）')}
   </div>`).join('') : '<div class="note">还没有音色，点「加一个音色」。</div>';
 }
-async function loadAiVoices() {
+async function loadAiVoiceConfig() {
+  if (!S.admin) return;
   try {
     const j = await (await fetch('api/tts/voices', { cache: 'no-store' })).json();
+    applyServerVoices(j);
     aiLocal = !!j.local;
     $('aivoices').hidden = !(j.url && (j.api || 'api_v2') === 'api_v2');
     if (!$('aivlist').contains(document.activeElement)) { aiVoices = (j.conf_voices || []).map(v => ({ ...v })); drawAiVoices(); }
@@ -393,7 +402,7 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', e => { if (e.target.closest('#aivlist') && e.target.tagName === 'SELECT') e.target.dispatchEvent(new Event('input', { bubbles: true })); });
 document.addEventListener('click', async e => {
-  if (e.target.closest('[data-st="tts"], #setbtn, #aisave')) setTimeout(loadAiVoices, e.target.closest('#aisave') ? 1500 : 0);
+  if (e.target.closest('[data-st="tts"], #setbtn')) loadAiVoiceConfig();
   if (!e.target.closest('#aivoices') || !aiVoices) return;
   if (e.target.closest('#aivadd')) { aiVoices.push({ name: '', ref_audio: '', ref_text: '', ref_lang: 'zh', gpt: '', sovits: '' }); drawAiVoices(); $('aivlist').querySelector('.aiv:last-child [data-av="name"]')?.focus(); return; }
   const d = e.target.closest('[data-avdel]');
@@ -414,7 +423,7 @@ document.addEventListener('click', async e => {
     try {
       const j = await (await fetch('api/tts/voices', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ voices: aiVoices }) })).json();
       $('aivtip').textContent = j.msg || (j.ok ? '已保存' : '没保存上');
-      if (j.ok && typeof loadVoices === 'function') loadVoices();
+      if (j.ok) { await loadAiVoices(); await loadAiVoiceConfig(); drawAiBox(); }
     } catch { $('aivtip').textContent = '没保存上'; }
   }
 });
@@ -459,7 +468,7 @@ function trainResult(d) {
   if (d.msg) note(d.msg, d.ok);
   if (d.cmd === 'train_use' && d.ok) trCheck();
   if (d.cmd === 'train_scan' && d.ok) drawTrainImport(d.found || {});
-  if (d.cmd === 'train_import' && d.ok) { $('trimport').innerHTML = ''; if (typeof loadAiVoices === 'function') loadAiVoices(); trCheck(); }
+  if (d.cmd === 'train_import' && d.ok) { $('trimport').innerHTML = ''; loadAiVoices(); loadAiVoiceConfig(); drawAiBox(); trCheck(); }
   if (d.cmd === 'train_api') trCheck();
 }
 function drawTrainImport(f) {

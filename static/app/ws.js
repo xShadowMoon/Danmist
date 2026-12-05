@@ -83,6 +83,7 @@ function connect() {
       }
       renderLayout(); drawBanner(); drawConn(); drawSayAs(); drawPsets(); drawLinks(); drawUpd();
       if (S.admin) acctCheckAll();  // 看看之前登录的号还在不在
+      if (typeof loadAiVoices === 'function') loadAiVoices();
       renderAll(); musicSync(); drawMusicSet(); drawPlats();
     } else if (type === 'dm') {
       S.dm.push(data); if (S.dm.length > 300) S.dm.shift();

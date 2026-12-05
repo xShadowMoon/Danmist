@@ -84,7 +84,8 @@ class AIVoice:
                 rows = [{'id': v['id'], 'name': v['name']} for v in self.conf_voices]
             online = True
         except Exception:
-            rows, online = [], False
+            rows = [{'id': v['id'], 'name': v['name']} for v in self.conf_voices] if self.api == 'api_v2' else []
+            online = False
         self.listed = (time.time(), rows, online)
         return rows, online
 

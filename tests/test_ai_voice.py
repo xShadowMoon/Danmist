@@ -106,6 +106,8 @@ class AIVoiceTests(unittest.TestCase):
             async with aiohttp.ClientSession() as s:
                 v = AIVoice({'url': 'http://127.0.0.1:1'})
                 self.assertEqual(await v.voices(s), ([], False))
+                v2 = AIVoice({'url': 'http://127.0.0.1:1', 'api': 'api_v2', 'voices': [{'name': '艾卡', 'ref_audio': 'a.wav'}]})
+                self.assertEqual(await v2.voices(s), ([{'id': '艾卡', 'name': '艾卡'}], False))
         self.run_async(go())
 
     def test_api_v2(self):
