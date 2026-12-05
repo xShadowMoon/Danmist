@@ -21,14 +21,16 @@ POP_PREFS = os.path.join(DATA, 'popouts.json')  # 悬浮小窗的吸附开关、
 STORE = os.path.join(DATA, 'webview')         # 网页的设置、登录过的号（localStorage）存在这里
 
 POP_SPECS = {
-    'dm': ('弹幕小窗', 400, 640),
-    'gift': ('礼物小窗', 360, 520),
-    'sc': ('SC 小窗', 360, 480),
-    'giftsc': ('礼物与 SC 小窗', 380, 640),
-    'users': ('观众小窗', 340, 540),
-    'req': ('点歌小窗', 380, 540),
-    'enter': ('进房小窗', 320, 420),
+    'dm': ('弹幕', 360, 400),
+    'sc': ('SC', 360, 175),
+    'gift': ('礼物', 360, 200),
+    'giftsc': ('SC 与礼物', 360, 310),
+    'users': ('观众', 360, 360),
+    'req': ('点歌', 360, 380),
+    'enter': ('进房', 360, 220),
 }
+DEFAULT_POP_GROUP = ('sc', 'gift', 'dm')
+POP_PREFS_VERSION = 2
 
 
 def available():
@@ -92,20 +94,22 @@ def load_pop_prefs(path=None):
             out['opacity'] = round(max(0.3, min(1.0, float(d.get('opacity', 0.92)))), 2)
         except (TypeError, ValueError):
             pass
-        rects = d.get('rects')
-        if isinstance(rects, dict):
-            for k, r in rects.items():
-                if k not in POP_SPECS or not isinstance(r, dict):
-                    continue
-                try:
-                    w = max(240, min(int(r['w']), 3840))
-                    h = max(220, min(int(r['h']), 2160))
-                    x = int(r['x'])
-                    y = int(r['y'])
-                    if -10000 < x < 20000 and -10000 < y < 20000:
-                        out['rects'][k] = {'x': x, 'y': y, 'w': w, 'h': h}
-                except (KeyError, TypeError, ValueError):
-                    pass
+        # v2 起统一小窗默认宽度并精简 SC/礼物高度，旧版过宽过高的尺寸不沿用
+        if d.get('v', 1) >= POP_PREFS_VERSION:
+            rects = d.get('rects')
+            if isinstance(rects, dict):
+                for k, r in rects.items():
+                    if k not in POP_SPECS or not isinstance(r, dict):
+                        continue
+                    try:
+                        w = max(200, min(int(r['w']), 3840))
+                        h = max(120, min(int(r['h']), 2160))
+                        x = int(r['x'])
+                        y = int(r['y'])
+                        if -10000 < x < 20000 and -10000 < y < 20000:
+                            out['rects'][k] = {'x': x, 'y': y, 'w': w, 'h': h}
+                    except (KeyError, TypeError, ValueError):
+                        pass
     except (OSError, ValueError, TypeError):
         pass
     return out
@@ -117,6 +121,7 @@ def save_pop_prefs(prefs, path=None):
         os.makedirs(os.path.dirname(p), exist_ok=True)
         with open(p, 'w', encoding='utf-8') as f:
             json.dump({
+                'v': POP_PREFS_VERSION,
                 'snap': bool(prefs.get('snap', True)),
                 'opacity': round(max(0.3, min(1.0, float(prefs.get('opacity', 0.92)))), 2),
                 'rects': prefs.get('rects') or {},
@@ -125,51 +130,128 @@ def save_pop_prefs(prefs, path=None):
         pass
 
 
-def snap_rect(rect, others, work_area=None, threshold=16):
-    """计算拖动小窗时的磁吸位置：靠近其他小窗边缘（贴边或对齐）或屏幕工作区边缘时自动吸附。
-    rect: (x, y, w, h)
-    others: [(x, y, w, h), ...]
+def get_frame_insets(hwnd, bounds):
+    """Win10/Win11 可调整大小窗口的左右底带约 7px 透明缩放阴影边框，用 DWM 拿到真实可见边框缩进 (l, t, r, b)。"""
+    if sys.platform != 'win32' or not hwnd:
+        return (0, 0, 0, 0)
+    try:
+        import ctypes
+        from ctypes import wintypes
+        rc = wintypes.RECT()
+        res = ctypes.windll.dwmapi.DwmGetWindowAttribute(
+            ctypes.c_void_p(hwnd), 9, ctypes.byref(rc), ctypes.sizeof(rc)  # DWMWA_EXTENDED_FRAME_BOUNDS
+        )
+        if res != 0:
+            return (0, 0, 0, 0)
+        bx, by, bw, bh = (int(v) for v in bounds)
+        il = max(0, min(24, int(rc.left) - bx))
+        it = max(0, min(24, int(rc.top) - by))
+        ir = max(0, min(24, (bx + bw) - int(rc.right)))
+        ib = max(0, min(24, (by + bh) - int(rc.bottom)))
+        return (il, it, ir, ib)
+    except Exception:
+        return (0, 0, 0, 0)
+
+
+def are_docked(r1, r2, tol=8):
+    """判断两个可见矩形是否已经贴边吸附在一起（上下贴边且横向重叠，或左右贴边且纵向重叠）。"""
+    x1, y1, w1, h1 = (int(v) for v in r1)
+    x2, y2, w2, h2 = (int(v) for v in r2)
+    ov_x = min(x1 + w1, x2 + w2) - max(x1, x2)
+    ov_y = min(y1 + h1, y2 + h2) - max(y1, y2)
+    touch_v = (abs((y1 + h1) - y2) <= tol or abs((y2 + h2) - y1) <= tol) and ov_x > 20
+    touch_h = (abs((x1 + w1) - x2) <= tol or abs((x2 + w2) - x1) <= tol) and ov_y > 20
+    return touch_v or touch_h
+
+
+def find_docked_group(seed_key, rects_by_key, tol=8):
+    """从 seed_key 出发找出所有已贴边吸附在一起的小窗（支持 2 个、3 个及以上联动拖动）。"""
+    if seed_key not in rects_by_key:
+        return set()
+    visited = {seed_key}
+    queue = [seed_key]
+    while queue:
+        cur = queue.pop(0)
+        rc = rects_by_key[cur]
+        for k, rk in rects_by_key.items():
+            if k not in visited and are_docked(rc, rk, tol=tol):
+                visited.add(k)
+                queue.append(k)
+    return visited
+
+
+def snap_group_rects(group_rects, others, work_area=None, threshold=16):
+    """计算整组联动小窗拖动结束后的磁吸偏移量 (dx, dy)。
+    group_rects: [(x, y, w, h), ...] 正在一起移动的窗口（可见矩形）
+    others: [(x, y, w, h), ...] 未参与本次拖动的其他小窗（可见矩形）
     work_area: (wx, wy, ww, wh) 或 None
-    返回 (new_x, new_y)。"""
+    返回 (dx, dy)。"""
+    best_dx, best_ax, best_xp = 0, threshold + 1, 2
+    best_dy, best_ay, best_yp = 0, threshold + 1, 2
+
+    def try_dx(delta, prio):
+        nonlocal best_dx, best_ax, best_xp
+        d = abs(delta)
+        if d <= threshold and (d < best_ax or (d == best_ax and prio < best_xp)):
+            best_dx, best_ax, best_xp = delta, d, prio
+
+    def try_dy(delta, prio):
+        nonlocal best_dy, best_ay, best_yp
+        d = abs(delta)
+        if d <= threshold and (d < best_ay or (d == best_ay and prio < best_yp)):
+            best_dy, best_ay, best_yp = delta, d, prio
+
+    for rect in (group_rects or ()):
+        x, y, w, h = (int(v) for v in rect)
+        L, R, T, B = x, x + w, y, y + h
+        for other in (others or ()):
+            ox, oy, ow, oh = (int(v) for v in other)
+            oL, oR, oT, oB = ox, ox + ow, oy, oy + oh
+            if B >= oT - threshold and T <= oB + threshold:
+                try_dx(oR - L, 0)          # 左边贴对方右边
+                try_dx(oL - R, 0)          # 右边贴对方左边
+                try_dx(oL - L, 0)          # 左边对齐
+                try_dx(oR - R, 0)          # 右边对齐
+            if R >= oL - threshold and L <= oR + threshold:
+                try_dy(oB - T, 0)          # 上边贴对方下边
+                try_dy(oT - B, 0)          # 下边贴对方上边
+                try_dy(oT - T, 0)          # 上边对齐
+                try_dy(oB - B, 0)          # 下边对齐
+        if work_area is not None:
+            wx, wy, ww, wh = (int(v) for v in work_area)
+            try_dx(wx - L, 1)
+            try_dx((wx + ww) - R, 1)
+            try_dy(wy - T, 1)
+            try_dy((wy + wh) - B, 1)
+
+    return best_dx, best_dy
+
+
+def snap_rect(rect, others, work_area=None, threshold=16):
+    """计算单个小窗的磁吸位置 (new_x, new_y)。"""
     x, y, w, h = (int(v) for v in rect)
-    L, R, T, B = x, x + w, y, y + h
-    best_x, best_dx, best_xp = x, threshold + 1, 2
-    best_y, best_dy, best_yp = y, threshold + 1, 2
+    dx, dy = snap_group_rects([(x, y, w, h)], others, work_area=work_area, threshold=threshold)
+    return x + dx, y + dy
 
-    def try_x(cand, dist, prio):
-        nonlocal best_x, best_dx, best_xp
-        if dist <= threshold and (dist < best_dx or (dist == best_dx and prio < best_xp)):
-            best_x, best_dx, best_xp = cand, dist, prio
 
-    def try_y(cand, dist, prio):
-        nonlocal best_y, best_dy, best_yp
-        if dist <= threshold and (dist < best_dy or (dist == best_dy and prio < best_yp)):
-            best_y, best_dy, best_yp = cand, dist, prio
-
-    for other in (others or ()):
-        ox, oy, ow, oh = (int(v) for v in other)
-        oL, oR, oT, oB = ox, ox + ow, oy, oy + oh
-        # 垂直方向有重叠或接近时，横向贴边 / 对齐
-        if B >= oT - threshold and T <= oB + threshold:
-            try_x(oR, abs(L - oR), 0)          # 左边贴对方右边
-            try_x(oL - w, abs(R - oL), 0)      # 右边贴对方左边
-            try_x(oL, abs(L - oL), 0)          # 左边对齐
-            try_x(oR - w, abs(R - oR), 0)      # 右边对齐
-        # 水平方向有重叠或接近时，纵向贴边 / 对齐
-        if R >= oL - threshold and L <= oR + threshold:
-            try_y(oB, abs(T - oB), 0)          # 上边贴对方下边
-            try_y(oT - h, abs(B - oT), 0)      # 下边贴对方上边
-            try_y(oT, abs(T - oT), 0)          # 上边对齐
-            try_y(oB - h, abs(B - oB), 0)      # 下边对齐
-
-    if work_area is not None:
-        wx, wy, ww, wh = (int(v) for v in work_area)
-        try_x(wx, abs(L - wx), 1)
-        try_x(wx + ww - w, abs(R - (wx + ww)), 1)
-        try_y(wy, abs(T - wy), 1)
-        try_y(wy + wh - h, abs(B - (wy + wh)), 1)
-
-    return best_x, best_y
+def stack_pop_rects(kinds, work_area=(0, 0, 1920, 1040), specs=None, bottom_inset=0, margin=24):
+    """为一组同宽小窗计算竖向无缝堆叠的初始位置，默认靠屏幕右侧居中排布。"""
+    sp = specs or POP_SPECS
+    wx, wy, ww, wh = (int(v) for v in work_area)
+    valid = [k for k in kinds if k in sp]
+    if not valid:
+        return {}
+    w = max(sp[k][1] for k in valid)
+    hs = [sp[k][2] for k in valid]
+    vis_total = sum(hs) - max(0, len(hs) - 1) * int(bottom_inset)
+    x = max(wx + 8, wx + ww - w - margin)
+    y = max(wy + 16, wy + (wh - vis_total) // 2)
+    out = {}
+    cur_y = y
+    for k, h in zip(valid, hs):
+        out[k] = {'x': x, 'y': cur_y, 'w': w, 'h': h}
+        cur_y += h - int(bottom_inset)
+    return out
 
 
 def carry_over_storage():
@@ -619,34 +701,119 @@ def show(url, title="雾幕", port=None, hidden=False, status=None, close_mode=N
         for p in _pops_alive().values():
             _eval(p, code)
 
-    def _remember_pop_rect(kind, f):
+    drag_ctx = {}
+    syncing_group = [False]
+    pending_stack = []
+    last_group = list(DEFAULT_POP_GROUP)
+
+    def _vis_rect_and_insets(p):
+        f = p.native
+        b = (int(f.Left), int(f.Top), int(f.Width), int(f.Height))
+        il, it, ir, ib = get_frame_insets(hwnd_of(p), b)
+        vis = (b[0] + il, b[1] + it, max(1, b[2] - il - ir), max(1, b[3] - it - ib))
+        return vis, (il, it, ir, ib)
+
+    def _remember_pop_rect(kind, f, save=True):
         try:
             from System.Windows.Forms import FormWindowState
             if box['pop_through'].get(kind) or f.WindowState != FormWindowState.Normal:
                 return
             w, h, x, y = int(f.Width), int(f.Height), int(f.Left), int(f.Top)
-            if w >= 240 and h >= 220 and -10000 < x < 20000 and -10000 < y < 20000:
+            if w >= 200 and h >= 120 and -10000 < x < 20000 and -10000 < y < 20000:
                 pop_prefs['rects'][kind] = {'x': x, 'y': y, 'w': w, 'h': h}
-                save_pop_prefs(pop_prefs)
+                if save:
+                    save_pop_prefs(pop_prefs)
         except Exception:
             pass
 
-    def _snap_pop_window(kind, p):
+    def _on_pop_resize_begin(kind, p):
+        try:
+            from System.Windows.Forms import Control, FormWindowState, Keys
+            f = p.native
+            if f.WindowState != FormWindowState.Normal:
+                return
+            detach = bool(Control.ModifierKeys & Keys.Shift)
+            followers = {}
+            if box['pop_snap'] and not detach and not box['pop_through'].get(kind):
+                alive = _pops_alive()
+                vis_map = {}
+                for ok, op in alive.items():
+                    try:
+                        of = op.native
+                        if of.Visible and of.WindowState == FormWindowState.Normal and not box['pop_through'].get(ok):
+                            vis_map[ok], _ = _vis_rect_and_insets(op)
+                    except Exception:
+                        pass
+                grp = find_docked_group(kind, vis_map, tol=10) - {kind}
+                for fk in grp:
+                    fp = alive.get(fk)
+                    if fp is not None:
+                        try:
+                            ff = fp.native
+                            followers[fk] = (fp, int(ff.Left), int(ff.Top))
+                        except Exception:
+                            pass
+            drag_ctx[kind] = {
+                'x': int(f.Left), 'y': int(f.Top),
+                'w': int(f.Width), 'h': int(f.Height),
+                'followers': followers,
+            }
+        except Exception:
+            pass
+
+    def _on_pop_location_changed(kind, p):
+        if syncing_group[0]:
+            return
+        ctx = drag_ctx.get(kind)
+        if not ctx or not ctx['followers']:
+            return
+        try:
+            from System.Drawing import Point
+            f = p.native
+            # 只有平移时带着贴合的小窗一起走；拉伸改大小时不连带移动
+            if int(f.Width) != ctx['w'] or int(f.Height) != ctx['h']:
+                return
+            dx = int(f.Left) - ctx['x']
+            dy = int(f.Top) - ctx['y']
+            syncing_group[0] = True
+            try:
+                for fk, (fp, fx0, fy0) in list(ctx['followers'].items()):
+                    try:
+                        fp.native.Location = Point(fx0 + dx, fy0 + dy)
+                    except Exception:
+                        pass
+            finally:
+                syncing_group[0] = False
+        except Exception:
+            pass
+
+    def _on_pop_resize_end(kind, p):
+        ctx = drag_ctx.pop(kind, None)
         try:
             from System.Drawing import Point
             from System.Windows.Forms import FormWindowState, Screen
             f = p.native
+            if f.WindowState == FormWindowState.Maximized:
+                f.WindowState = FormWindowState.Normal
             if f.WindowState != FormWindowState.Normal:
                 return
-            if box['pop_snap'] and not box['pop_through'].get(kind):
-                others = []
-                for ok, op in _pops_alive().items():
-                    if ok == kind:
-                        continue
+            alive = _pops_alive()
+            moved = ctx is None or (int(f.Width) == ctx['w'] and int(f.Height) == ctx['h'])
+            followers = ctx['followers'] if (ctx and moved) else {}
+            if box['pop_snap'] and not box['pop_through'].get(kind) and moved:
+                moving_keys = {kind} | set(followers.keys())
+                group_vis = []
+                other_vis = []
+                for ok, op in alive.items():
                     try:
                         of = op.native
-                        if of.Visible and of.WindowState == FormWindowState.Normal:
-                            others.append((int(of.Left), int(of.Top), int(of.Width), int(of.Height)))
+                        if not of.Visible or of.WindowState != FormWindowState.Normal or box['pop_through'].get(ok):
+                            continue
+                        vr, _ = _vis_rect_and_insets(op)
+                        if ok in moving_keys:
+                            group_vis.append(vr)
+                        else:
+                            other_vis.append(vr)
                     except Exception:
                         pass
                 wa = None
@@ -655,13 +822,78 @@ def show(url, title="雾幕", port=None, hidden=False, status=None, close_mode=N
                     wa = (int(r.Left), int(r.Top), int(r.Width), int(r.Height))
                 except Exception:
                     pass
-                cur = (int(f.Left), int(f.Top), int(f.Width), int(f.Height))
-                nx, ny = snap_rect(cur, others, wa, threshold=16)
-                if (nx, ny) != (cur[0], cur[1]):
-                    f.Location = Point(int(nx), int(ny))
-            _remember_pop_rect(kind, f)
+                sdx, sdy = snap_group_rects(group_vis, other_vis, wa, threshold=18)
+                if sdx or sdy:
+                    syncing_group[0] = True
+                    try:
+                        f.Location = Point(int(f.Left) + sdx, int(f.Top) + sdy)
+                        for fk, (fp, _, _) in followers.items():
+                            try:
+                                ff = fp.native
+                                ff.Location = Point(int(ff.Left) + sdx, int(ff.Top) + sdy)
+                            except Exception:
+                                pass
+                    finally:
+                        syncing_group[0] = False
+            _remember_pop_rect(kind, f, save=False)
+            for fk, (fp, _, _) in followers.items():
+                try:
+                    _remember_pop_rect(fk, fp.native, save=False)
+                except Exception:
+                    pass
+            save_pop_prefs(pop_prefs)
         except Exception as ex:
             log(f'小窗吸附出错：{ex}')
+
+    def _on_pop_size_changed(kind, p):
+        """兜底防止小窗被系统拖顶一键全屏 / 最大化"""
+        try:
+            from System.Windows.Forms import FormWindowState
+            f = p.native
+            if f.WindowState == FormWindowState.Maximized:
+                f.WindowState = FormWindowState.Normal
+        except Exception:
+            pass
+
+    def _flush_pending_stack():
+        """首次同组弹出 SC / 礼物 / 弹幕后，用真实的 DWM 边框缩进把它们精准无缝贴齐"""
+        if not pending_stack:
+            return
+        alive = _pops_alive()
+        if not all(k in alive and k in box['pop_hooked'] for k in pending_stack):
+            return
+        order = list(pending_stack)
+        pending_stack.clear()
+        first_p = alive.get(order[0])
+        if first_p is None:
+            return
+
+        def do_align():
+            try:
+                from System.Drawing import Point
+                syncing_group[0] = True
+                try:
+                    f0 = first_p.native
+                    vis0, ins0 = _vis_rect_and_insets(first_p)
+                    base_x = int(f0.Left)
+                    cur_vis_y = vis0[1] + vis0[3]
+                    _remember_pop_rect(order[0], f0, save=False)
+                    for k in order[1:]:
+                        pk = alive.get(k)
+                        if pk is None:
+                            continue
+                        fk = pk.native
+                        _, insk = _vis_rect_and_insets(pk)
+                        fk.Location = Point(base_x, int(cur_vis_y - insk[1]))
+                        vk, _ = _vis_rect_and_insets(pk)
+                        cur_vis_y = vk[1] + vk[3]
+                        _remember_pop_rect(k, fk, save=False)
+                    save_pop_prefs(pop_prefs)
+                finally:
+                    syncing_group[0] = False
+            except Exception:
+                pass
+        _ui(first_p, do_align)
 
     def _apply_pop_mode(kind, p, through):
         box['pop_through'][kind] = bool(through)
@@ -674,6 +906,7 @@ def show(url, title="雾幕", port=None, hidden=False, status=None, close_mode=N
                 if through:
                     _remember_pop_rect(kind, f)
                 f.TopMost = True
+                f.MaximizeBox = False
                 f.FormBorderStyle = getattr(FormBorderStyle, 'None') if through else FormBorderStyle.Sizable
                 f.ShowInTaskbar = not through
                 f.Opacity = op
@@ -692,11 +925,15 @@ def show(url, title="雾幕", port=None, hidden=False, status=None, close_mode=N
                 f = p.native
                 f.Icon = Icon(icon_path())
                 f.TopMost = True
+                f.MaximizeBox = False  # 禁止拖到屏幕最顶部触发 Windows 全屏最大化
                 f.Opacity = max(0.3, min(1.0, float(box['pop_opacity'].get(kind, box['default_pop_opacity']))))
                 apply_titlebar_theme(hwnd_of(p), box['dark'], box['bg'])
                 if kind not in box['pop_hooked']:
                     box['pop_hooked'].add(kind)
-                    f.ResizeEnd += lambda s, e, _k=kind, _p=p: _snap_pop_window(_k, _p)
+                    f.ResizeBegin += lambda s, e, _k=kind, _p=p: _on_pop_resize_begin(_k, _p)
+                    f.LocationChanged += lambda s, e, _k=kind, _p=p: _on_pop_location_changed(_k, _p)
+                    f.ResizeEnd += lambda s, e, _k=kind, _p=p: _on_pop_resize_end(_k, _p)
+                    f.SizeChanged += lambda s, e, _k=kind, _p=p: _on_pop_size_changed(_k, _p)
             except Exception:
                 pass
             try:
@@ -705,41 +942,48 @@ def show(url, title="雾幕", port=None, hidden=False, status=None, close_mode=N
                     _configure_webview_settings(core)
             except Exception:
                 pass
+            _flush_pending_stack()
         _ui(p, do_init)
 
-    def _open_or_toggle_pop(kind='dm', toggle=False):
+    def _primary_work_area():
+        try:
+            from System.Windows.Forms import Screen
+            r = Screen.PrimaryScreen.WorkingArea
+            return (int(r.Left), int(r.Top), int(r.Width), int(r.Height))
+        except Exception:
+            return (0, 0, 1920, 1040)
+
+    def _open_single_pop(kind='dm', preset=None):
         k = kind if kind in POP_SPECS else 'dm'
         alive = _pops_alive()
         p = alive.get(k)
         if p is not None:
-            if toggle:
-                try:
-                    p.destroy()
-                except Exception:
-                    pass
-                box['pops'].pop(k, None)
-                box['pop_through'].pop(k, None)
-                box['pop_opacity'].pop(k, None)
-                box['pop_hooked'].discard(k)
-                _push_desktop_state()
-                return False
             _ui(p, lambda: (p.native.Show(), p.native.Activate()))
             return True
         ttl, def_w, def_h = POP_SPECS[k]
-        saved = pop_prefs['rects'].get(k)
+        saved = preset or pop_prefs['rects'].get(k)
         w = saved['w'] if saved else def_w
         h = saved['h'] if saved else def_h
         x = saved['x'] if saved else None
         y = saved['y'] if saved else None
-        # 没有存过位置且已经有其他小窗开着时，贴在旁边打开（方便直接吸附排列）
+        # 没有存过位置且已经有其他小窗开着时，紧贴着它下方/右侧同宽打开
         if x is None and alive:
             try:
-                ref = next(iter(alive.values())).native
-                x = int(ref.Left) + int(ref.Width)
-                y = int(ref.Top)
+                ref_p = next(iter(alive.values()))
+                rf = ref_p.native
+                w = max(200, int(rf.Width))
+                vis, ins = _vis_rect_and_insets(ref_p)
+                wa = _primary_work_area()
+                below_y = vis[1] + vis[3] - ins[1]
+                if below_y + h <= wa[1] + wa[3]:
+                    x = int(rf.Left)
+                    y = below_y
+                else:
+                    x = vis[0] + vis[2] - ins[0]
+                    y = int(rf.Top)
             except Exception:
                 x, y = None, None
-        kw = {'width': w, 'height': h, 'min_size': (240, 220),
+        kw = {'width': w, 'height': h, 'min_size': (200, 120),
               'on_top': True, 'background_color': box['bg'], 'text_select': True, 'js_api': api}
         if x is not None and y is not None:
             kw['x'] = x
@@ -752,6 +996,7 @@ def show(url, title="雾幕", port=None, hidden=False, status=None, close_mode=N
             p.events.loaded += lambda _k=k, _p=p: (_hook_pop(_k, _p), _push_desktop_state())
             p.events.closing += lambda _k=k, _p=p: _ui(_p, lambda: _remember_pop_rect(_k, _p.native))
             def _on_closed(_k=k):
+                drag_ctx.pop(_k, None)
                 box['pops'].pop(_k, None)
                 box['pop_through'].pop(_k, None)
                 box['pop_opacity'].pop(_k, None)
@@ -763,13 +1008,62 @@ def show(url, title="雾幕", port=None, hidden=False, status=None, close_mode=N
         _push_desktop_state()
         return True
 
+    def _open_pop_group(kinds=None):
+        seq = []
+        for k in (kinds or DEFAULT_POP_GROUP):
+            if k in POP_SPECS and k not in seq:
+                seq.append(k)
+        if not seq:
+            seq = list(DEFAULT_POP_GROUP)
+        last_group[:] = seq
+        alive = _pops_alive()
+        missing = [k for k in seq if k not in alive]
+        if not missing:
+            for k in seq:
+                pk = alive.get(k)
+                if pk is not None:
+                    _ui(pk, lambda _p=pk: (_p.native.Show(), _p.native.Activate()))
+            return True
+        unsaved = [k for k in missing if k not in pop_prefs['rects']]
+        presets = {}
+        if unsaved and len(unsaved) == len(seq):
+            wa = _primary_work_area()
+            presets = stack_pop_rects(seq, work_area=wa, bottom_inset=7 if sys.platform == 'win32' else 0)
+            pending_stack[:] = list(seq)
+        for k in seq:
+            _open_single_pop(k, preset=presets.get(k))
+        return True
+
+    def _toggle_pop_group():
+        alive = _pops_alive()
+        if alive:
+            for k, p in list(alive.items()):
+                try:
+                    _remember_pop_rect(k, p.native, save=False)
+                except Exception:
+                    pass
+                try:
+                    p.destroy()
+                except Exception:
+                    pass
+            save_pop_prefs(pop_prefs)
+            box['pops'].clear()
+            box['pop_through'].clear()
+            box['pop_opacity'].clear()
+            box['pop_hooked'].clear()
+            drag_ctx.clear()
+            pending_stack.clear()
+            _push_desktop_state()
+            return False
+        return _open_pop_group(last_group)
+
     def _toggle_pop_through(kind=''):
         alive = _pops_alive()
         if not alive:
-            _open_or_toggle_pop(kind or 'dm', toggle=False)
+            _open_pop_group(last_group)
             t = box['tray']
             if t is not None:
-                t.ui(lambda: t.balloon('已打开悬浮弹幕小窗', '再按一次 Ctrl+Alt+T 开启游戏鼠标穿透', 4))
+                t.ui(lambda: t.balloon('已打开悬浮小窗', '再按一次 Ctrl+Alt+T 开启游戏鼠标穿透', 4))
             return False
         if kind and kind in alive:
             nxt = not box['pop_through'].get(kind, False)
@@ -794,7 +1088,11 @@ def show(url, title="雾幕", port=None, hidden=False, status=None, close_mode=N
 
         def popout(self, kind='dm'):
             """悬浮小窗：在雾幕里开一个浮在最上面的透明/穿透小窗（dm/gift/sc/giftsc/users/req/enter）"""
-            return _open_or_toggle_pop(kind or 'dm', toggle=False)
+            return _open_single_pop(kind or 'dm')
+
+        def popout_group(self, kinds=None):
+            """同宽成组打开多个悬浮小窗（默认 SC + 礼物 + 弹幕，已无缝贴合在一起）"""
+            return _open_pop_group(kinds)
 
         def close_popout(self, kind='dm'):
             alive = _pops_alive()
@@ -884,7 +1182,7 @@ def show(url, title="雾幕", port=None, hidden=False, status=None, close_mode=N
 
     def handle_hotkey(action):
         if action == 'pop_toggle':
-            _open_or_toggle_pop(toggle=True)
+            _toggle_pop_group()
         elif action == 'pop_through':
             _toggle_pop_through()
         elif action in ('music_next', 'tts_toggle'):
@@ -941,7 +1239,7 @@ def show(url, title="雾幕", port=None, hidden=False, status=None, close_mode=N
             import tray
             hk_cur = box['hotkeys'].bindings if box['hotkeys'] is not None else load_hotkeys()
             t = tray.Tray(win, title, icon_path(), actions={
-                'pop_toggle': lambda: _open_or_toggle_pop(toggle=False),
+                'pop_toggle': lambda: _open_pop_group(last_group),
                 'pop_through': _toggle_pop_through,
                 'music_next': lambda: handle_hotkey('music_next'),
                 'tts_toggle': lambda: handle_hotkey('tts_toggle'),

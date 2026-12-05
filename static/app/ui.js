@@ -29,9 +29,18 @@ $('workmode').addEventListener('change', drawWorkMode);
 document.addEventListener('click', e => { if (!e.target.closest('.wmode')) wmOpen(false); });
 addEventListener('keydown', e => { if (e.key === 'Escape') wmOpen(false); });
 setTimeout(drawWorkMode, 0);  // workbench.js 读完上次的模式之后再画
-/* ---------- 悬浮小窗：支持弹幕 / 礼物 / SC / 礼物+SC / 观众 / 点歌 / 进房多窗独立弹出、吸附、合并 ---------- */
-const POP_SIZES = { dm: [400, 640], gift: [360, 520], sc: [360, 480], giftsc: [380, 640], users: [340, 540], req: [380, 540], enter: [320, 420] };
-const POP_TITLES = { dm: '弹幕小窗', gift: '礼物小窗', sc: 'SC 小窗', giftsc: '礼物与 SC 小窗', users: '观众小窗', req: '点歌小窗', enter: '进房小窗' };
+/* ---------- 悬浮小窗：支持弹幕 / 礼物 / SC / 礼物+SC / 观众 / 点歌 / 进房多窗独立弹出、吸附联动、合并 ---------- */
+const POP_SIZES = { dm: [360, 400], sc: [360, 175], gift: [360, 200], giftsc: [360, 310], users: [360, 360], req: [360, 380], enter: [360, 220] };
+const POP_TITLES = { dm: '弹幕', gift: '礼物', sc: 'SC', giftsc: 'SC 与礼物', users: '观众', req: '点歌', enter: '进房' };
+function defaultPopGroup() {
+  if (popMerge.dmGift && popMerge.dmSc) return ['dm'];
+  if (popMerge.giftSc) return ['giftsc', 'dm'];
+  const list = [];
+  if (!popMerge.dmSc) list.push('sc');
+  if (!popMerge.dmGift) list.push('gift');
+  list.push('dm');
+  return list;
+}
 // 按钮在弹幕面板的标题栏里，面板搬进画中画后按 id 在主页面找不到它，先记下来
 const popBtn = document.getElementById('dmpop');
 function syncPop() {
@@ -45,11 +54,19 @@ async function openPop(kind = 'dm') {
   let target = POP_KINDS.has(kind) ? kind : 'dm';
   if ((target === 'gift' || target === 'sc') && popMerge.giftSc) target = 'giftsc';
   if (target === 'dm' && pipWin) { popBack(); return; }
-  if (window.pywebview?.api?.popout) { window.pywebview.api.popout(target); return; }  // 雾幕软件窗口里：开雾幕自己的小窗
-  const [w, h] = POP_SIZES[target] || [400, 640];
+  if (window.pywebview?.api?.popout) {
+    // 点弹幕小窗按钮时默认把 SC + 礼物 + 弹幕同宽一起打开（按合并开关自动精简）
+    if (target === 'dm' && window.pywebview.api.popout_group) {
+      window.pywebview.api.popout_group(defaultPopGroup());
+      return;
+    }
+    window.pywebview.api.popout(target);
+    return;
+  }
+  const [w, h] = POP_SIZES[target] || [360, 400];
   const fallback = () => window.open(`${location.pathname}?pop=${target}`, `xwpop_${target}`, `width=${w},height=${h}`);
   if (target !== 'dm' || !window.documentPictureInPicture) { fallback(); return; }
-  try { pipWin = await documentPictureInPicture.requestWindow({ width: 400, height: 620 }); } catch { pipWin = null; fallback(); return; }
+  try { pipWin = await documentPictureInPicture.requestWindow({ width: 360, height: 420 }); } catch { pipWin = null; fallback(); return; }
   const d = pipWin.document, p = $('p-dm');
   d.title = '💬 弹幕';
   document.querySelectorAll('style, link[rel=stylesheet]').forEach(s => { const c = s.cloneNode(true); if (s.href) c.href = s.href; d.head.appendChild(c); });
@@ -698,7 +715,7 @@ window.onDesktopState = st => {
   const snapBtn = $('popsnap');
   if (snapBtn) {
     snapBtn.classList.toggle('on', desktopPopSnap);
-    snapBtn.title = desktopPopSnap ? '已开启多小窗自动吸附（点一下关闭）' : '已关闭小窗吸附（点一下开启）';
+    snapBtn.title = desktopPopSnap ? '已开启吸附联动：贴合的小窗会一起拖动，按住 Shift 可单独拆开（点一下关闭）' : '已关闭小窗吸附（点一下开启）';
   }
   const openKinds = new Set(Array.isArray(st.pop_kinds) ? st.pop_kinds : []);
   document.querySelectorAll('[data-popout]').forEach(b => {
@@ -796,15 +813,16 @@ if (APPWIN) {
     if (sel) items.push(['复制', () => navigator.clipboard?.writeText(sel).then(() => note('已复制'))]);
     if (!POP && window.pywebview?.api?.set_topmost) items.push([desktopTopmost ? '取消窗口置顶' : '窗口置顶', () => window.pywebview.api.set_topmost(!desktopTopmost)]);
     if (!POP && window.pywebview?.api?.popout) {
-      items.push(['悬浮弹幕小窗', () => window.pywebview.api.popout('dm')]);
-      items.push(['悬浮礼物 + SC 合并小窗', () => window.pywebview.api.popout('giftsc')]);
-      items.push(['悬浮礼物小窗', () => window.pywebview.api.popout('gift')]);
-      items.push(['悬浮 SC 小窗', () => window.pywebview.api.popout('sc')]);
-      items.push(['悬浮观众小窗', () => window.pywebview.api.popout('users')]);
-      items.push(['悬浮点歌小窗', () => window.pywebview.api.popout('req')]);
+      if (window.pywebview.api.popout_group) items.push(['一键打开 SC + 礼物 + 弹幕小窗', () => window.pywebview.api.popout_group(defaultPopGroup())]);
+      items.push(['仅打开弹幕小窗', () => window.pywebview.api.popout('dm')]);
+      items.push(['礼物 + SC 合并小窗', () => window.pywebview.api.popout('giftsc')]);
+      items.push(['单独礼物小窗', () => window.pywebview.api.popout('gift')]);
+      items.push(['单独 SC 小窗', () => window.pywebview.api.popout('sc')]);
+      items.push(['观众小窗', () => window.pywebview.api.popout('users')]);
+      items.push(['点歌小窗', () => window.pywebview.api.popout('req')]);
     }
     if (POP && window.pywebview?.api?.toggle_pop_through) items.push(['切换鼠标穿透 (Ctrl+Alt+T)', () => window.pywebview.api.toggle_pop_through(POP_KIND)]);
-    if (POP && window.pywebview?.api?.set_pop_snap) items.push([desktopPopSnap ? '关闭多小窗吸附' : '开启多小窗吸附', () => window.pywebview.api.set_pop_snap(!desktopPopSnap)]);
+    if (POP && window.pywebview?.api?.set_pop_snap) items.push([desktopPopSnap ? '关闭多小窗吸附联动' : '开启多小窗吸附联动', () => window.pywebview.api.set_pop_snap(!desktopPopSnap)]);
     items.push(['设置', () => openSettings()]);
     items.push(['重新加载界面', () => location.reload()]);
     cm = document.createElement('div');

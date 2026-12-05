@@ -1486,18 +1486,19 @@ body.touring #spot { transition: opacity .3s, left .2s, top .2s, width .2s, heig
 /* 2026-11-21 手机（窄于 700px）：以前几栏竖着排成一长页，手指一划先滚整页，弹幕栏划不动 —— 改成一次只看一栏、占满屏幕，
    底下一排按钮切换（跟手机 App 一样）；整页不滚，只有栏里面滚，划到头也不会带着整页跑 */
 #mtabs { display: none; }
+body.pop #mtabs { display: none !important; }
 @media (max-width: 700px) {
-  html, body { height: 100%; overflow: hidden; }
-  .app { height: 100dvh; padding: 8px 8px calc(64px + env(safe-area-inset-bottom)); gap: 8px; }
-  .main { flex: 1 1 auto; min-height: 0; display: flex !important; flex-direction: column; gap: 0; }
-  .main > .colw { display: contents !important; }
-  .main .vsplit, .main .hsplit { display: none !important; }
-  .main .panel { display: none !important; height: auto !important; flex: 1 1 auto !important; min-height: 0; }
-  .main .panel.mon { display: flex !important; }
-  .panel > header { cursor: auto; }
-  .panel .ptools, .panel .pgear + .phelp { display: none !important; }
+  body:not(.pop) { height: 100%; overflow: hidden; }
+  body:not(.pop) .app { height: 100dvh; padding: 8px 8px calc(64px + env(safe-area-inset-bottom)); gap: 8px; }
+  body:not(.pop) .main { flex: 1 1 auto; min-height: 0; display: flex !important; flex-direction: column; gap: 0; }
+  body:not(.pop) .main > .colw { display: contents !important; }
+  body:not(.pop) .main .vsplit, body:not(.pop) .main .hsplit { display: none !important; }
+  body:not(.pop) .main .panel { display: none !important; height: auto !important; flex: 1 1 auto !important; min-height: 0; }
+  body:not(.pop) .main .panel.mon { display: flex !important; }
+  body:not(.pop) .panel > header { cursor: auto; }
+  body:not(.pop) .panel .ptools, body:not(.pop) .panel .pgear + .phelp { display: none !important; }
   #dmlist, .panel .list, .panel [id$="list"] { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
-  #mtabs { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; gap: 2px; padding: 4px 6px calc(4px + env(safe-area-inset-bottom)); background: var(--sheet); border-top: 1px solid var(--line); box-shadow: 0 -4px 16px rgba(0, 0, 0, .08); }
+  body:not(.pop) #mtabs { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; gap: 2px; padding: 4px 6px calc(4px + env(safe-area-inset-bottom)); background: var(--sheet); border-top: 1px solid var(--line); box-shadow: 0 -4px 16px rgba(0, 0, 0, .08); }
   #mtabs button { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 5px 0 3px; border: 0; border-radius: 10px; background: none; color: var(--ink3); font-size: 11px; position: relative; }
   #mtabs button svg.ic { width: 20px; height: 20px; }
   #mtabs button.on { color: var(--mist-d); font-weight: 700; background: var(--chip); }
@@ -1652,19 +1653,27 @@ body.touring #spot { transition: opacity .3s, left .2s, top .2s, width .2s, heig
 .trimp select { max-width: 100%; }
 #trainbox [hidden], #evbox [hidden], #databox [hidden] { display: none !important; }  /* .chips 的 display 会盖掉 hidden */
 /* 桌面客户端增强：多悬浮小窗顶栏（合并开关、透明度滑块标注、磁吸吸附、游戏穿透） */
-#popbar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 5px 8px; border-bottom: 1px solid var(--line-soft); background: color-mix(in srgb, var(--card) 86%, transparent); flex: none; }
+#popbar { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; padding: 3px 6px; border-bottom: 1px solid var(--line-soft); background: color-mix(in srgb, var(--card) 86%, transparent); flex: none; }
 #popbar[hidden] { display: none !important; }
-.popmerge { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; }
-.popkindlbl { font-size: 12px; font-weight: 600; color: var(--ink2); padding: 0 2px; }
-.popchip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 999px; border: 1px solid var(--line); background: var(--input); color: var(--ink2); font-size: 11.5px; cursor: pointer; user-select: none; transition: border-color .15s, background .15s, color .15s; }
-.popchip input { width: 12px; height: 12px; margin: 0; accent-color: var(--mist-d); cursor: pointer; }
+.popmerge { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.popkindlbl { font-size: 11.5px; font-weight: 600; color: var(--ink2); padding: 0 2px; }
+.popchip { display: inline-flex; align-items: center; gap: 3px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--line); background: var(--input); color: var(--ink2); font-size: 11px; cursor: pointer; user-select: none; transition: border-color .15s, background .15s, color .15s; }
+.popchip input { width: 11px; height: 11px; margin: 0; accent-color: var(--mist-d); cursor: pointer; }
 .popchip:has(input:checked) { border-color: color-mix(in srgb, var(--mist) 55%, var(--line)); background: var(--chip); color: var(--mist-d); font-weight: 600; }
-.popctl { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; flex-wrap: wrap; }
+.popctl { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; flex-wrap: wrap; }
 .popctl[hidden] { display: none !important; }
-.popopw { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--ink2); user-select: none; }
+.popopw { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--ink2); user-select: none; }
 .poplbl { white-space: nowrap; }
-.popctl input[type=range] { width: 64px; height: 18px; accent-color: var(--mist); cursor: pointer; }
+.popctl input[type=range] { width: 52px; height: 16px; accent-color: var(--mist); cursor: pointer; }
+.popctl .btn.sm { padding: 1px 6px; font-size: 11px; }
 .popctl .btn.on { background: var(--chip); color: var(--mist-d); border-color: color-mix(in srgb, var(--mist) 55%, var(--line)); }
+body.pop { height: 100%; overflow: hidden; }
+body.pop .app { height: 100vh; padding: 0 !important; gap: 0 !important; }
+body.pop .panel > header { padding: 4px 8px; min-height: 26px; gap: 4px; }
+body.pop .panel > header .ttl { font-size: 12px; }
+body.pop .panel > header .ttl svg.ic { width: 13px; height: 13px; }
+body.pop .empty { padding: 14px 10px; font-size: 12px; }
+body.pop .empty::before { display: none; }
 body.pop.pop-through #popbar, body.pop.pop-through .panel > header { display: none !important; }
 body.pop.pop-through { background: transparent; }
 /* 弹幕小窗内混排的礼物 / 上舰 / SC 条目 */
