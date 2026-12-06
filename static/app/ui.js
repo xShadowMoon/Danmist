@@ -382,7 +382,7 @@ function xroomMenu() {
   const m = $('xroommenu'), a = xrList(), adm = !!S.admin && !S.host;
   // 2026-11-26 用户：做大一点，在这里就能选平台。每个房间前面标平台；新加的先选平台再填房间号
   const plats = XR_PLATS.filter(([k]) => k !== 'douyin' || S.platforms?.douyin);
-  m.innerHTML = `<div class="xrhead">切换直播间</div><button data-xr="0"${!SIDE_ROOM ? ' class="on"' : ''}>${icon('mic')}<span class="xrn">${esc(mainName())}</span>${S.main_plat && S.main_plat !== 'bili' ? platTag(S.main_plat) : '<span class="tag plat p-bili">B 站</span>'}<small>${S.room?.room_real || ''}</small></button>`
+  m.innerHTML = `<div class="xrhead"><span>切换直播间</span>${adm ? `<button type="button" class="xrset" id="xrset" title="打开房间与跨平台设置">${icon('gear')} 房间设置</button>` : ''}</div><button data-xr="0"${!SIDE_ROOM ? ' class="on"' : ''}>${icon('mic')}<span class="xrn">${esc(mainName())}</span>${S.main_plat && S.main_plat !== 'bili' ? platTag(S.main_plat) : '<span class="tag plat p-bili">B 站</span>'}<small>${S.room?.room_real || ''}</small></button>`
     + a.map(x => `<div class="xrrow"><button data-xr="${esc(xrKey(x))}"${SIDE_ROOM === xrKey(x) || String(S.side?.room) === xrKey(x) ? ' class="on"' : ''}>${icon('tv')}<span class="xrn">${esc(x.name)}</span>${x.plat ? platTag(x.plat) : '<span class="tag plat p-bili">B 站</span>'}<small>${x.room}</small></button>${adm ? `<button class="xrdel" data-xrdel="${esc(xrKey(x))}" title="从名单里删掉">${icon('close')}</button>` : ''}</div>`).join('')
     + (S.admin ? `<div class="xrnew"><select id="xrplat" title="哪个平台">${plats.map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select><input id="xrinput" inputmode="numeric" placeholder="房间号" maxlength="20"><button class="btn sm" id="xrgo" title="只是自己看一下，不加进名单">看</button>${adm ? `<button class="btn sm" id="xradd" title="加进名单，普通链接也能切过去"${a.length >= XR_MAX ? ' disabled' : ''}>加到名单</button>` : ''}</div>`
       + `<div class="xrtip">抖音填 live.douyin.com/ 后面的数字；斗鱼、虎牙填房间号</div>` : '')
@@ -394,6 +394,7 @@ function xroomMenu() {
 $('xroombtn').onclick = e => { e.stopPropagation(); if ($('xroommenu').hidden) xroomMenu(); else $('xroommenu').hidden = true; };
 $('xroommenu').addEventListener('click', e => {
   e.stopPropagation();
+  if (e.target.closest('#xrset')) { $('xroommenu').hidden = true; openSettings('room'); return; }
   const d = e.target.closest('[data-xrdel]');
   if (d) return xrSend(S.xrooms?.open, xrList().filter(x => xrKey(x) !== d.dataset.xrdel));
   const b = e.target.closest('[data-xr]');

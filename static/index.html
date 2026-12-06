@@ -590,7 +590,7 @@ type 有：dm 弹幕、gift 礼物、sc 醒目留言、guard 上舰、enter 进�
         <div class="opt r dkapp-only" title="点窗口右上角的 ✕ 时：缩到右下角托盘（弹幕、朗读、点歌照常），还是直接退出雾幕"><span>关窗口时</span><div class="ctl"><span class="seg" id="dkclose"><button type="button" data-val="ask">每次问</button><button type="button" data-val="tray">缩到托盘</button><button type="button" data-val="quit">直接退出</button></span></div><span></span></div>
         <div class="opt r dkapp-only" title="开电脑后雾幕自己打开，缩在右下角托盘里，不弹窗口"><span>开机自启</span><div class="ctl"><label class="switch"><input type="checkbox" id="dkauto"><i></i></label></div><span></span></div>
         <div class="opt r dkapp-only" title="开启后，多个悬浮小窗会自动合为一个整体窗口一起拖动；关闭后各自拆为独立窗口"><span>小窗连锁合体</span><div class="ctl"><label class="switch"><input type="checkbox" id="dksnap" checked><i></i></label></div><span></span></div>
-        <div class="chips"><button class="btn sm" id="dkcheck" title="检查有没有新版本">检查更新</button><button class="btn sm" id="dkshortcut" title="桌面上没有「雾幕」的话，点这个建一个"><i class="ic" data-ic="download"></i> 建桌面快捷方式</button><span class="mtip" id="dkver"></span></div>
+        <div class="chips"><button class="btn sm" id="dkcheck" title="检查有没有新版本">检查更新</button><a class="btn sm" href="https://github.com/xShadowMoon/Danmist/releases" target="_blank" rel="noopener" title="前往 GitHub 查看完整更新日志与安装包">更新日志 ↗</a><button class="btn sm" id="dkshortcut" title="桌面上没有「雾幕」的话，点这个建一个"><i class="ic" data-ic="download"></i> 建桌面快捷方式</button><span class="mtip" id="dkver"></span></div>
         <details class="sfold dkapp-only" style="margin-top:8px"><summary>全局快捷键与安装目录<small>打游戏切屏控制、打开程序/存档文件夹</small></summary>
           <div class="opt r dkapp-only" title="点击按键框后直接按下新的组合键即可修改，立即生效"><span>全局快捷键</span><div class="ctl"><div id="dkhklist" class="dkhk-edit"></div><div class="chips" style="padding:4px 0 0"><button type="button" class="btn sm" id="dkhkreset">恢复默认快捷键</button><span class="mtip" id="dkhktip"></span></div></div><span></span></div>
           <div class="dkdir"><span>程序目录</span><code id="dkapp"></code><button class="btn sm" data-opendir="app">打开</button></div>
@@ -601,7 +601,7 @@ type 有：dm 弹幕、gift 礼物、sc 醒目留言、guard 上舰、enter 进�
         <div class="chips"><button class="btn" id="touropen" title="再看一遍新手引导"><i class="ic" data-ic="book"></i> 引导</button><button class="btn" id="layoutopen"><i class="ic" data-ic="grid"></i> 布局</button><a class="btn" href="obs-setup" target="_blank"><i class="ic" data-ic="video"></i> OBS 弹幕</a><button class="btn" id="pwabtn" title="把雾幕装成独立窗口应用"><i class="ic" data-ic="download"></i> 装到桌面</button></div>
       </fieldset>
       <fieldset><legend>关于</legend>
-        <div class="about"><img src="/static/art/icon-64.png" alt=""><div><b>雾幕 Danmist</b><small id="aboutver"></small><span><a href="https://github.com/xShadowMoon/Danmist" target="_blank" rel="noopener">GitHub</a></span></div></div>
+        <div class="about"><img src="/static/art/icon-64.png" alt=""><div><b>雾幕 Danmist</b><small id="aboutver"></small><span><a href="https://github.com/xShadowMoon/Danmist" target="_blank" rel="noopener">GitHub</a> · <a href="https://github.com/xShadowMoon/Danmist/releases" target="_blank" rel="noopener">更新日志</a></span></div></div>
         <div class="chips admin-only"><a class="btn sm" href="api/diag" download title="反馈问题时把这个文件发过来"><i class="ic" data-ic="download"></i> 导出诊断信息</a></div>
       </fieldset>
       <fieldset id="mascotbox" class="admin-only"><legend>看板娘</legend>
@@ -636,6 +636,7 @@ type 有：dm 弹幕、gift 礼物、sc 醒目留言、guard 上舰、enter 进�
   <header>
     <div class="gtabs"><button data-gt="feat" class="on"><i class="ic" data-ic="book"></i> 功能</button><button data-gt="news"><i class="ic" data-ic="sparkle"></i> 更新</button></div>
     <input id="gsearch" placeholder="找功能">
+    <a class="btn sm" id="ggit" href="https://github.com/xShadowMoon/Danmist/releases" target="_blank" rel="noopener" title="打开 GitHub 仓库与全部版本更新日志">GitHub ↗</a>
     <button class="btn sm" id="gclose">关闭</button>
   </header>
   <div class="gmain"><nav class="grail" id="grail"></nav><div class="gbody" id="gbody"></div></div>

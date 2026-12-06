@@ -155,29 +155,74 @@ class Tray:
 
     def balloon(self, title, text, seconds=8):
         """右下角弹一个雾幕自己的小通知（2026-11-28：Windows 的气泡通知打游戏时会被免打扰挡掉，用户没看到）。
-        不抢焦点，点一下打开雾幕，过几秒自己消失"""
+        不抢焦点，点一下打开雾幕，过几秒自己消失。
+        2026-12-06：用 SetWindowPos(SWP_NOACTIVATE|SWP_SHOWWINDOW) 直接显示 Form 时 WinForms 不会为子 Label 建句柄，
+        导致整个弹窗变成一片空白底色；改为在 Form.Paint 里直接用 GDI+ 绘制标题、正文、边框与关闭按钮，既不抢焦点又百分百清晰可见。"""
         if self.ni is None:
             return
         import ctypes
-        from System.Drawing import Color, Font, FontStyle, Point, Size
-        from System.Windows.Forms import Form, FormBorderStyle, FormStartPosition, Label, Screen, Timer
+        from System.Drawing import Color, Font, FontStyle, Pen, Point, RectangleF, Size, SolidBrush, StringFormat, StringTrimming
+        from System.Drawing.Text import TextRenderingHint
+        from System.Windows.Forms import AutoScaleMode, Cursors, Form, FormBorderStyle, FormStartPosition, Screen, Timer
+
         f = Form()
+        f.AutoScaleMode = getattr(AutoScaleMode, 'None')
         f.FormBorderStyle = getattr(FormBorderStyle, 'None')
         f.ShowInTaskbar = False
         f.StartPosition = FormStartPosition.Manual
         f.BackColor = Color.FromArgb(27, 36, 52)
-        f.Size = Size(360, 104)
+        f.Cursor = Cursors.Hand
+        try:
+            dpi = float(f.DeviceDpi) / 96.0
+        except Exception:
+            dpi = 1.0
+        dpi = max(1.0, min(2.5, dpi))
+        w, h_px = int(round(360 * dpi)), int(round(108 * dpi))
+        margin = int(round(12 * dpi))
+        gap = int(round(8 * dpi))
+        close_box = int(round(28 * dpi))
         wa = Screen.PrimaryScreen.WorkingArea
-        f.Location = Point(wa.Right - 372, wa.Bottom - 116 - 112 * len(self.toasts))
-        t1, t2 = Label(), Label()
-        t1.Text, t2.Text = title, text
-        t1.ForeColor, t2.ForeColor = Color.White, Color.FromArgb(196, 208, 224)
-        t1.Font = Font('Microsoft YaHei UI', 10.5, FontStyle.Bold)
-        t2.Font = Font('Microsoft YaHei UI', 9.0)
-        t1.Location, t1.Size = Point(16, 14), Size(328, 24)
-        t2.Location, t2.Size = Point(16, 42), Size(328, 54)
-        f.Controls.Add(t1)
-        f.Controls.Add(t2)
+        x = wa.Right - w - margin
+        y = wa.Bottom - h_px - margin - (h_px + gap) * len(self.toasts)
+        f.Size = Size(w, h_px)
+        f.Location = Point(x, y)
+
+        title_str = str(title or '雾幕')
+        body_str = str(text or '')
+
+        def on_paint(_s, e):
+            g = e.Graphics
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit
+            bar_w = max(3, int(round(4 * dpi)))
+            pad_l = int(round(16 * dpi))
+            pad_r = int(round(14 * dpi))
+            pad_t = int(round(13 * dpi))
+            body_y = int(round(40 * dpi))
+            pad_b = int(round(10 * dpi))
+            accent = SolidBrush(Color.FromArgb(96, 165, 250))
+            border = Pen(Color.FromArgb(62, 86, 120), 1.0)
+            b_title = SolidBrush(Color.White)
+            b_body = SolidBrush(Color.FromArgb(203, 213, 225))
+            b_close = SolidBrush(Color.FromArgb(148, 163, 184))
+            f_title = Font('Microsoft YaHei UI', 10.5, FontStyle.Bold)
+            f_body = Font('Microsoft YaHei UI', 9.0)
+            f_close = Font('Microsoft YaHei UI', 9.5)
+            fmt = StringFormat()
+            fmt.Trimming = StringTrimming.EllipsisCharacter
+            try:
+                g.FillRectangle(accent, 0, 0, bar_w, h_px)
+                g.DrawRectangle(border, 0, 0, w - 1, h_px - 1)
+                g.DrawString(title_str, f_title, b_title, RectangleF(float(pad_l), float(pad_t), float(w - pad_l - close_box - 4), float(body_y - pad_t + 4)), fmt)
+                g.DrawString('✕', f_close, b_close, RectangleF(float(w - close_box), float(int(round(8 * dpi))), float(close_box - 4), float(close_box)))
+                g.DrawString(body_str, f_body, b_body, RectangleF(float(pad_l), float(body_y), float(w - pad_l - pad_r), float(max(20, h_px - body_y - pad_b))), fmt)
+            finally:
+                for obj in (accent, border, b_title, b_body, b_close, f_title, f_body, f_close, fmt):
+                    try:
+                        obj.Dispose()
+                    except Exception:
+                        pass
+
+        f.Paint += on_paint
         timer = Timer()
         timer.Interval = seconds * 1000
 
@@ -192,16 +237,19 @@ class Tray:
             if f in self.toasts:
                 self.toasts.remove(f)
 
-        def click(*_):
+        def on_mouse_up(_s, e):
+            in_close = getattr(e, 'X', 0) >= w - close_box and getattr(e, 'Y', 999) <= close_box
             close()
-            self.safe(self.open)
-        for c in (f, t1, t2):
-            c.Click += click
+            if not in_close:
+                self.safe(self.open)
+
+        f.MouseUp += on_mouse_up
         h = int(str(f.Handle.ToInt64()))
         timer.Tick += close
         self.toasts.append(f)
-        # 不抢焦点地显示在最上面：SWP_NOACTIVATE | SWP_SHOWWINDOW
-        ctypes.windll.user32.SetWindowPos(ctypes.c_void_p(h), ctypes.c_void_p(-1), f.Location.X, f.Location.Y, 360, 104, 0x0010 | 0x0040)
+        # 不抢焦点地显示在最上面：SWP_NOACTIVATE | SWP_SHOWWINDOW，并立即触发重绘
+        ctypes.windll.user32.SetWindowPos(ctypes.c_void_p(h), ctypes.c_void_p(-1), x, y, w, h_px, 0x0010 | 0x0040)
+        ctypes.windll.user32.RedrawWindow(ctypes.c_void_p(h), None, None, 0x0001 | 0x0100)
         timer.Start()
 
     # ---------- 后台线程用：转到界面线程去做 ----------
@@ -231,7 +279,7 @@ class Tray:
         v = st.get('update') or ''
         if v and v != self.notified_update:
             self.notified_update = v
-            self.ui(lambda: self.balloon(f'雾幕有新版本 v{v}', '点这里打开雾幕，在顶上点「下载更新」'))
+            self.ui(lambda: self.balloon(f'雾幕有新版本 v{v}', '点这里打开雾幕，在顶上点「一键升级」'))
         if st.get('bili_ok') is False and st.get('room'):
             self.down_since = self.down_since or time.time()
             if not self.notified_down and time.time() - self.down_since > 120:

@@ -2979,7 +2979,10 @@ async def main():
 
     room_id = 0 if args.demo else args.room
     state = State(room_id)
-    state.room['anchor_name'] = args.anchor_name or '主播'
+    _placeholder_anchors = {'', '主播名字', '主播'}
+    _raw_anchor = str(args.anchor_name or '').strip()
+    _custom_anchor = _raw_anchor if _raw_anchor not in _placeholder_anchors else ''
+    state.room['anchor_name'] = _custom_anchor or '主播'
     history = History(room_id)
     accounts = Accounts()
     if args.demo:
@@ -2988,9 +2991,9 @@ async def main():
         demo_history(history)
     IMG_CACHE_READY = clean_img_cache()
     hub = Hub(state, history, persist=not args.demo)
-    hub.anchor_fixed = bool(args.anchor_name)
+    hub.anchor_fixed = bool(_custom_anchor)
     hub.series = collections.deque(maxlen=60)  # 数据条小曲线（sample_series）
-    hub.obs_seen = os.path.exists(os.path.join(DIR, 'data', 'obs-seen'))  # OBS 里加过弹幕没有（「开始用」清单）  # config.json 写了主播名字就用写的；没写就去 B 站查（bili.poll_room，2026-11-26）
+    hub.obs_seen = os.path.exists(os.path.join(DIR, 'data', 'obs-seen'))  # OBS 里加过弹幕没有（「开始用」清单）  # config.json 写了主播名字就用写的；没写或占位词就去 B 站查（bili.poll_room）
     hub.music = MusicService(os.path.join(DIR, 'data'), not args.demo, write_json, log, hub.emit, hub.emit_admin)
     reply_q, reply_busy = [], [False]
     music_login_busy = [False]
@@ -4817,6 +4820,9 @@ async def main():
             except (aiohttp.ClientError, asyncio.TimeoutError, ValueError, TypeError):
                 return False, '问 B 站的时候没连上，过一会再试', None
         conf = load_config(args.config)
+        prev_room = int(conf.get('room') or 0)
+        if str(conf.get('anchor_name') or '').strip() in _placeholder_anchors or (prev_room and prev_room != room):
+            conf['anchor_name'] = ''
         conf.update(room=room, room_plat=plat)
         write_json(args.config, conf)
         name = platforms.PLATS.get(plat, ('B 站',))[0] if plat != 'bili' else 'B 站'
@@ -4963,7 +4969,7 @@ async def main():
     # 观众档案：这个人以前各场的弹幕数、送出（只给管理身份）
     async def xrooms_list(request):
         """OBS 设置里的「直播间」能选哪些：就是切房名单（只有房间号和名字）。"""
-        return web.json_response({'main': {'room': args.room, 'name': args.anchor_name or '主播'}, 'rooms': hub.xrooms['rooms']})
+        return web.json_response({'main': {'room': args.room, 'name': state.room.get('anchor_name') or '主播'}, 'rooms': hub.xrooms['rooms']})
 
     async def viewer_info(request):
         if not is_admin(request, links, args.port):
