@@ -155,6 +155,7 @@ document.querySelectorAll('[data-u]').forEach(t => t.onclick = () => {
 /* ---------- 飘雪：用 CSS 动画让显卡去挪雪花，不用每帧重画，几乎不占 CPU；设置里能关 ---------- */
 let snowShown = false;
 function snowOn(on) {
+  if (POP) on = false;
   if (on === snowShown) return;
   snowShown = on;
   const box = $('snow');

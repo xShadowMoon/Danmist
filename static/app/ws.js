@@ -52,7 +52,7 @@ function connect() {
     const { type, data } = msg;
     if (window.workbenchMessage?.(type, data)) return;
     if (msg.uc) S.userCount = msg.uc;
-    if (/^(gift|sc|guard|enter|room)$/.test(type)) soon(renderExtra, 'x');
+    if (/^(gift|sc|guard|enter|room)$/.test(type)) soon(renderExtra, 'x', 1000);
     if (type === 'emots') { for (const [k, v] of Object.entries(data || {})) if (v) EMO[k] = v; else delete EMO[k]; return; }
     if (type === 'ver') { checkVer(data); return; }
     if (type === 'songbook') { S.songbook = data; return; }
@@ -60,6 +60,7 @@ function connect() {
       checkVer(data.ver);
       Object.assign(EMO, data.emots || {});
       Object.assign(S, data);
+      rebuildUserMap();
       applyTags(); drawTagSet();  // 身份标签的名字和颜色（2026-11-26）
       drawRoomSet();  // 直播间：没设置就出卡片（2026-11-26）
       setTimeout(drawStart, 1500);  // 「开始用」清单
@@ -91,27 +92,27 @@ function connect() {
       S.dmTotal = (S.dmTotal || 0) + 1;
       upsertUser(data.uid, data.name, data.face, { dm: 1, guard: data.guard, medal: data.medal ? `${data.medal} ${data.medal_level}${data.medal_dim ? ' dim' : ''}` : '' });
       addDm(data); speakDm(data); sound('dm');
-      renderStats(); if (userTab === 'all') soon(renderUsers, 'u');
+      renderStats(); if (userTab === 'all') soon(renderUsers, 'u', 1200);
     } else if (type === 'enter') {
       S.enters.push(data); if (S.enters.length > 200) S.enters.shift();
       upsertUser(data.uid, data.name, data.face, { enter: data.kind === 'enter' ? 1 : 0, guard: data.guard });
-      addEnter(data); renderStats(); if (userTab === 'all') soon(renderUsers, 'u');
+      addEnter(data); renderStats(); if (userTab === 'all') soon(renderUsers, 'u', 1200);
       speakEnter(data);  // 舰长进房的顶部答谢条用户不要了（2026-11-18）
       if (data.kind === 'follow') sound('follow'); else if (data.kind === 'enter' && data.guard) sound('enterGuard');
     } else if (type === 'enter_update') {
       const e = S.enters.slice().reverse().find(x => x.uid === data.uid && x.t === data.t);
       if (e) { if (!e.guard && data.guard && e.kind === 'enter') sound('enterGuard'); e.guard = data.guard; }
       upsertUser(data.uid, data.name, data.face, { guard: data.guard });
-      soon(renderEnters, 'e');
+      soon(renderEnters, 'e', 500);
     } else if (type === 'gift') {
       const i = S.gifts.findIndex(g => g.id === data.item.id);
-      if (data.item.anim) { data.item._at = Date.now(); setTimeout(() => soon(renderGifts, 'g'), GIFT_ANIM_MS + 100); }  // 动图播完换回静态图
+      if (data.item.anim) { data.item._at = Date.now(); setTimeout(() => soon(renderGifts, 'g', 400), GIFT_ANIM_MS + 100); }  // 动图播完换回静态图
       if (i < 0 && cfg.bigGift.on && data.item.yuan >= (Number(cfg.bigGift.min) || 10)) bigGiftFx(data.item);
       if (i < 0 && data.item.yuan >= (Number(cfg.snd.giftMin) || 0)) sound('gift');  // 大额礼物：礼物栏里放大播一次
       if (i >= 0) S.gifts[i] = data.item; else S.gifts.push(data.item);
       if (i < 0 && data.item.source === '下播') refreshOffDot();
       if (data.flow) S.flow = data.flow; putUser(data.user);
-      soon(renderGifts, 'g'); renderStats(); speakGiftLater(data.item);
+      soon(renderGifts, 'g', 400); renderStats(); speakGiftLater(data.item);
       if (POP && popHasKind('dm') && popMerge.dmGift && data.item.yuan >= (Number(cfg.giftMin) || 0)) {
         if (i >= 0 && typeof updateMergedGiftRow === 'function' && updateMergedGiftRow(data.item)) { /* updated in place */ }
         else addDm({ ...data.item, _kind: 'gift' });
@@ -120,14 +121,14 @@ function connect() {
     } else if (type === 'sc') {
       window.mobPing?.('sc');
       S.scs.push(data.item); if (data.flow) S.flow = data.flow; putUser(data.user);
-      renderSc(); renderStats(); if (giftTab === 'rank' || (typeof scInGift === 'function' && scInGift())) soon(renderGifts, 'g'); speakSc(data.item); if (data.item.price >= (Number(cfg.snd.scMin) || 0)) sound('sc');
+      renderSc(); renderStats(); if (giftTab === 'rank' || (typeof scInGift === 'function' && scInGift())) soon(renderGifts, 'g', 400); speakSc(data.item); if (data.item.price >= (Number(cfg.snd.scMin) || 0)) sound('sc');
       if (POP && popHasKind('dm') && popMerge.dmSc && !(cfg.sc.min > 0 && data.item.price < cfg.sc.min)) {
         addDm({ ...data.item, _kind: 'sc' });
       }
     } else if (type === 'guard') {
       S.guards.push(data.item); if (data.flow) S.flow = data.flow; putUser(data.user);
       if (data.item.source === '下播') refreshOffDot();
-      soon(renderGifts, 'g'); renderStats(); speakGuard(data.item); sound('guard');
+      soon(renderGifts, 'g', 400); renderStats(); speakGuard(data.item); sound('guard');
       if (cfg.bigGift.on && cfg.bigGift.guard !== false) bigGiftFx({ ...data.item, face: data.user?.face || '', _guard: true });  // 上舰大特效（2026-11-18，代替原来的大提示卡）
       if (POP && popHasKind('dm') && popMerge.dmGift) {
         addDm({ ...data.item, face: data.user?.face || data.item.face || '', _kind: 'guard' });
@@ -277,6 +278,7 @@ function showCachedView() {
   try { v = JSON.parse(localStorage.getItem('xw-view') || 'null'); } catch {}
   if (!v || preview || Date.now() - v.t > 12 * 3600e3 || wsOpen) return;  // 半天以前的就不拿出来了
   Object.assign(S, v); S.userCount = v.user_count; S.dmTotal = v.dm_total;
+  rebuildUserMap();
   document.body.classList.toggle('nomoney', !S.admin);
   setViewer(!S.admin);
   try { renderLayout(); renderAll(); } catch {}

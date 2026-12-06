@@ -76,6 +76,7 @@ body {
 button, input, select, textarea { font: inherit; color: inherit; }
 #snow { position: fixed; inset: 0; pointer-events: none; z-index: 0; overflow: hidden; }
 #snow i { position: absolute; top: -12px; border-radius: 50%; background: var(--snow); will-change: transform; animation: fall linear infinite; }
+body.doc-hidden #snow i { animation-play-state: paused !important; }
 @keyframes fall { to { transform: translate3d(var(--dx, 0px), calc(100vh + 24px), 0); } }
 .app { position: relative; z-index: 1; height: 100%; display: flex; flex-direction: column; padding: 14px 16px 16px; gap: 12px; }
 
@@ -159,7 +160,7 @@ body.resizing.ry { cursor: row-resize; }
 .panel > header .tabs, .panel > header .ptools { flex: none; }
 .gift .g { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tab.on { background: var(--chip); color: var(--mist-d); }
-.list { flex: 1; min-height: 0; overflow-y: auto; padding: 6px 10px 10px; overscroll-behavior: contain; }  /* 在列表里滑到头也不带着整页跑 */
+.list { flex: 1; min-height: 0; overflow-y: auto; padding: 6px 10px 10px; overscroll-behavior: contain; contain: layout style; }  /* 在列表里滑到头也不带着整页跑，且隔离重排范围 */
 .list::-webkit-scrollbar, .hbody::-webkit-scrollbar { width: 6px; }
 .list::-webkit-scrollbar-thumb, .hbody::-webkit-scrollbar-thumb { background: var(--frost); border-radius: 3px; }
 .empty { color: var(--ink3); font-size: 13px; text-align: center; padding: 30px 0; }

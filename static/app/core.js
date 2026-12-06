@@ -446,10 +446,10 @@ function avatar(face, name, guard, size) {
   const st = size ? `width:${size}px;height:${size}px;` : '';
   const ch = esc([...String(name || '?')][0]);
   const c = COLORS[[...String(name)].reduce((a, x) => a + x.charCodeAt(0), 0) % COLORS.length];
-  const av = face ? `<img class="av${g}" style="${st}" src="img?u=${encodeURIComponent(face)}" loading="lazy" data-ch="${ch}" onerror="avFail(this)">`
+  const av = face ? `<img class="av${g}" style="${st}" src="img?u=${encodeURIComponent(face)}" loading="lazy" decoding="async" data-ch="${ch}" onerror="avFail(this)">`
     : `<span class="av${g}" style="${st}background:${c}">${ch}</span>`;
   // 舰长头像框（2026-11-19 改醒目）：头像和框之间一圈白边隔开，框外有等级色光晕，右下角一个锚徽章，一眼看出是舰长 / 提督 / 总督
-  return guard >= 1 && guard <= 3 ? `<span class="avw g${guard}">${av}<img class="avf" src="art/frame${guard}-s.png?v=3" alt="" onerror="this.remove()"><img class="avb" src="art/guard${guard}.png?v=3" alt="" onerror="this.remove()"></span>` : av;
+  return guard >= 1 && guard <= 3 ? `<span class="avw g${guard}">${av}<img class="avf" src="art/frame${guard}-s.png?v=3" alt="" decoding="async" onerror="this.remove()"><img class="avb" src="art/guard${guard}.png?v=3" alt="" decoding="async" onerror="this.remove()"></span>` : av;
 }
 fillIcons();
 
@@ -529,7 +529,12 @@ function scColor(p) {
 const SC_ICON = [[2000, 'https://i0.hdslb.com/bfs/live/0d9cbbdbad7d3371266cd5b568065415415316ae.png'], [500, 'https://i0.hdslb.com/bfs/live/e12e931ed8d9e5189ab6d1a3a1da35af4f8a55af.png']];
 const scTier = p => p >= 2000 ? 2000 : p >= 1000 ? 1000 : p >= 500 ? 500 : 0;
 const scIcon = s => s.icon || S.sc_icons?.[scTier(s.price)] || (s.price >= 1000 && s.price < 2000 ? '' : (SC_ICON.find(x => s.price >= x[0]) || [])[1] || '');  // S.sc_icons：后台见过的各档装饰图（11-21）
-const userOf = uid => S.users.find(u => u.uid === uid);
+const userMap = new Map();
+function rebuildUserMap() {
+  userMap.clear();
+  for (const u of (S.users || [])) if (u && u.uid != null) userMap.set(u.uid, u);
+}
+const userOf = uid => userMap.get(uid);
 const noteOf = uid => S.notes?.[String(uid)]?.note || '';  // 观众备注（只有管理身份拿得到）
 const isMuted = uid => cfg.tts.muted.some(m => m.uid === uid);
 // live = 本场面板里的（带倒计时和已读按钮）；历史详情里不带

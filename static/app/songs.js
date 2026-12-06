@@ -2,20 +2,39 @@
 // 这几个文件按顺序加载，共用同一套全局变量。加载时只能直接用前面文件里的东西，用后面文件的函数要放进回调里
 /* ---------- 连接 ---------- */
 const timers = {};
-const soon = (fn, key) => { if (!timers[key]) timers[key] = setTimeout(() => { timers[key] = 0; fn(); }, 300); };
+const soon = (fn, key, ms = 300) => { if (!timers[key]) timers[key] = setTimeout(() => { timers[key] = 0; fn(); }, ms); };
+function pruneUsers() {
+  if (S.users.length <= 2500) return;
+  const keep = S.users.filter(u => u.spend > 0 || u.guard > 0);
+  const keepIds = new Set(keep.map(u => u.uid));
+  const recent = S.users.filter(u => !keepIds.has(u.uid)).sort((a, b) => b.last - a.last).slice(0, 1800);
+  S.users = keep.concat(recent);
+  rebuildUserMap();
+}
 function upsertUser(uid, name, face, patch) {
   if (!uid) return;
   let u = userOf(uid);
   const now = Math.floor(Date.now() / 1000);
-  if (!u) { u = { uid, name, face, first: now, dm: 0, enter: 0, spend: 0, guard: 0, medal: '', last: 0 }; S.users.push(u); }
+  if (!u) {
+    u = { uid, name, face, first: now, dm: 0, enter: 0, spend: 0, guard: 0, medal: '', last: 0 };
+    S.users.push(u);
+    userMap.set(uid, u);
+    if (S.users.length > 2500) pruneUsers();
+  }
   u.name = name || u.name; if (face) u.face = face; u.last = now;
   if (patch.dm) u.dm += patch.dm; if (patch.enter) u.enter += patch.enter;
   if (patch.guard) u.guard = patch.guard; if (patch.medal) u.medal = patch.medal;
 }
 function putUser(u) {
   if (!u) return;
-  const i = S.users.findIndex(x => x.uid === u.uid);
-  if (i >= 0) S.users[i] = u; else S.users.push(u);
+  const prev = userMap.get(u.uid);
+  if (prev) {
+    Object.assign(prev, u);
+  } else {
+    S.users.push(u);
+    userMap.set(u.uid, u);
+    if (S.users.length > 2500) pruneUsers();
+  }
 }
 /* ---------- 点歌 & 提问 ---------- */
 let reqTab = 'list';
@@ -59,6 +78,7 @@ document.addEventListener('drop', e => {
   if (to !== mdragId) window._ws?.send(JSON.stringify({ cmd: 'music_move', id: mdragId, before: to }));
 });
 function musicTick() {
+  if (document.hidden || (typeof panelShown === 'function' && !panelShown('req'))) return;
   const m = S.music, now = m?.list?.find(x => x.state === 'play'), bar = document.querySelector('.mnow .mbar i');
   if (now && bar && now.dur) bar.style.transform = `scaleX(${Math.max(0, Math.min(1, (Date.now() / 1000 + (m.skew || 0) - now.start) / now.dur))})`;
 }
@@ -475,6 +495,10 @@ document.addEventListener('click', e => {
   window.sendWorkbench?.({ cmd: b.dataset.sq, id: b.dataset.id || '', text: b.dataset.text || '', req_id: b.dataset.reqId || '', ...(b.dataset.done ? {done: b.dataset.done === 'true'} : {}) });
 }, true);
 function renderReqs() {
+  if (typeof panelShown === 'function' && (!panelShown('req') || (document.hidden && !pipWin))) {
+    if (typeof markDirty === 'function') markDirty('req');
+    return;
+  }
   drawReqHead();
   if (S.music?.on) return setList($('reqlist'), musicHtml());  // 点歌姬模式：只显示点歌姬
   if (reqTab === 'list') return renderSongs();

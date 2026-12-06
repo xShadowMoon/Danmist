@@ -134,14 +134,44 @@ dmList.addEventListener('wheel', e => { if (e.deltaY < 0) followStop(false); }, 
 // 鼠标停在弹幕上：先不往下滚（方便看清某一条、点名字），移开再接着跟到最新。设置 → 弹幕里能关
 // 2026-11-25 修（B 站评论反馈）：以前鼠标只是放在弹幕栏上不动，也一直停着不跟，观众的新弹幕变成「↓ n 条新弹幕」，只能自己去滚。
 // 现在：鼠标在弹幕上动的时候才停；停着不动 2 秒就接着跟到最新；停的时候不弹「新弹幕」条
-let hoverHeld = false, hoverMoveAt = 0;
-function hoverResume() { if (hoverHeld) followNow(); }
+// 隐藏面板 / 后台最小化时跳过 DOM 重建，切回可见时按脏标记一次性补刷（大幅降低直播与小窗时的 CPU/GPU 占用）
+const dirtyPanels = new Set();
+function panelShown(id) {
+  if (id === 'dm' && pipWin && !pipWin.closed) return true;
+  const p = $('p-' + id);
+  return !!(p && p.parentElement && p.parentElement.id !== 'pool' && p.style.display !== 'none');
+}
+function markDirty(id) { dirtyPanels.add(id); }
+function flushDirtyPanels() {
+  if ((document.hidden && !pipWin) || !dirtyPanels.size) return;
+  const todo = [...dirtyPanels];
+  dirtyPanels.clear();
+  for (const id of todo) {
+    if (id === 'dm' && panelShown('dm')) renderDm();
+    else if (id === 'sc' && panelShown('sc')) renderSc();
+    else if (id === 'gift' && panelShown('gift')) renderGifts();
+    else if (id === 'enter' && panelShown('enter')) renderEnters();
+    else if (id === 'users' && panelShown('users')) renderUsers();
+    else if (id === 'req' && panelShown('req') && typeof renderReqs === 'function') renderReqs();
+    else if (id === 'stats' && !POP) { renderStats(); tick(); }
+    else if (id === 'extra' && !POP) renderExtra();
+    else dirtyPanels.add(id);  // 仍未显示则留着，以后打开该模块时再刷
+  }
+}
+document.addEventListener('visibilitychange', () => {
+  document.body.classList.toggle('doc-hidden', document.hidden);
+  if (!document.hidden) flushDirtyPanels();
+});
+document.body.classList.toggle('doc-hidden', document.hidden);
+
+let hoverHeld = false, hoverMoveAt = 0, hoverTimer = 0;
+function hoverResume() { clearTimeout(hoverTimer); hoverTimer = 0; if (hoverHeld) followNow(); }
 dmList.addEventListener('mousemove', () => {
   hoverMoveAt = performance.now();
   if (cfg.dm.hoverPause && stick && !touching && !hoverHeld) followStop(true);
+  if (hoverHeld) { clearTimeout(hoverTimer); hoverTimer = setTimeout(() => { if (hoverHeld && performance.now() - hoverMoveAt >= 1950) hoverResume(); }, 2000); }
 });
 dmList.addEventListener('mouseleave', hoverResume);
-setInterval(() => { if (hoverHeld && performance.now() - hoverMoveAt > 2000) hoverResume(); }, 500);
 dmList.addEventListener('touchstart', e => { touchY = e.touches[0].clientY; touching = true; unstick(); }, { passive: true });
 dmList.addEventListener('touchmove', e => { if (e.touches[0].clientY > touchY + 3) unstick(); }, { passive: true });
 // 2026-11-26 手机上还是滑不动（用户反馈）：手指一甩，抬手那一刻列表其实还没怎么动（是抬手以后惯性滚上去的），
@@ -185,6 +215,7 @@ function updateMergedGiftRow(g) {
 let dmPending = [], dmQueued = false;
 function addDm(d) {
   if (!dmMatch(d)) return;
+  if (!panelShown('dm') || (document.hidden && !pipWin)) { markDirty('dm'); return; }
   dmPending.push(d);
   if (!dmQueued) { dmQueued = true; frame(flushDm); }
 }
@@ -262,6 +293,7 @@ dmList.addEventListener('click', e => {
 });
 async function renderDm() {
   dmPending = [];
+  if (!panelShown('dm') || (document.hidden && !pipWin)) { markDirty('dm'); return; }
   const seq = ++DMV.seq;
   const filtering = dmQuery || (cfg.dmFilter && cfg.dmFilter !== 'all');
   let arr, more = !!S.dm_more, next = S.dm[0]?.i;
@@ -304,6 +336,8 @@ async function renderDm() {
 // 2026-11-20 修：切页签（上舰 → 全部）、改门槛时，以前的礼物会被当成新的一起发光。
 // 现在：这个列表以前出现过的都不算新；带时间（data-t）的，10 秒以前的也不算新
 function setList(el, html) {
+  if (!el || el._lastHtml === html) return;
+  el._lastHtml = html;
   const top = el.scrollTop, h = el.scrollHeight, prev = el._keys, seen = el._seen || (el._seen = new Set()), now = Date.now() / 1000;
   el.innerHTML = html;
   const keys = new Set();
@@ -334,6 +368,7 @@ $('screadall').onclick = markAllScRead;
 document.addEventListener('click', e => { if (e.target.closest('[data-gscreadall]')) { e.stopPropagation(); markAllScRead(); } }, true);
 
 function renderSc() {
+  if (!panelShown('sc') || document.hidden) { markDirty('sc'); return; }
   const unread = S.scs.filter(s => !scRead.has(String(s.id))).length;
   $('scn').textContent = S.scs.length ? `${S.scs.length} 条${unread ? ` · 未读 ${unread}` : ''}${S.admin ? ` · ${yuan(S.flow.sc)}` : ''}` : '';
   $('screadall').style.display = unread ? '' : 'none';
@@ -352,8 +387,9 @@ function renderSc() {
 }
 let scAll = false;
 document.addEventListener('click', e => { if (e.target.id === 'scmore') { scAll = true; renderSc(); } });
-// 倒计时每秒走一下；有 SC 到时间了就重新排一次
+// 倒计时每秒走一下；有 SC 到时间了就重新排一次（后台最小化或无 SC 时直接跳过）
 setInterval(() => {
+  if (document.hidden || !S.scs.length) return;
   let expired = false;
   for (const el of document.querySelectorAll('#sclist .sc[data-end], #giftlist .sc[data-end]')) {
     const end = Number(el.dataset.end), left = end - Date.now() / 1000;
@@ -387,7 +423,7 @@ const GIFT_ANIM_MS = 5000;
 function giftIcon(g) {
   const moving = cfg.giftAnim !== false && g.anim && g._at && Date.now() - g._at < GIFT_ANIM_MS;
   const src = moving ? g.anim : g.img;
-  return src ? `<img class="gi${moving ? ' moving' : ''}" src="img?u=${encodeURIComponent(src)}">` : '';
+  return src ? `<img class="gi${moving ? ' moving' : ''}" src="img?u=${encodeURIComponent(src)}" loading="lazy" decoding="async">` : '';
 }
 // 大礼物特效（2026-11-18）：大额礼物在礼物栏中间播一次，4 秒左右收起；一下来好几个就排队
 // 有 B 站官方满屏特效（大多数 10 元以上礼物都有）就播官方的高清特效视频；没有或加载失败就用礼物动图（原图 140 像素）放大
@@ -622,6 +658,7 @@ function mergeGifts(list) {
   return out;
 }
 function renderGifts() {
+  if (!panelShown('gift') || document.hidden) { markDirty('gift'); return; }
   const el = $('giftlist');
   const mergedSc = scInGift();
   const scTab = $('gtab-sc');
@@ -690,6 +727,7 @@ function enterRow(e) {
   return `<div class="row" data-uid="${e.uid}" data-k="e${e.uid}-${e.t}-${e.kind}">${avatar(e.face, e.name, g, 24)}<span class="n">${esc(e.name)}</span>${e.plat ? platTag(e.plat) : ''}${g ? `<span class="tag g${g}" title="${GN[g]}">${GS[g]}</span>` : ''}<span class="act ${e.kind}">${ACT[e.kind] || ''}</span><span class="r">${hhmm(e.t)}</span></div>`;
 }
 function renderEnters() {
+  if (!panelShown('enter') || document.hidden) { markDirty('enter'); return; }
   setText($('entern'), S.enters.length ? `${S.enters.length} 条` : '');
   setList($('enterlist'), S.enters.length ? S.enters.slice(-100).reverse().map(enterRow).join('') : '<div class="empty">暂无</div>');
 }
@@ -763,7 +801,8 @@ function previewEnter() {
   epT = setTimeout(() => tip.classList.remove('show'), tipMs());
 }
 function addEnter(e) {
-  if (cfg.enterMerge) flashEnter(e);
+  if (cfg.enterMerge && panelShown('dm') && !document.hidden) flashEnter(e);
+  if (!panelShown('enter') || document.hidden) { markDirty('enter'); return; }
   enterPending.push(e);
   if (!enterQueued) { enterQueued = true; requestAnimationFrame(flushEnters); }
 }
@@ -798,6 +837,7 @@ function renderGuardList() {
   }).join('') : '<div class="empty">暂无</div>');
 }
 function renderUsers() {
+  if (!panelShown('users') || document.hidden) { markDirty('users'); return; }
   const el = $('userlist');
   setText($('guardn'), S.guardlist?.length ? String(S.guardlist.length) : '');
   if (userTab === 'guard') { renderGuardList(); return; }
@@ -822,11 +862,15 @@ function renderUsers() {
 function setText(el, v) { if (el.textContent !== v) el.textContent = v; }
 let statsQueued = false;
 function renderStats() {
+  // 悬浮小窗不显示顶部数据栏；窗口在后台时先记脏标记
+  if (POP) return;
+  if (document.hidden) { markDirty('stats'); return; }
   // 一帧最多更新一次顶部数字
   if (!statsQueued) { statsQueued = true; requestAnimationFrame(drawStats); }
 }
 function drawStats() {
   statsQueued = false;
+  if (POP) return;
   const f = S.flow, total = f.gift + f.sc + f.guard;
   setText($('income'), yuan(total / 2));
   setText($('flowdetail'), `流水 ${yuan(total)} · 礼物 ${yuan(f.gift)} · SC ${yuan(f.sc)} · 上舰 ${yuan(f.guard)}`);
@@ -864,6 +908,7 @@ function sparkSvg(vals, bars) {
   return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><polyline points="${pts}"/></svg>`;
 }
 function drawSparks() {
+  if (POP || document.hidden) return;
   const s = S.series || [];
   const put = (id, html) => { const tile = $(id); if (!tile) return; let el = tile.querySelector('.sparkw'); if (!el) { el = document.createElement('span'); el.className = 'sparkw'; tile.querySelector('.s') ? tile.querySelector('.s').before(el) : tile.append(el); } if (el.dataset.k !== html) { el.dataset.k = html; el.innerHTML = html; } };
   const ok = S.admin && s.length >= 2;
@@ -872,6 +917,7 @@ function drawSparks() {
   put('t-users', ok ? sparkSvg(s.slice(1).map((x, i) => Math.max(0, x.d - s[i].d)), true) : '');  // 每分钟多少条弹幕
 }
 function tick() {
+  if (POP || document.hidden) return;
   if (!S.room.live) { $('dur').textContent = '—'; return; }
   let start = S.session_start;
   if (S.room.live_time && S.room.live_time !== '0000-00-00 00:00:00') {
@@ -885,8 +931,10 @@ setInterval(tick, 10000);
 
 function renderAll() { renderStats(); renderDm(); renderSc(); renderGifts(); renderEnters(); renderUsers(); renderReqs(); renderExtra(); tick(); }
 // 可选模块：只画已经加到布局里的
-const shownMod = id => cfg.layout.cols.some(c => c.items.some(it => it.id === id));
+const shownMod = id => !POP && cfg.layout.cols.some(c => c.items.some(it => it.id === id));
 function renderExtra() {
+  if (POP) return;
+  if (document.hidden) { markDirty('extra'); return; }
   if (shownMod('rank')) { const a = S.users.filter(u => u.spend > 0).sort((x, y) => y.spend - x.spend).slice(0, 50); setList($('x-rank'), a.length ? a.map(rankRow).join('') : '<div class="empty">还没有人送礼</div>'); }
   if (shownMod('guards')) { setText($('xn-guards'), S.guards.length ? S.guards.length + ' 位' : ''); setList($('x-guards'), S.guards.length ? S.guards.slice().reverse().map(guardRow).join('') : '<div class="empty">本场还没有人上舰</div>'); }
   if (shownMod('top')) { const top = S.room.top || []; setList($('x-top'), top.length ? top.map((u, i) => `<div class="row" data-uid="${u.uid}" data-k="t${u.uid}"><span class="rank r${i + 1}">${i + 1}</span>${avatar(u.face, u.name, u.guard, 26)}<span class="n">${esc(u.name)}</span><span class="r">${num(u.score)}</span></div>`).join('') : '<div class="empty">暂时没有</div>'); }
@@ -894,7 +942,7 @@ function renderExtra() {
   drawClock();
 }
 function drawClock() {
-  if (!shownMod('clock')) return;
+  if (POP || document.hidden || !shownMod('clock')) return;
   const d = new Date();
   setText($('clk-now'), String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'));
   setText($('clk-dur'), '本场 ' + $('dur').textContent);
@@ -975,7 +1023,7 @@ function renderLayout() {
     main.appendChild(c);
     document.body.dataset.pop = POP_KIND === 'dock' ? 'dock' : ids[0];
     document.body.dataset.popMulti = ids.length > 1 ? '1' : '0';
-    renderExtra();
+    flushDirtyPanels();
     if (keepScroll && ids.includes('dm')) toBottom();
     return;
   }
@@ -1009,6 +1057,7 @@ function renderLayout() {
   $('stats').style.setProperty('--tiles', shown.map(k => k === 'money' ? 'minmax(0, 1.5fr)' : 'minmax(0, 1fr)').join(' ') || '1fr');
   renderLayoutBar();
   renderExtra();
+  flushDirtyPanels();
   if (keepScroll) toBottom();
 }
 function renderLayoutBar() {

@@ -616,19 +616,33 @@ class State:
                 'users': recent + spenders, 'user_count': len(self.users), 'bot_uids': self.bot_uids,
                 'dm_total': self.dm_total(), 'reqs': self.reqs, 'songs': self.songs}
 
-    def save(self):
+    def prepare_save(self):
         self.prune_sc_read()
         if not self.dirty or not self.file:
-            return
+            return None
         data = {k: getattr(self, k) for k in self.KEYS}
-        data['dm'] = self.dm[-200:]
-        data['enters'] = self.enters[-100:]
+        data['dm'] = list(self.dm[-200:])
+        data['enters'] = list(self.enters[-100:])
+        data['gifts'] = list(self.gifts)
+        data['scs'] = list(self.scs)
+        data['guards'] = list(self.guards)
+        data['users'] = dict(self.users)
+        data['room'] = dict(self.room)
+        data['flow'] = dict(self.flow)
+        self.dirty = False
+        return self.file, data
+
+    def save(self):
+        snap = self.prepare_save()
+        if not snap:
+            return
+        path, data = snap
         try:
-            write_json(self.file, data)
+            write_json(path, data)
         except OSError as e:
+            self.dirty = True
             log.warning('本场保存失败，将重试：%s', e)
             return False
-        self.dirty = False
         return True
 
 
@@ -5451,13 +5465,24 @@ async def main():
         task.add_done_callback(journal.task_done)
 
     try:
+        save_tick = 0
         while True:
             await asyncio.sleep(5)
+            save_tick += 1
             journal.prune(time.time())
             journal.flush()
             if not args.demo:
                 hub.rotate_large_segment()
-            state.save()
+            if save_tick >= 3:  # 每 15 秒后台线程落盘一次（降低 3 倍写盘频率且不阻塞事件循环）
+                save_tick = 0
+                snap = state.prepare_save()
+                if snap:
+                    path, data = snap
+                    try:
+                        await asyncio.to_thread(write_json, path, data)
+                    except OSError as e:
+                        state.dirty = True
+                        log.warning('本场保存失败，将重试：%s', e)
             hub.dmlog.flush()
             if state.archive_pending:
                 hub.close_broadcast('下播存档重试')
