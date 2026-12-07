@@ -79,5 +79,77 @@ class DouyinTests(unittest.TestCase):
     def test_room_must_be_digits(self):
         self.assertEqual(platforms.clean_rooms([{'plat': 'douyin', 'room': 'https://live.douyin.com/721320032658'}])[0]['room'], '721320032658')
 
+    def test_main_douyin_syncs_live_status_and_login_warn(self):
+        updates = []
+
+        class MainHub:
+            def room_update(self, **kw): updates.append(kw)
+            def danmaku(self, *a, **k): pass
+            def gift(self, *a, **k): pass
+            def enter(self, *a, **k): pass
+
+        d = platforms.Douyin(MainHub(), 'douyin', '123', logging.getLogger('t'), is_main=True)
+        d.on_item({'k': 'ready', 'url': 'https://live.douyin.com/123', 'title': '主播的房间 - 抖音直播'})
+        d.on_item({'k': 'health', 's': 'login', 'live': -1, 'title': ''})
+        self.assertTrue(d.warn)
+        self.assertIn('登录', d.state)
+        d.on_item({'k': 'health', 's': 'ok', 'live': 1, 'title': '主播的房间'})
+        self.assertFalse(d.warn)
+        self.assertEqual(d.state, '已连接')
+        d.on_item({'k': 'health', 's': 'ended', 'live': 0, 'title': ''})
+        self.assertIn({'title': '主播的房间'}, updates)
+        self.assertIn({'live': 1}, updates)
+        self.assertIn({'live': 0}, updates)
+        d.close()
+
+        # 副房间（同时收其他平台）不能覆盖主直播间开播状态
+        sub_updates = []
+
+        class SubHub(MainHub):
+            def room_update(self, **kw): sub_updates.append(kw)
+
+        s = platforms.Douyin(SubHub(), 'douyin', '123', logging.getLogger('t'), is_main=False)
+        s.on_item({'k': 'health', 's': 'ok', 'live': 1, 'title': '别家'})
+        self.assertEqual(sub_updates, [])
+        s.close()
+
+    def test_platforms_exposes_main_and_dedupes_same_room(self):
+        import asyncio
+        import tempfile
+
+        class MainHub:
+            def __init__(self):
+                self.main_src = None
+
+        h = MainHub()
+        ms = platforms.Douyin(h, 'douyin', '9988', logging.getLogger('t'), is_main=True)
+        ms.state = '已连接'
+        h.main_src = ms
+        with tempfile.TemporaryDirectory() as d:
+            p = platforms.Platforms(h, d, False, lambda *a: None, logging.getLogger('t'), lambda: None)
+            p.rooms = [{'plat': 'douyin', 'room': '9988', 'on': True}]
+            p.apply()
+            self.assertEqual(p.tasks, {})  # 与主直播间重复时不另起第二个进程
+            v = p.view()
+            self.assertEqual(v['main']['room'], '9988')
+            self.assertIn('主直播间', v['rooms'][0]['state'])
+
+            called = []
+
+            async def fake_show(on):
+                called.append(('show', on))
+                return True
+
+            async def fake_reload():
+                called.append(('reload', True))
+                return True
+
+            ms.show = fake_show
+            ms.reload = fake_reload
+            self.assertTrue(asyncio.run(p.show('douyin', '9988', True)))
+            self.assertTrue(asyncio.run(p.reload('douyin', '9988')))
+            self.assertEqual(called, [('show', True), ('reload', True)])
+        ms.close()
+
 if __name__ == '__main__':
     unittest.main()

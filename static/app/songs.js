@@ -237,16 +237,35 @@ function musicLoginResult(d) {
 /* ---------- 其他平台（2026-11-25）：斗鱼、虎牙的直播间，弹幕收进来标上平台 ---------- */
 const PLAT_LABEL = { douyu: '斗鱼', huya: '虎牙', douyin: '抖音' };
 function platTag(p) { return PLAT_LABEL[p] ? `<span class="tag plat p-${p}" title="${PLAT_LABEL[p]}直播间">${PLAT_LABEL[p]}</span>` : ''; }
+function sendDouyinWin(room, act) {
+  if (!room) return;
+  const payload = act === 'reload'
+    ? { cmd: 'plat_show', plat: 'douyin', room: String(room), reload: true }
+    : { cmd: 'plat_show', plat: 'douyin', room: String(room), show: act === 'show' };
+  window._ws?.send(JSON.stringify(payload));
+}
+function drawMainPlatCtl() {
+  const el = $('mainplatctl');
+  if (!el) return;
+  const m = S.platforms?.main;
+  if (!m || S.setup || m.plat !== 'douyin') { el.innerHTML = ''; return; }
+  el.innerHTML = `<div class="lkrow" style="margin:6px 0"><div>${platTag('douyin')} <b>主直播间 ${esc(m.room)}</b><small${m.warn ? ' class="plwarn"' : ''}>${esc(m.state || '连接中')}</small></div>`
+    + `<button class="btn sm go" data-dywin="${esc(m.room)}" data-dyact="show" title="打开抖音窗口：登录抖音（进指定用户房 / 解除名字打码）或过滑块验证">显示窗口</button>`
+    + `<button class="btn sm" data-dywin="${esc(m.room)}" data-dyact="reload" title="刷新抖音直播间页面">刷新</button>`
+    + `<button class="btn sm" data-dywin="${esc(m.room)}" data-dyact="hide">藏起来</button></div>`;
+}
 function drawPlats() {
+  drawMainPlatCtl();
+  if (typeof drawAcctPage === 'function') drawAcctPage();
   const box = $('platbox'), P = S.platforms;
   if (!box) return;
   box.hidden = !P;
   if (!P) return;
-  // 抖音（2026-11-26）：在这台电脑上开一个看不见的浏览器窗口读直播间网页；只有 Windows + Edge / Chrome 才有
+  // 抖音（2026-11-26）：在这台电脑上开一个看不见的浏览器窗口读直播间网页；只有 Windows + 内置 WebView2 / Edge / Chrome 才有
   const dy = $('platsel').querySelector('option[value="douyin"]');
   if (P.douyin && !dy) $('platsel').insertAdjacentHTML('beforeend', '<option value="douyin">抖音</option>');
   if (!P.douyin && dy) dy.remove();
-  $('platlist').innerHTML = (P.rooms || []).map((r, i) => `<div class="lkrow"><div>${platTag(r.plat)} <b>${esc(r.room)}</b><small${r.warn ? ' class="plwarn"' : ''}>${esc(r.state || '')}</small></div>${r.plat === 'douyin' ? `<button class="btn sm" data-plshow="${i}" title="把抖音那个浏览器窗口拿出来：登录（不登录名字会打码）、过验证">显示窗口</button><button class="btn sm" data-plhide="${i}">藏起来</button>` : ''}<label class="chip"><input type="checkbox" data-plon="${i}"${r.on ? ' checked' : ''}><span>收</span></label><button class="btn sm" data-pldel="${i}">删掉</button></div>`).join('')
+  $('platlist').innerHTML = (P.rooms || []).map((r, i) => `<div class="lkrow"><div>${platTag(r.plat)} <b>${esc(r.room)}</b><small${r.warn ? ' class="plwarn"' : ''}>${esc(r.state || '')}</small></div>${r.plat === 'douyin' ? `<button class="btn sm" data-plshow="${i}" title="把抖音那个浏览器窗口拿出来：登录（不登录名字会打码）、过验证">显示窗口</button><button class="btn sm" data-plreload="${i}" title="刷新抖音直播间页面">刷新</button><button class="btn sm" data-plhide="${i}">藏起来</button>` : ''}<label class="chip"><input type="checkbox" data-plon="${i}"${r.on ? ' checked' : ''}><span>收</span></label><button class="btn sm" data-pldel="${i}">删掉</button></div>`).join('')
     || '<div class="empty" style="padding:8px">还没加。同时在别的平台开播时，把那边的房间号加进来</div>';
 }
 function sendPlats(rooms) { window._ws?.send(JSON.stringify({ cmd: 'plat_set', rooms: rooms.map(r => ({ plat: r.plat, room: r.room, on: r.on })) })); }
@@ -255,8 +274,17 @@ $('platadd')?.addEventListener('click', () => {
   sendPlats([...(S.platforms?.rooms || []), { plat: $('platsel').value, room, on: true }]); $('platroom').value = '';
 });
 $('platlist')?.addEventListener('change', e => { const i = e.target.dataset.plon; if (i == null) return; const R = [...(S.platforms?.rooms || [])]; R[i] = { ...R[i], on: e.target.checked }; sendPlats(R); });
-$('platlist')?.addEventListener('click', e => { const s = e.target.closest('[data-plshow],[data-plhide]'); if (s) { const r = (S.platforms?.rooms || [])[Number(s.dataset.plshow ?? s.dataset.plhide)]; if (r) window._ws?.send(JSON.stringify({ cmd: 'plat_show', plat: r.plat, room: r.room, show: s.dataset.plshow != null })); return; } });
+$('platlist')?.addEventListener('click', e => {
+  const rel = e.target.closest('[data-plreload]');
+  if (rel) { const r = (S.platforms?.rooms || [])[Number(rel.dataset.plreload)]; if (r) sendDouyinWin(r.room, 'reload'); return; }
+  const s = e.target.closest('[data-plshow],[data-plhide]');
+  if (s) { const r = (S.platforms?.rooms || [])[Number(s.dataset.plshow ?? s.dataset.plhide)]; if (r) sendDouyinWin(r.room, s.dataset.plshow != null ? 'show' : 'hide'); return; }
+});
 $('platlist')?.addEventListener('click', e => { const b = e.target.closest('[data-pldel]'); if (!b) return; sendPlats((S.platforms?.rooms || []).filter((_, i) => i !== Number(b.dataset.pldel))); });
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-dywin]');
+  if (b) sendDouyinWin(b.dataset.dywin, b.dataset.dyact || 'show');
+});
 function renderSongs() {
   const all = S.songs || [], left = all.filter(x => !x.done).length;
   const lyr = new Set(S.admin ? (S.library || []).filter(r => r.lyrics).map(r => r.name.toLowerCase()) : []);
@@ -603,20 +631,35 @@ function drawSayAs() {
   b.title = name === '游客' ? '没登录：观众名字会打码。点这里扫码登录' : '换账号';
   drawAcctPage();
 }
-// 设置 → 账号
+// 设置 → 连接与账号
 function drawAcctPage() {
   const box = $('acclist');
   if (!box || !S.admin) return;
-  const r = S.room || {}, guest = connName() === '游客';
-  $('accconn').innerHTML = `<div class="lkrow"><div>${avatar(guest ? '' : r.bot_face, connName(), 0, 28)} <b>${esc(connName())}</b><small>${guest ? '没登录，观众名字会打码' : '观众名字正常显示'}</small></div>`
-    + (!guest && !S.login_readonly ? '<button class="btn sm" id="accguest" title="不用登录的号连直播间（观众名字会打码）">改成游客</button>' : '') + '</div>';
+  const r = S.room || {}, guest = connName() === '游客', mp = S.main_plat || 'bili';
+  const tip = $('accconntip');
+  if (mp === 'douyin') {
+    const m = S.platforms?.main || { room: String(r.room_real || S.room_id || ''), state: '连接中', warn: false };
+    $('accconn').innerHTML = `<div class="lkrow"><div>${platTag('douyin')} <b>抖音网页登录</b><small${m.warn ? ' class="plwarn"' : ''}>${esc(m.state || '连接中')}</small></div>`
+      + (m.room ? `<button class="btn sm go" data-dywin="${esc(m.room)}" data-dyact="show" title="弹出抖音直播间窗口：在这里扫码/账号登录抖音，支持指定用户房与解除名字打码">打开窗口登录</button>`
+        + `<button class="btn sm" data-dywin="${esc(m.room)}" data-dyact="reload" title="刷新抖音直播间页面">刷新</button>`
+        + `<button class="btn sm" data-dywin="${esc(m.room)}" data-dyact="hide">藏起来</button>` : '')
+      + '</div>';
+    if (tip) tip.textContent = '抖音直播间开启了「指定用户才能进入」、需要过验证或观众名字打码时，点「打开窗口登录」在抖音网页里登录一次即可（登录态保存在本地，下次无需重登）。';
+  } else if (mp === 'douyu' || mp === 'huya') {
+    $('accconn').innerHTML = `<div class="lkrow"><div>${platTag(mp)} <b>${PLAT_LABEL[mp] || mp}直连</b><small>无需登录账号即可接收弹幕和礼物</small></div></div>`;
+    if (tip) tip.textContent = '当前主直播间为斗鱼 / 虎牙，直接免登录连接；下方 B 站账号仅用于切回 B 站或点播 B 站视频。';
+  } else {
+    $('accconn').innerHTML = `<div class="lkrow"><div>${avatar(guest ? '' : r.bot_face, connName(), 0, 28)} <b>${esc(connName())}</b><small>${guest ? '没登录，观众名字会打码' : '观众名字正常显示'}</small></div>`
+      + (!guest && !S.login_readonly ? '<button class="btn sm" id="accguest" title="不用登录的号连直播间（观众名字会打码）">改成游客</button>' : '') + '</div>';
+    if (tip) tip.textContent = '用登录的号连直播间，观众的名字才是完整的；没登录（游客）时 B 站会给名字打码。';
+  }
   box.innerHTML = accts.length ? accts.map(a => {
     const conn = !guest && a.uid && (r.bot_uid ? a.uid === r.bot_uid : a.uname === r.bot_name), send = acct?.use && acct.token === a.token;
     return `<div class="lkrow"><div>${avatar(a.face, a.uname, 0, 28)} <b>${esc(a.uname || '我的号')}</b><small>UID ${a.uid || '?'}${conn ? ' · 连直播间用' : ''}${send ? ' · 发弹幕用' : ''}${a.uid && a.uid === r.uid ? ' · 主播本人' : ''}</small></div>`
       + (conn || S.login_readonly ? "" : `<button class="btn sm" data-acconn="${esc(a.token)}" title="用这个号连直播间，观众名字不打码">用它连直播间</button>`)
       + (send ? '' : `<button class="btn sm" data-acsend="${esc(a.token)}">用它发弹幕</button>`)
       + `<button class="btn sm" data-acout="${esc(a.token)}">退出</button></div>`;
-  }).join('') : '<div class="note">还没有登录过的号。</div>';
+  }).join('') : '<div class="note">还没有登录过的 B 站号。</div>';
   const useConn = !acct?.use;
   $('accsend').innerHTML = `<label class="chip"><input type="radio" name="accsend" value=""${useConn ? ' checked' : ''}><span>${guest ? '游客（发不了弹幕，先扫码添加账号）' : esc(r.bot_name) + '（连直播间用的那个号）'}</span></label>`
     + accts.map(a => `<label class="chip"><input type="radio" name="accsend" value="${esc(a.token)}"${!useConn && acct.token === a.token ? ' checked' : ''}><span>${esc(a.uname || '我的号')}</span></label>`).join('');

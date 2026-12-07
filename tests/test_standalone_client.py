@@ -123,6 +123,48 @@ class DouyinWebViewTests(unittest.TestCase):
             self.assertEqual(hub.dms, [('小鱼', '你好呀', 'douyin')])
             src.close()
 
+    def test_webview_avoids_handle_recreation_and_supports_reload(self):
+        self.assertNotEqual(douyin_webview.OFFSCREEN_POS, (-32000, -32000))
+        self.assertNotIn('*', douyin_webview.VIDEO_FILTER_URLS)
+        with open(douyin_webview.__file__, encoding='utf-8') as f:
+            code = f.read()
+        self.assertNotIn('.ShowInTaskbar =', code)
+        self.assertIn("cmd == 'RELOAD'", code)
+        self.assertIn('pywebviewready', douyin_webview.BRIDGE_JS)
+
+        class FakeHub:
+            def danmaku(self, *a, **kw):
+                pass
+
+        with tempfile.TemporaryDirectory() as d:
+            worker = os.path.join(d, 'douyin_webview.py')
+            with open(worker, 'w', encoding='utf-8') as f:
+                f.write(
+                    'import json, sys\n'
+                    'print(json.dumps({"event": "ready"}), flush=True)\n'
+                    'cmd = sys.stdin.readline().strip()\n'
+                    'if cmd == "RELOAD":\n'
+                    '    print(json.dumps({"event": "item", "data": {"k": "health", "s": "ok", "live": 1}}), flush=True)\n'
+                )
+            src = platforms.Douyin(FakeHub(), 'douyin', '67890', logging.getLogger('test'))
+
+            async def run():
+                task = asyncio.create_task(src.connect_webview())
+                for _ in range(50):
+                    if src.state == '已打开，等弹幕':
+                        break
+                    await asyncio.sleep(0.05)
+                ok = await src.reload()
+                self.assertTrue(ok)
+                with self.assertRaises(RuntimeError):
+                    await task
+
+            with patch.object(platforms, '__file__', os.path.join(d, 'platforms.py')), \
+                 patch.object(platforms, '_webview_python', return_value=sys.executable):
+                asyncio.run(run())
+            self.assertEqual(src.state, '已连接')
+            src.close()
+
 
 class LauncherIntegrationTests(unittest.TestCase):
     def test_desktop_and_autostart_prefer_danmist_exe(self):

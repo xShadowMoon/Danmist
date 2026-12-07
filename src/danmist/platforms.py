@@ -168,11 +168,30 @@ def tars_read(b, i=0):
 class Source:
     """一个其他平台直播间的连接：断了就等一会儿重连，一直跑到被取消"""
 
-    def __init__(self, hub, plat, room, log):
+    def __init__(self, hub, plat, room, log, is_main=False):
         self.hub, self.plat, self.room, self.log = hub, plat, room, log
+        self.is_main = bool(is_main)
         self.label = PLATS[plat][0]
         self.state = '连接中'
         self.gift_names = {}
+        self._last_live = None
+        self._last_title = ''
+
+    def set_live(self, live, title=''):
+        """主直播间 / 切房使用非 B 站平台时，把真实开播状态与标题同步到房间状态（副房间跨平台收弹幕不覆盖主房）"""
+        if not self.is_main or not hasattr(self.hub, 'room_update'):
+            return
+        lv = 1 if live else 0
+        ttl = str(title or '').strip()[:80]
+        kw = {}
+        if lv != self._last_live:
+            self._last_live = lv
+            kw['live'] = lv
+        if ttl and ttl != self._last_title:
+            self._last_title = ttl
+            kw['title'] = ttl
+        if kw:
+            self.hub.room_update(**kw)
 
     def dm(self, uid, name, face, text, medal='', level=0):
         self.hub.danmaku(puid(self.plat, uid), str(name)[:40] or self.label + '观众', face, str(text)[:200], medal=str(medal)[:20], medal_level=min(int(level or 0), 1000),
@@ -205,7 +224,14 @@ class Douyu(Source):
     async def connect(self, session):
         async with session.get(f'https://www.douyu.com/betard/{self.room}', headers={'User-Agent': UA}, timeout=aiohttp.ClientTimeout(total=15)) as r:
             j = await r.json(content_type=None)
-        real = int(((j or {}).get('room') or {}).get('room_id') or self.room)
+        room_info = (j or {}).get('room') or {}
+        real = int(room_info.get('room_id') or self.room)
+        show_status = room_info.get('show_status')
+        room_name = str(room_info.get('room_name') or '').strip()
+        if show_status is not None:
+            self.set_live(int(show_status) == 1, room_name)
+        elif room_name:
+            self.set_live(True, room_name)
         if not self.gift_names:
             try:
                 async with session.get(f'https://gift.douyucdn.cn/api/gift/v3/web/list?rid={real}', headers={'User-Agent': UA},
@@ -236,6 +262,8 @@ class Douyu(Source):
             await ws.send_bytes(_dy_pack(f'type@=loginreq/roomid@={real}/'))
             await ws.send_bytes(_dy_pack(f'type@=joingroup/rid@={real}/gid@=-9999/'))
             self.state = '已连接'
+            if show_status is None:
+                self.set_live(True)
             buf, last = b'', time.time()
             while True:
                 if time.time() - last > 40:
@@ -277,11 +305,14 @@ class Huya(Source):
         yy = re.search(r'"lYyid":(\d+)', page)
         if not pu:
             raise ConnectionError('虎牙房间号不对或者页面改了')
+        is_on = re.search(r'"isOn"\s*:\s*(true|false)', page)
+        intro = re.search(r'"sIntroduction"\s*:\s*"([^"\\]{1,80})"', page)
         groups = [f'live:{pu.group(1)}', f'chat:{pu.group(1)}'] + ([f'live:{yy.group(1)}', f'chat:{yy.group(1)}'] if yy and yy.group(1) != '0' else [])
         async with session.ws_connect('wss://cdnws.api.huya.com/', headers={'Origin': 'https://m.huya.com', 'User-Agent': UA_M}, heartbeat=None) as ws:
             req = _TW().strlist(0, groups).str(1, '')
             await ws.send_bytes(bytes(_TW().int(0, 16).bytes(1, bytes(req.b)).b))
             self.state = '已连接'
+            self.set_live(True if not is_on else is_on.group(1) == 'true', intro.group(1) if intro else '')
             last = time.time()
             while True:
                 if time.time() - last > 50:  # 心跳：空的 WebSocketCommand（类型 1）
@@ -365,14 +396,22 @@ DY_JS = r"""(() => {
     setTimeout(prices, 8000);
     setInterval(prices, 600000);
     send({ k: 'ready', url: location.href, title: document.title });
-    // 每 10 秒报一次「还好不好」（2026-11-26）：弹出滑块验证、聊天区找不到了（抖音改版）都告诉雾幕，平台那行会亮黄字
+    // 每 10 秒报一次「还好不好」以及真实开播状态（2026-11-26 / 2026-12-06）：滑块验证、需登录/指定用户、下播、聊天区缺失都告诉雾幕
     const shown = e => { if (!e) return false; const r = e.getBoundingClientRect(); return r.width > 40 && r.height > 40 && getComputedStyle(e).visibility !== 'hidden'; };
     let born = Date.now();
-    setInterval(() => {
+    const probe = () => {
       const verify = [...document.querySelectorAll('#captcha_container, .captcha_verify_container, [class*="captcha"], iframe[src*="verify"], iframe[src*="captcha"]')].some(shown);
       const chat = document.querySelector('.webcast-chatroom___item, [class*="webcast-chatroom___list"], [class*="webcast-chatroom___items"]');
-      send({ k: 'health', s: verify ? 'verify' : chat ? 'ok' : (Date.now() - born > 30000 ? 'nodom' : 'wait') });
-    }, 10000);
+      const txt = (document.body && document.body.innerText ? document.body.innerText.slice(0, 1200) : '');
+      const ended = !chat && /(?:直播已结束|主播暂未开播|主播已下播|本场直播已结束)/.test(txt);
+      const loginGate = !chat && !ended && /(?:仅指定用户|指定观众|登录后观看|请先登录|扫码登录)/.test(txt);
+      const live = ended ? 0 : (chat ? 1 : -1);
+      const s = verify ? 'verify' : loginGate ? 'login' : ended ? 'ended' : chat ? 'ok' : (Date.now() - born > 30000 ? 'nodom' : 'wait');
+      const title = String(document.title || '').replace(/\s*[-_|·]\s*抖音直播.*$/, '').trim();
+      send({ k: 'health', s, live, title });
+    };
+    setTimeout(probe, 3000);
+    setInterval(probe, 10000);
   };
   document.readyState === 'loading' ? addEventListener('DOMContentLoaded', start) : start();
 })();"""
@@ -419,13 +458,13 @@ def dy_uid(name):
 class Douyin(Source):
     """抖音直播间：优先用雾幕内置隐藏 WebView2 打开直播间网页（不依赖 Edge/Chrome），起不来再退回外部浏览器"""
     profile_root = ''  # data/ 文件夹，Platforms 设
-    OFF = {'left': -32000, 'top': -32000, 'width': 1280, 'height': 860}
+    OFF = {'left': -2400, 'top': -2400, 'width': 1280, 'height': 860}
     ON = {'left': 80, 'top': 60, 'width': 1280, 'height': 860}
 
     alive = set()  # 正在用浏览器的抖音直播间（主直播间的「其他平台」和切过去看的共用一个浏览器）
 
-    def __init__(self, hub, plat, room, log):
-        super().__init__(hub, plat, room, log)
+    def __init__(self, hub, plat, room, log, is_main=False):
+        super().__init__(hub, plat, room, log, is_main=is_main)
         Douyin.alive.add(self)
         self.proc = None
         self.wv_proc = None  # 内置 WebView2 进程（优先使用）
@@ -435,7 +474,7 @@ class Douyin(Source):
         self.window = None
         self.shown = False
         self.prices = {}
-        self.warn = False  # 要人去看一眼（验证、页面改版）：平台那行亮黄字
+        self.warn = False  # 要人去看一眼（验证、登录、页面改版）：平台那行亮黄字
 
     def profile(self):
         return os.path.join(self.profile_root or '.', 'douyin-browser')
@@ -472,6 +511,29 @@ class Douyin(Source):
             return True
         except Exception as e:
             self.log.info('抖音窗口挪不动：%s', e)
+            return False
+
+    async def reload(self):
+        """刷新抖音直播间页面（登录完、过完验证或页面卡住时一键重载）"""
+        if self.wv_proc is not None and self.wv_proc.returncode is None and self.wv_proc.stdin:
+            try:
+                self.wv_proc.stdin.write(b'RELOAD\n')
+                await self.wv_proc.stdin.drain()
+                self.warn = False
+                self.state = '正在刷新页面…'
+                return True
+            except OSError as e:
+                self.log.info('抖音内置窗口刷新失败：%s', e)
+                return False
+        if not self.ws:
+            return False
+        try:
+            await self.call('Page.reload', {'ignoreCache': False})
+            self.warn = False
+            self.state = '正在刷新页面…'
+            return True
+        except Exception as e:
+            self.log.info('抖音页面刷新失败：%s', e)
             return False
 
     async def connect_webview(self):
@@ -688,25 +750,46 @@ class Douyin(Source):
         k = d.get('k')
         name = str(d.get('name') or '')[:40]
         if k == 'ready':
-            self.state = '已连接' if f'live.douyin.com/{self.room}' in str(d.get('url', '')) else '页面不对：点「显示窗口」看看'
+            on_room = f'live.douyin.com/{self.room}' in str(d.get('url', ''))
+            self.state = '已连接' if on_room else '页面不对：点「显示窗口」看看'
+            if not on_room:
+                self.warn = True
+            title = re.sub(r'\s*[-_|·]\s*抖音直播.*$', '', str(d.get('title') or '')).strip()
+            if on_room and title and self.is_main and hasattr(self.hub, 'room_update') and title != self._last_title:
+                self._last_title = title[:80]
+                self.hub.room_update(title=self._last_title)
         elif k == 'health':
             s = d.get('s')
+            title = str(d.get('title') or '').strip()
             if s == 'verify':
                 self.state, self.warn = '抖音要验证：点「显示窗口」过一下验证', True
+            elif s == 'login':
+                self.state, self.warn = '需要登录抖音（如开启指定用户进入）：点「显示窗口」登录', True
+            elif s == 'ended':
+                self.state, self.warn = '当前未开播', False
+                self.set_live(False, title)
             elif s == 'nodom':
-                self.state, self.warn = '页面上找不到聊天区（可能没在直播或者抖音改版了）：点「显示窗口」看看', True
-            elif s == 'ok' and self.warn:
-                self.state, self.warn = '已连接', False
+                self.state, self.warn = '页面上找不到聊天区（可能没在直播、需要登录或抖音改版）：点「显示窗口」看看', True
+            elif s == 'ok':
+                if self.warn or self.state != '已连接':
+                    self.state, self.warn = '已连接', False
+                self.set_live(True, title)
+            lv = d.get('live')
+            if lv in (0, 1):
+                self.set_live(bool(lv), title)
         elif k == 'prices' and isinstance(d.get('p'), dict):
             self.prices = {str(a)[:20]: int(b) for a, b in d['p'].items() if isinstance(b, (int, float))}
         elif not name:
             return
         elif k == 'dm':
-            self.state = '已连接'
+            self.state, self.warn = '已连接', False
+            self.set_live(True)
             self.dm(dy_uid(name), name, '', str(d.get('text') or ''))
         elif k == 'enter':
+            self.set_live(True)
             self.enter(dy_uid(name), name, '')
         elif k == 'gift':
+            self.set_live(True)
             gift = str(d.get('gift') or '礼物')[:20]
             num = max(1, min(int(d.get('num') or 1), 10 ** 6))
             diamonds = self.prices.get(gift, 0)
@@ -755,21 +838,59 @@ class Platforms:
         except (OSError, TypeError, ValueError, AttributeError):
             pass
 
+    def _main_key(self):
+        ms = getattr(self.hub, 'main_src', None)
+        if ms is not None:
+            return (getattr(ms, 'plat', ''), str(getattr(ms, 'room', '')))
+        return None
+
     def view(self):
         out = []
+        mkey = self._main_key()
         for r in self.rooms:
-            src = self.sources.get((r['plat'], r['room']))
+            k = (r['plat'], r['room'])
+            if mkey and k == mkey and r['on']:
+                ms = getattr(self.hub, 'main_src', None)
+                out.append({**r, 'label': PLATS[r['plat']][0], 'state': '已在主直播间连接（无需重复添加）',
+                            'warn': bool(ms and getattr(ms, 'warn', False))})
+                continue
+            src = self.sources.get(k)
             out.append({**r, 'label': PLATS[r['plat']][0], 'state': src.state if (src and r['on']) else '没开',
                         'warn': bool(src and r['on'] and getattr(src, 'warn', False))})
-        # 抖音用雾幕内置 WebView2（或外部 Edge / Chrome）：Windows 下有任一可用即可
-        return {'rooms': out, 'douyin': os.name == 'nt' and (_use_builtin_webview() or bool(find_browser()))}
+        res = {'rooms': out, 'douyin': os.name == 'nt' and (_use_builtin_webview() or bool(find_browser()))}
+        ms = getattr(self.hub, 'main_src', None)
+        if ms is not None and getattr(ms, 'plat', '') in PLATS:
+            res['main'] = {
+                'plat': ms.plat,
+                'label': PLATS[ms.plat][0],
+                'room': str(ms.room),
+                'state': str(getattr(ms, 'state', '') or ''),
+                'warn': bool(getattr(ms, 'warn', False)),
+                'shown': bool(getattr(ms, 'shown', False)),
+            }
+        return res
 
     async def show(self, plat, room, on):
         """抖音：把那个浏览器窗口叫出来（登录、过验证），或者放回屏幕外"""
         src = self.sources.get((plat, str(room)))
         if not isinstance(src, Douyin):
+            ms = getattr(self.hub, 'main_src', None)
+            if isinstance(ms, Douyin) and str(ms.room) == str(room):
+                src = ms
+        if not isinstance(src, Douyin):
             return False
         return await src.show(bool(on))
+
+    async def reload(self, plat, room):
+        """抖音：刷新直播间网页"""
+        src = self.sources.get((plat, str(room)))
+        if not isinstance(src, Douyin):
+            ms = getattr(self.hub, 'main_src', None)
+            if isinstance(ms, Douyin) and str(ms.room) == str(room):
+                src = ms
+        if not isinstance(src, Douyin):
+            return False
+        return await src.reload()
 
     def set_rooms(self, rows):
         self.rooms = clean_rooms(rows)
@@ -778,7 +899,8 @@ class Platforms:
         self.apply()
 
     def apply(self):
-        want = {(r['plat'], r['room']) for r in self.rooms if r['on']}
+        mkey = self._main_key()
+        want = {(r['plat'], r['room']) for r in self.rooms if r['on'] and (r['plat'], r['room']) != mkey}
         for k in list(self.tasks):
             if k not in want:
                 self.tasks.pop(k).cancel()

@@ -588,7 +588,7 @@ document.addEventListener('click', e => {
   if (e.target.closest('[data-roomsure]')) { card ? sendRoom($('sc-plat'), $('sc-room'), $('sc-tip'), true) : sendRoom($('roomplat'), $('roomnum'), $('roomnow'), true); return; }
   if (e.target.closest('#roomsave')) sendRoom($('roomplat'), $('roomnum'), $('roomnow'));
   if (e.target.closest('#sc-go')) sendRoom($('sc-plat'), $('sc-room'), $('sc-tip'));
-  if (e.target.closest('[data-st="room"]')) drawRoomSet();
+  if (e.target.closest('[data-st="room"]')) { drawRoomSet(); if (typeof drawMainPlatCtl === 'function') drawMainPlatCtl(); if (typeof drawAcctPage === 'function') drawAcctPage(); }
 });
 document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && e.target.id === 'sc-room') sendRoom($('sc-plat'), $('sc-room'), $('sc-tip'));
@@ -597,7 +597,7 @@ document.addEventListener('keydown', e => {
 // 换了平台或者改了号：之前问到的那个不算了
 document.addEventListener('input', e => { if (['sc-room', 'roomnum', 'sc-plat', 'roomplat'].includes(e.target.id)) roomAsk = null; });
 
-// 机器人答谢（2026-12-02）：设置 → 弹幕 → 机器人答谢。改一项就存一项
+// 机器人答谢与自动欢迎（2026-12-02 / 2026-12-06）：设置 → 自动回复 → 机器人答谢与自动欢迎。改一项就存一项
 function drawThanks() {
   const T = S.thanks, box = $('thbox');
   if (!box || !T) return;
@@ -607,7 +607,19 @@ function drawThanks() {
     if (el.type === 'checkbox') el.checked = !!v; else el.value = String(v ?? '');
   });
   const who = $('thwho');
-  if (who) who.textContent = T.on ? '开着：收到礼物会自动发弹幕感谢' : '关着';
+  if (who) {
+    if (!T.on) {
+      who.textContent = '关着';
+    } else {
+      const parts = [];
+      if (T.gift_on) parts.push('礼物');
+      if (T.guard_on) parts.push('上舰');
+      if (T.sc_on) parts.push('SC');
+      if (T.enter_on) parts.push(T.enter_guard_only ? '舰长进房欢迎' : '进房欢迎');
+      if (T.follow_on) parts.push('新关注');
+      who.textContent = parts.length ? '开着：自动回复 ' + parts.join(' / ') : '开着（请在下方至少勾选一项）';
+    }
+  }
 }
 document.addEventListener('change', e => {
   const el = e.target.closest('#thbox [data-th]'); if (!el) return;
@@ -615,4 +627,4 @@ document.addEventListener('change', e => {
   const v = el.type === 'checkbox' ? el.checked : ['gift_min', 'gap', 'maxlen'].includes(k) ? Number(el.value) || 0 : el.value;
   window._ws?.send(JSON.stringify({ cmd: 'thanks_set', [k]: v }));
 });
-document.addEventListener('click', e => { if (e.target.closest('[data-st="dm"]')) drawThanks(); });
+document.addEventListener('click', e => { if (e.target.closest('[data-st="reply"], [data-st="dm"]')) drawThanks(); });

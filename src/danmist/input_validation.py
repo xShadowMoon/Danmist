@@ -181,7 +181,7 @@ COMMAND_FIELDS = {
     'update_check': set(), 'update_download': set(), 'update_restart': set(), 'open_mode': {'mode'}, 'close_mode': {'mode'}, 'autostart': {'on'}, 'make_shortcut': set(),
     'storage_get': set(), 'storage_clean': {'kind', 'keep', 'days'}, 'storage_set': {'backup_keep', 'warn_gb'}, 'hist_merge': {'a', 'b'},
     'obs_css_set': {'css'}, 'event_api': {'on', 'reset'}, 'kw_set': {'rules'},
-    'thanks_set': {'on', 'gift_on', 'guard_on', 'sc_on', 'offline', 'gift_min', 'gap', 'maxlen', 'gift', 'guard', 'sc'},
+    'thanks_set': {'on', 'gift_on', 'guard_on', 'sc_on', 'enter_on', 'enter_guard_only', 'follow_on', 'offline', 'gift_min', 'gap', 'maxlen', 'gift', 'guard', 'sc', 'enter', 'follow'},
     'emots_set': {'items'}, 'announce_set': {'on', 'interval', 'min_dm', 'only_live', 'lines'},
     'train_check': {'folder'}, 'train_install': {'folder', 'kind'}, 'train_cancel': set(), 'train_use': {'folder'},
     'train_webui': set(), 'train_scan': set(), 'train_api': set(),
@@ -191,7 +191,7 @@ COMMAND_FIELDS = {
     'music_next': set(), 'music_ok': {'id'}, 'music_del': {'id'}, 'music_top': {'id'},
     'music_vol': {'vol'}, 'music_add': {'text'}, 'music_alts': {'id'}, 'music_swap': {'id', 'sid'}, 'music_weblogin': {'src'}, 'music_move': {'id', 'before'},
     'music_qr': {'src'}, 'music_poll': {'src', 'key'}, 'music_logout': {'src'}, 'music_cookie': {'src', 'cookie'},
-    'plat_set': {'rooms'}, 'plat_show': {'plat', 'room', 'show'},
+    'plat_set': {'rooms'}, 'plat_show': {'plat', 'room', 'show', 'reload'},
     'tags_set': {'builtin', 'custom'}, 'tag_user': {'uid', 'tags', 'bot'}, 'room_set': {'plat', 'room', 'sure'},
 }
 
@@ -277,7 +277,10 @@ def validate_command(c, clean_rules):
     elif cmd == 'plat_show':
         if c.get('plat') != 'douyin' or not re.fullmatch(r'\d{1,20}', str(c.get('room') or '')):
             raise InputError('只有抖音的直播间能显示窗口')
-        boolean(c.get('show'), '显示窗口')
+        if 'reload' in c:
+            boolean(c.get('reload'), '刷新页面')
+        if 'show' in c or not c.get('reload'):
+            boolean(c.get('show'), '显示窗口')
     elif cmd == 'storage_clean':  # 数据管理（2026-11-28）
         if c.get('kind') not in ('img', 'browser', 'backup', 'dm'):
             raise InputError('不知道要清哪一类')

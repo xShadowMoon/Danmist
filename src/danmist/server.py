@@ -3092,6 +3092,7 @@ async def main():
     hub.bus.on('gift', hub.thanks.on_gift)
     hub.bus.on('guard', hub.thanks.on_guard)
     hub.bus.on('sc', hub.thanks.on_sc)
+    hub.bus.on('enter', lambda it: None if (hub.state.room.get('uid') and it.get('uid') == hub.state.room.get('uid')) else hub.thanks.on_enter(it))
     launcher_tips = []  # 给托盘弹的小通知（启动器来拿，2026-11-28）
 
     def app_tip(title, text, kind='tip'):
@@ -3200,8 +3201,8 @@ async def main():
         h = SideHub(MemState(int(room) % 10**12), NullHistory(), persist=False)
         h.admin_links, h.public_limits, h.bot_uids = hub.admin_links, hub.public_limits, []
         h.side_info = {'room': key, 'uname': (row or {}).get('name') or f'{label} {room}', 'plat': plat}
-        h.state.room['live'] = 1  # 别的平台不查开没开播，先当在播
-        src = platforms.CLASSES[plat](h, plat, str(room), log)
+        h.state.room['live'] = 1  # 别的平台先当在播，收到页面真实状态后同步更新
+        src = platforms.CLASSES[plat](h, plat, str(room), log, is_main=True)
         e = {'hub': h, 'client': None, 'src': src, 'task': asyncio.create_task(src.run(bare)), 'idle': 0}
         side_hubs[key] = e
         if not side_gc_task:
@@ -3815,9 +3816,24 @@ async def main():
                             await ws.send_json({'type': 'result', 'data': {**operation_info(c), 'ok': True, 'msg': '设置方案已同步', **result}})
                             continue
                         if cmd == 'plat_show':
-                            ok = await hub.platforms.show('douyin', str(c.get('room')), c.get('show'))
-                            await ws.send_json({'type': 'result', 'data': {**operation_info(c), 'ok': ok,
-                                                'msg': ('抖音窗口拿出来了：在里面登录或者过验证，弄好点「藏起来」' if c.get('show') else '抖音窗口藏回去了') if ok else '这个抖音直播间还没连上，等一下再点'}})
+                            room_s = str(c.get('room'))
+                            do_reload = bool(c.get('reload'))
+                            if do_reload:
+                                ok = await hub.platforms.reload('douyin', room_s)
+                                if not ok:
+                                    se = side_hubs.get(f'douyin:{room_s}')
+                                    if se and isinstance(se.get('src'), platforms.Douyin):
+                                        ok = await se['src'].reload()
+                                msg = '已刷新抖音直播间页面' if ok else '这个抖音直播间还没连上，等一下再点'
+                            else:
+                                ok = await hub.platforms.show('douyin', room_s, c.get('show'))
+                                if not ok:
+                                    se = side_hubs.get(f'douyin:{room_s}')
+                                    if se and isinstance(se.get('src'), platforms.Douyin):
+                                        ok = await se['src'].show(bool(c.get('show')))
+                                msg = ('抖音窗口拿出来了：在里面登录或者过验证，弄好点「藏起来」' if c.get('show') else '抖音窗口藏回去了') if ok else '这个抖音直播间还没连上，等一下再点'
+                            hub.emit_admin('platforms', hub.platforms.view())
+                            await ws.send_json({'type': 'result', 'data': {**operation_info(c), 'ok': ok, 'msg': msg}})
                             continue
                         if cmd == 'plat_set':
                             try:
@@ -5378,7 +5394,6 @@ async def main():
     if not args.demo:
         tasks.append(asyncio.create_task(face_worker()))
     tasks.append(asyncio.create_task(hub.music.run(bare)))
-    hub.platforms.apply()  # 其他平台（斗鱼、虎牙、抖音）的直播间
 
     async def watch_platforms():
         last = None
@@ -5426,7 +5441,7 @@ async def main():
         log.info('还没设置直播间：打开网页，选平台、填房间号')
     elif args.plat != 'bili':
         # 主直播间在斗鱼 / 虎牙 / 抖音（2026-11-26）：用「其他平台」那套连接，消息直接进主直播间
-        src = platforms.CLASSES[args.plat](hub, args.plat, str(args.room), log)
+        src = platforms.CLASSES[args.plat](hub, args.plat, str(args.room), log, is_main=True)
         hub.main_src = src
         hub.room_update(title=f'{platforms.PLATS[args.plat][0]}直播间 {args.room}', room_real=args.room)
         tasks.append(asyncio.create_task(src.run(bare)))
@@ -5460,6 +5475,7 @@ async def main():
         tasks.append(asyncio.create_task(watch_health()))
         if not args.no_alert and (DISCORD_WEBHOOK or DISCORD_WEBHOOK_FILE) and (not ALERT_PORT or args.port == ALERT_PORT):  # 填了 Discord 地址才发掉线提醒
             tasks.append(asyncio.create_task(watch_alerts()))
+    hub.platforms.apply()  # 放到主直播间初始化之后，避免主直播间和「其他平台」重复开同一个抖音窗口
 
     for task in tasks:
         task.add_done_callback(journal.task_done)

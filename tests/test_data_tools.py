@@ -292,6 +292,47 @@ class ThanksTests(unittest.TestCase):
                     t.set({'gift': ''})
         asyncio.run(go())
 
+    def test_auto_welcome_and_follow(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src', 'danmist'))
+        import thanks
+        import input_validation as valid
+
+        async def send(text):
+            return True, ''
+
+        with tempfile.TemporaryDirectory() as d:
+            t = thanks.Thanks(os.path.join(d, 'thanks.json'), wj, send, lambda: True, logging_stub())
+            self.assertFalse(t.conf['enter_on'])
+            self.assertFalse(t.conf['follow_on'])
+            valid.validate_command({'cmd': 'thanks_set', 'on': True, 'enter_on': True, 'enter_guard_only': False,
+                                    'follow_on': True, 'enter': '欢迎 {name}～', 'follow': '谢谢 {name} 关注'}, lambda x: x)
+            t.set({'on': True, 'enter_on': True, 'follow_on': True, 'maxlen': 30})
+            # 进房欢迎 + 同人冷却
+            t.on_enter({'uid': 1, 'name': '小甲', 'kind': 'enter', 'guard': 0})
+            t.on_enter({'uid': 1, 'name': '小甲', 'kind': 'enter', 'guard': 0})  # 冷却期内不重复
+            self.assertEqual(len(t.queue), 1)
+            self.assertEqual(t.next_text(), '欢迎 小甲 来到直播间～')
+            # 多人进房合并 + 礼物优先于进房欢迎
+            t.on_enter({'uid': 2, 'name': '小乙', 'kind': 'enter', 'guard': 0})
+            t.on_enter({'uid': 3, 'name': '小丙', 'kind': 'enter', 'guard': 0})
+            t.on_sc({'name': '大佬', 'price': 50})
+            self.assertEqual(t.next_text(), '谢谢 大佬 的醒目留言～')  # SC 先发
+            self.assertEqual(t.next_text(), '欢迎 小乙、小丙 来到直播间～')  # 进房合并
+            # 仅欢迎舰长
+            t.set({'enter_guard_only': True})
+            t.on_enter({'uid': 4, 'name': '路人', 'kind': 'enter', 'guard': 0})
+            self.assertEqual(t.queue, [])
+            t.on_enter({'uid': 5, 'name': '舰长大人', 'kind': 'enter', 'guard': 3})
+            self.assertEqual(t.next_text(), '欢迎 舰长大人 来到直播间～')
+            # 新关注答谢与跨平台过滤
+            t.on_enter({'uid': 6, 'name': '新粉', 'kind': 'follow', 'guard': 0})
+            t.on_enter({'uid': 7, 'name': '跨平台', 'kind': 'enter', 'guard': 3, 'plat': 'douyin'})
+            self.assertEqual(t.next_text(), '谢谢 新粉 的关注～')
+            self.assertEqual(t.next_text(), '')
+            # 进房欢迎过期时间更短（ENTER_STALE）
+            t.queue = [(time.time() - thanks.ENTER_STALE - 5, 'enter', '已走', '欢迎 已走 来到直播间～')]
+            self.assertEqual(t.next_text(), '')
+
 
 def logging_stub():
     import logging

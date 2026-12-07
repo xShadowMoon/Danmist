@@ -155,11 +155,14 @@ function connect() {
     } else if (type === 'series') {  // 数据条小曲线（2026-11-26）
       S.series = data; drawSparks();
     } else if (type === 'platforms') {  // 其他平台的直播间和连接状态
-      // 抖音要验证 / 页面改版收不到了：弹一句提醒（2026-11-26），同一个房间亮着黄字时只提醒一次
+      // 抖音要登录 / 过验证 / 页面改版收不到了：弹一句提醒，同一个房间亮着黄字时只提醒一次
       const was = new Set((S.platforms?.rooms || []).filter(r => r.warn).map(r => r.plat + r.room));
+      const mainWasWarn = !!S.platforms?.main?.warn;
       const bad = (data?.rooms || []).find(r => r.warn && !was.has(r.plat + r.room));
+      const mainBad = data?.main?.warn && !mainWasWarn ? data.main : null;
       S.platforms = data; drawPlats();
-      if (bad) note(`${bad.label || bad.plat} ${bad.room}：${bad.state}（设置 → 直播间）`, false);
+      if (mainBad) note(`${mainBad.label || mainBad.plat}主直播间 ${mainBad.room}：${mainBad.state}（设置 → 连接与账号）`, false);
+      else if (bad) note(`${bad.label || bad.plat} ${bad.room}：${bad.state}（设置 → 连接与账号）`, false);
     } else if (type === 'music_login') {  // 官网登录页那边登好了 / 没登成
       note(data.msg, data.ok);
     } else if (type === 'music_rules') {

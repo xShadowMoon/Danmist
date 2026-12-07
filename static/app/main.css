@@ -1279,10 +1279,10 @@ body.side .saybar, body.side #tprebtn, body.side #tedit, body.side #golive { dis
 .moremenu .btn .lbl { display: inline !important; }
 .moremenu .btn.on { color: var(--mist-d); background: var(--chip); }
 .viewer .top .tsep { display: none; }
-/* 面板太窄（ui.js 给标题栏加 .tight）：标题、?、齿轮留在第一行，页签和筛选换到第二行，不被截掉 */
+/* 面板太窄（ui.js 给标题栏加 .tight）：标题、?、齿轮、移除留在第一行，页签和筛选换到第二行，不被截掉 */
 .panel > header.tight { flex-wrap: wrap; row-gap: 6px; }
-.panel > header.tight::after { content: ""; flex-basis: 100%; order: 100; }
-.panel > header.tight > :not(.ttl):not(.count):not(.phelp):not(.pgear) { order: 101; }
+.panel > header.tight::after { content: ""; flex-basis: 100%; order: 101; }
+.panel > header.tight > :not(.ttl):not(.count):not(.phelp):not(.pgear):not(.ptools) { order: 102; }
 .panel > header.tight .tabs { margin-left: 0; overflow: visible; flex-wrap: wrap; }
 .panel > header.tight .count { flex: 1 1 0; }
 /* 复制这一条的小按钮：鼠标移上去才出来 */
@@ -1433,8 +1433,10 @@ body.host #viewbtn, body.host #copylink, body.host #stabs [data-st="link"], body
 .popbtn { flex: none; order: 97; margin-left: 2px; }
 .panel > header:not(:has(.tabs)) .popbtn, #p-req.jukebox > header .popbtn { margin-left: auto; }
 #p-sc > header:has(#screadall:not([style*="display: none"]):not([style*="display:none"])) .popbtn { margin-left: 2px; }
-/* 齿轮和小窗按钮在最右边，窄的时候让中间的页签、筛选收窄（页签可以左右滑），按钮不被挤出去 */
-.panel > header > :not(.ttl):not(.pgear):not(.phelp):not(.popbtn):not(.ptools):not(.ginc):not(.xrwrap):not(.dmfilter) { flex-shrink: 1; min-width: 0; }
+.panel > header .ptools { order: 100; margin-left: 2px; }
+.panel > header:not(:has(.tabs)):not(:has(.popbtn)):not(:has(.phelp)):not(:has(.pgear)) .ptools { margin-left: auto; }
+/* 齿轮、小窗、移除、字号按钮在各自位置不压缩；窄的时候让中间的页签、搜索收窄（页签可以左右滑），按钮不被挤出去也不重叠 */
+.panel > header > :not(.ttl):not(.pgear):not(.phelp):not(.popbtn):not(.ptools):not(.ginc):not(.xrwrap):not(.dmfilter):not(.dmfs) { flex-shrink: 1; min-width: 0; }
 .panel > header .tabs { overflow-x: auto; scrollbar-width: none; }
 .panel > header .tabs > * { flex: none; }
 .panel > header select { min-width: 4.6em; }

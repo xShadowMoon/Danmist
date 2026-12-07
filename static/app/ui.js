@@ -538,7 +538,13 @@ function drawRoomList() {
   const box = $('rmlist');
   if (!box) return;
   const a = xrList(), adm = !!S.admin && !S.host, cur = SIDE_ROOM || String(S.side?.room || '');
-  const row = (key, name, plat, room, del) => `<div class="lkrow"><div>${plat ? platTag(plat) : '<span class="tag plat p-bili">B 站</span>'} <b>${esc(name)}</b><small>${esc(String(room))}${(key === '0' ? !cur : cur === key) ? ' · 正在看' : ''}</small></div><button class="btn sm" data-rmgo="${esc(key)}">${key === '0' ? '回到这里' : '看'}</button>${del && adm ? `<button class="btn sm" data-rmdel="${esc(key)}">删掉</button>` : ''}</div>`;
+  const row = (key, name, plat, room, del) => {
+    const active = key === '0' ? !cur : cur === key;
+    const dyBtn = (plat === 'douyin' && active && key !== '0')
+      ? `<button class="btn sm" data-dywin="${esc(String(room))}" data-dyact="show" title="打开抖音窗口：登录或过验证">显示窗口</button><button class="btn sm" data-dywin="${esc(String(room))}" data-dyact="reload" title="刷新抖音直播间页面">刷新</button>`
+      : '';
+    return `<div class="lkrow"><div>${plat ? platTag(plat) : '<span class="tag plat p-bili">B 站</span>'} <b>${esc(name)}</b><small>${esc(String(room))}${active ? ' · 正在看' : ''}</small></div>${dyBtn}<button class="btn sm" data-rmgo="${esc(key)}">${key === '0' ? '回到这里' : '看'}</button>${del && adm ? `<button class="btn sm" data-rmdel="${esc(key)}">删掉</button>` : ''}</div>`;
+  };
   box.innerHTML = row('0', mainName() + '（主直播间）', S.main_plat && S.main_plat !== 'bili' ? S.main_plat : '', S.room?.room_real || S.room_id || '', false)
     + a.map(x => row(xrKey(x), x.name, x.plat, x.room, true)).join('')
     + (a.length ? '' : '<div class="note">名单里还没有别的直播间。</div>');
@@ -576,10 +582,15 @@ document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id
 /* ---------- 「开始用」清单（2026-11-26）：新用户看完引导后，右下角一张卡片，4 步做完一项勾一项 ----------
    只给第一次用的人（看过新手引导的老用户不弹）；点「先不用」或者 4 步都做完就不再出来 */
 function startSteps() {
-  const r = S.room || {};
+  const r = S.room || {}, p = S.main_plat || 'bili';
+  const loginStep = p === 'douyin'
+    ? ['login', '登录抖音窗口（名字不打码 / 进指定用户房）', !!(S.platforms?.main && !S.platforms.main.warn && S.platforms.main.state === '已连接'), ['去打开窗口', () => goTo('set:room > #accconn', '抖音窗口登录')]]
+    : p !== 'bili'
+      ? ['login', `${PLAT_NAME[p] || p}免登录直连`, true, null]
+      : ['login', '扫码登录（观众名字不打码）', !!(S.login_readonly || (r.login_ok && r.bot_name)), ['去登录', () => goTo('set:acct > #accadd', '扫码登录')]];
   return [
     ['room', '选好直播间', !S.setup, null],
-    ['login', '扫码登录（观众名字不打码）', !!(S.login_readonly || (r.login_ok && r.bot_name)), ['去登录', () => goTo('set:acct > #accadd', '扫码登录')]],
+    loginStep,
     ['obs', 'OBS 里加上弹幕', !!S.obs_seen, ['复制网址', () => $('obsbtn').click()]],
     ['tts', '试一下朗读', !!(cfg.tts?.on || startTried()), ['试听', () => { try { localStorage.setItem('xw-start-tts', '1'); } catch {} goTo("set:tts > [data-tryt='dm']", '试听'); drawStart(); }]],
   ];
@@ -608,8 +619,7 @@ setInterval(drawStart, 5000);  // 登录、开朗读这些在别处做完也能�
 (() => {
   const FOLDS = [
     ['tts', '更多朗读设置', ['AI 音色', '改说法']],  // 2026-12-02 用户：声音从哪出、怎么读、不读（屏蔽词）常用，不藏
-    ['dm', '排版与进房细节', ['身份标签', '排版', '进场动画', '进房提示', '筛选']],
-    ['dm', '互动与自动回复', ['关键词回应', '自定义表情', '定时公告']],
+    ['dm', '排版、进房与表情细节', ['身份标签', '排版', '进场动画', '进房提示', '筛选', '自定义表情']],
     ['view', '更多外观设置', ['顶栏外面', '背景图']],  // 各栏字号常用，不藏（2026-12-02）
     ['room', '多房间与跨平台', ['切换直播间', '同时收其他平台']],
     ['more', '看板娘、数据与备份', ['看板娘', '数据', '备份']],
@@ -864,7 +874,12 @@ const DEPS = [
   { off: () => !cfg.tts.dm, sel: ['[data-k="tts.maxLen"]', '[data-k="tts.readEmoticon"]'], why: '先勾上「弹幕」' },
   { off: () => !cfg.tts.gift, sel: ['[data-k="tts.giftMin"]'], why: '先勾上「礼物」' },
   { off: () => !cfg.dm.avatar, sel: ['[data-k="frames"]'], why: '弹幕里关了「头像」，头像框没地方显示' },
-  { off: () => !S.thanks?.on, sel: ['#thbox [data-th]:not([data-th="on"])'], why: '先打开「机器人答谢」' },
+  { off: () => !S.thanks?.on, sel: ['#thbox [data-th]:not([data-th="on"])'], why: '先打开「开启自动答谢 / 欢迎」' },
+  { off: () => !S.thanks?.on || !S.thanks?.gift_on, sel: ['#thbox [data-th="gift_min"]', '#thbox [data-th="gift"]'], why: '先打开总开关并勾上「礼物答谢」' },
+  { off: () => !S.thanks?.on || !S.thanks?.guard_on, sel: ['#thbox [data-th="guard"]'], why: '先打开总开关并勾上「上舰答谢」' },
+  { off: () => !S.thanks?.on || !S.thanks?.sc_on, sel: ['#thbox [data-th="sc"]'], why: '先打开总开关并勾上「SC 答谢」' },
+  { off: () => !S.thanks?.on || !S.thanks?.enter_on, sel: ['#thbox [data-th="enter_guard_only"]', '#thbox [data-th="enter"]'], why: '先打开总开关并勾上「自动欢迎进房」' },
+  { off: () => !S.thanks?.on || !S.thanks?.follow_on, sel: ['#thbox [data-th="follow"]'], why: '先打开总开关并勾上「感谢新关注」' },
 ];
 function applyDeps() {
   for (const d of DEPS) {

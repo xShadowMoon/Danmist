@@ -15,15 +15,39 @@ VIDEO_RE = re.compile(
     re.I,
 )
 
+# 仅对直播视频拉流地址挂 WebResourceRequested 过滤，避免全站 JS/CSS/WS 请求全部阻塞在 Pythonnet UI 线程
+VIDEO_FILTER_URLS = (
+    '*pull-*.douyincdn.com/*',
+    '*pull-*.douyinliving.com/*',
+    '*.flv?*',
+    '*.flv',
+    '*.m3u8*',
+    '*.ts?*',
+)
+
+# 避免使用 (-32000, -32000)：那是 Windows 最小化窗口的哨兵坐标，容易让 Chromium/WebView2 误判最小化而停绘
+OFFSCREEN_POS = (-2400, -2400)
+
 BRIDGE_JS = """(function(){
   if (window.__danmist) return;
+  var q = [];
+  function flush() {
+    if (!(window.pywebview && window.pywebview.api && window.pywebview.api.push)) return false;
+    while (q.length) {
+      try { window.pywebview.api.push(q.shift()); } catch (e) {}
+    }
+    return true;
+  }
   window.__danmist = function(payload) {
-    try {
-      if (window.pywebview && window.pywebview.api && window.pywebview.api.push) {
-        window.pywebview.api.push(String(payload));
-      }
-    } catch (e) {}
+    var s = String(payload);
+    if (window.pywebview && window.pywebview.api && window.pywebview.api.push) {
+      try { flush(); window.pywebview.api.push(s); return; } catch (e) {}
+    }
+    if (q.length < 200) q.push(s);
   };
+  window.addEventListener('pywebviewready', flush);
+  var t = setInterval(function() { if (flush() && !q.length) clearInterval(t); }, 400);
+  setTimeout(function() { clearInterval(t); }, 30000);
 })();
 """
 
@@ -31,6 +55,36 @@ BRIDGE_JS = """(function(){
 def is_video_url(url):
     """判断请求是否是抖音直播视频拉流地址（拦掉省 CPU、显卡和网速，不影响弹幕连接）"""
     return bool(VIDEO_RE.search(str(url or '')))
+
+
+def _set_taskbar_visible(hwnd, visible):
+    """通过 Win32 扩展样式切换任务栏图标显示，绝不修改 WinForms 的 ShowInTaskbar。
+    运行时修改 Form.ShowInTaskbar 会触发 WinForms RecreateHandle() 重建窗口句柄，导致嵌入的 WebView2 控制器失联变白屏。"""
+    if sys.platform != 'win32' or not hwnd:
+        return False
+    try:
+        import ctypes
+        u32 = ctypes.windll.user32
+        GWL_EXSTYLE = -20
+        WS_EX_TOOLWINDOW = 0x00000080
+        WS_EX_APPWINDOW = 0x00040000
+        SW_HIDE = 0
+        SW_SHOWNOACTIVATE = 4
+        h = ctypes.c_void_p(int(hwnd))
+        get_l = getattr(u32, 'GetWindowLongPtrW', u32.GetWindowLongW)
+        set_l = getattr(u32, 'SetWindowLongPtrW', u32.SetWindowLongW)
+        get_l.restype = ctypes.c_ssize_t
+        ex = int(get_l(h, GWL_EXSTYLE))
+        want = (ex & ~WS_EX_TOOLWINDOW) | WS_EX_APPWINDOW if visible else (ex | WS_EX_TOOLWINDOW) & ~WS_EX_APPWINDOW
+        if want == ex:
+            return True
+        u32.ShowWindow(h, SW_HIDE)
+        set_l(h, GWL_EXSTYLE, ctypes.c_ssize_t(want))
+        u32.SetWindowPos(h, ctypes.c_void_p(0), 0, 0, 0, 0, 0x0002 | 0x0001 | 0x0004 | 0x0010 | 0x0020)
+        u32.ShowWindow(h, SW_SHOWNOACTIVATE)
+        return True
+    except Exception:
+        return False
 
 
 def _emit(obj):
@@ -61,7 +115,7 @@ def run_worker(room, data_dir):
     os.environ['WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS'] = (prev + ' ' + extra_args).strip()
 
     url = f'https://live.douyin.com/{room}'
-    state = {'quitting': False, 'hooked': False}
+    state = {'quitting': False, 'hooked': False, 'shown': False}
     stop = threading.Event()
     script = BRIDGE_JS + '\n' + DY_JS
 
@@ -78,8 +132,8 @@ def run_worker(room, data_dir):
         url,
         width=1280,
         height=860,
-        x=-32000,
-        y=-32000,
+        x=OFFSCREEN_POS[0],
+        y=OFFSCREEN_POS[1],
         min_size=(800, 600),
         hidden=False,
         text_select=True,
@@ -96,22 +150,36 @@ def run_worker(room, data_dir):
             except Exception:
                 pass
 
+    def _ensure_webview_visible():
+        try:
+            wv = win.native.browser.webview
+            wv.Visible = True
+            wv.Refresh()
+            core = wv.CoreWebView2
+            if core is not None and hasattr(wv, 'CoreWebView2Controller') and wv.CoreWebView2Controller is not None:
+                wv.CoreWebView2Controller.IsVisible = True
+        except Exception:
+            pass
+
     def _move_offscreen():
+        state['shown'] = False
         try:
             from System.Drawing import Point
-            win.native.ShowInTaskbar = False
-            win.native.Location = Point(-32000, -32000)
+            win.native.Location = Point(OFFSCREEN_POS[0], OFFSCREEN_POS[1])
+            _set_taskbar_visible(native_window.hwnd_of(win), False)
         except Exception:
             pass
 
     def _move_onscreen():
+        state['shown'] = True
         try:
             from System.Drawing import Point
             from System.Windows.Forms import FormWindowState
-            win.native.ShowInTaskbar = True
+            _set_taskbar_visible(native_window.hwnd_of(win), True)
             win.native.WindowState = FormWindowState.Normal
             win.native.Location = Point(80, 60)
             win.native.Show()
+            _ensure_webview_visible()
             win.native.Activate()
             win.native.BringToFront()
         except Exception:
@@ -119,6 +187,23 @@ def run_worker(room, data_dir):
                 win.show()
             except Exception:
                 pass
+
+    def _reload_page():
+        try:
+            core = win.native.browser.webview.CoreWebView2
+            if core is not None:
+                cur = str(getattr(core, 'Source', '') or '')
+                if f'live.douyin.com/{room}' in cur:
+                    core.Reload()
+                else:
+                    core.Navigate(url)
+                return
+        except Exception:
+            pass
+        try:
+            win.load_url(url)
+        except Exception:
+            pass
 
     def on_form_closing(sender, e):
         """主播点右上角 ✕ 关掉登录/验证窗口时只移回屏幕外，不 Hide 也不销毁，不断掉弹幕"""
@@ -136,7 +221,6 @@ def run_worker(room, data_dir):
             import clr  # noqa: F401
             from System.Drawing import Icon
             win.native.Icon = Icon(native_window.icon_path())
-            win.native.ShowInTaskbar = False
             win.native.FormClosing += on_form_closing
         except Exception:
             pass
@@ -149,10 +233,17 @@ def run_worker(room, data_dir):
             if core is None:
                 return
             state['hooked'] = True
-            # 拦截视频流请求，只收聊天区
+            # 允许在弹出窗口中右键菜单与 F5/Ctrl+R 刷新
+            try:
+                core.Settings.AreDefaultContextMenusEnabled = True
+                core.Settings.AreBrowserAcceleratorKeysEnabled = True
+            except Exception:
+                pass
+            # 只拦截视频流请求，放行所有网页、脚本与聊天连接
             try:
                 from Microsoft.Web.WebView2.Core import CoreWebView2WebResourceContext
-                core.AddWebResourceRequestedFilter('*', CoreWebView2WebResourceContext.All)
+                for pat in VIDEO_FILTER_URLS:
+                    core.AddWebResourceRequestedFilter(pat, CoreWebView2WebResourceContext.All)
 
                 def on_req(sender, args):
                     try:
@@ -171,6 +262,8 @@ def run_worker(room, data_dir):
                 core.ExecuteScriptAsync(script)
             except Exception:
                 pass
+            if not state['shown']:
+                _set_taskbar_visible(native_window.hwnd_of(win), False)
         except Exception:
             pass
 
@@ -213,6 +306,8 @@ def run_worker(room, data_dir):
                     _ui(_move_onscreen)
                 elif cmd == 'HIDE':
                     _ui(_move_offscreen)
+                elif cmd == 'RELOAD':
+                    _ui(_reload_page)
                 elif cmd == 'QUIT':
                     state['quitting'] = True
                     stop.set()

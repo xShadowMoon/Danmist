@@ -120,19 +120,19 @@
     <header><span class="ttl"><i class="ic" data-ic="p-gift"></i>礼物</span><span class="ginc money-only" id="t-money"><i class="ic" data-ic="coin"></i><b id="income">¥0</b><span id="flowdetail" hidden></span></span>
       <div class="tabs"><span class="tab on" data-g="all">全部</span><span class="tab" data-g="sc" id="gtab-sc" hidden>SC <b id="gscn"></b></span><span class="tab" data-g="guard">上舰</span><span class="tab" data-g="rank">送礼榜</span></div>
       <button type="button" class="btn sm popbtn" data-popout="gift" title="悬浮礼物小窗"><i class="ic" data-ic="popout"></i></button>
-      <span class="ptools" style="margin-left:auto"><button class="btn sm" data-hide="gift">✕ 移除</button></span>
+      <span class="ptools"><button class="btn sm" data-hide="gift">✕ 移除</button></span>
     </header>
     <div class="list" id="giftlist"></div>
   </section>
   <section class="panel" id="p-enter" data-id="enter">
-    <header><span class="ttl"><i class="ic" data-ic="p-enter"></i>进房</span> <span class="count" id="entern"></span><button type="button" class="btn sm popbtn" data-popout="enter" title="悬浮进房小窗"><i class="ic" data-ic="popout"></i></button><span class="ptools" style="margin-left:auto"><button class="btn sm" data-hide="enter">✕ 移除</button></span></header>
+    <header><span class="ttl"><i class="ic" data-ic="p-enter"></i>进房</span> <span class="count" id="entern"></span><button type="button" class="btn sm popbtn" data-popout="enter" title="悬浮进房小窗"><i class="ic" data-ic="popout"></i></button><span class="ptools"><button class="btn sm" data-hide="enter">✕ 移除</button></span></header>
     <div class="list" id="enterlist"></div>
   </section>
   <section class="panel" id="p-req" data-id="req">
     <header><span class="ttl"><i class="ic" data-ic="p-req"></i>点歌</span> <span class="count" id="reqn"></span>
       <div class="tabs"><span class="tab on" data-r="list">歌单</span><span class="tab" data-r="song">点歌</span></div><select class="dmfilter" id="songgroup" title="歌单分组：按曲库里填的歌手或标签分成几组，点组名收起 / 展开"><option value="">不分组</option><option value="artist">按歌手</option><option value="tag">按标签</option></select>
       <button type="button" class="btn sm popbtn" data-popout="req" title="悬浮点歌小窗"><i class="ic" data-ic="popout"></i></button>
-      <span class="ptools" style="margin-left:auto"><button class="btn sm" data-hide="req">✕ 移除</button></span>
+      <span class="ptools"><button class="btn sm" data-hide="req">✕ 移除</button></span>
     </header>
     <div class="songadd admin-only" id="songadd"><input id="songinput" maxlength="80" placeholder="＋ 歌名，回车添加" autocomplete="off"><div id="songsug"></div></div>
     <div class="reqrules admin-only" id="reqrules" title="填 0 = 不限；舰长以上不看粉丝牌。不合规则的点歌照样列出来，但会变灰，你还是可以手动加进歌单" style="display:none"><span>每人每场最多</span><input type="number" id="rr-max" min="0" max="50"><span>首</span><span>· 粉丝牌 ≥</span><input type="number" id="rr-medal" min="0" max="40"><span>级</span></div>
@@ -167,7 +167,7 @@
     <header><span class="ttl"><i class="ic" data-ic="p-users"></i>观众</span>
       <div class="tabs"><span class="tab on" data-u="top" title="现在在直播间的人数">在线 <b id="onlinen"></b></span><span class="tab" data-u="all">来过</span><span class="tab" data-u="guard" title="现在的舰长，快到期的在前面">舰长 <b id="guardn"></b></span><span class="tab admin-only" data-u="mute" title="禁言名单：现在禁言了谁，可以解除">禁言</span></div>
       <button type="button" class="btn sm popbtn" data-popout="users" title="悬浮观众小窗"><i class="ic" data-ic="popout"></i></button>
-      <span class="ptools" style="margin-left:auto"><button class="btn sm" data-hide="users">✕ 移除</button></span>
+      <span class="ptools"><button class="btn sm" data-hide="users">✕ 移除</button></span>
     </header>
     <div class="list" id="userlist"></div>
   </section>
@@ -177,13 +177,13 @@
 <aside id="laydlg"><header><i class="ic" data-ic="grid"></i>布局<button class="btn sm" id="layclose">关闭</button></header><div id="laybody"></div></aside>
 <div class="mask" id="mask"></div>
 <aside id="settings">
-  <header><i class="ic" data-ic="gear"></i>设置<input id="setsearch" placeholder="搜设置" title="输入「字号」「朗读」这类词，直接找到那一项" autocomplete="off"><button class="btn sm" id="setclose">关闭</button></header>
-  <!-- 2026-11-21 改版（参考 OBS / PR / DaVinci 的设置，用户看过改版图同意）：左边分类分三组，右边一页；各栏标题上的齿轮也是打开这里对应的那一页 -->
+  <header><i class="ic" data-ic="gear"></i>设置<input id="setsearch" placeholder="搜设置（如：自动欢迎、答谢、字号）" title="输入「字号」「朗读」「自动欢迎」这类词，直接找到那一项" autocomplete="off"><button class="btn sm" id="setclose">关闭</button></header>
+  <!-- 2026-11-21 改版（参考 OBS / PR / DaVinci 的设置，用户看过改版图同意）：左边分类分两组，右边一页；各栏标题上的齿轮也是打开这里对应的那一页 -->
   <div class="stabs" id="stabs">
     <div class="snavg">常用</div>
-    <button data-st="room" class="admin-only"><i class="ic" data-ic="tv"></i>连接与账号</button><button class="on" data-st="tts"><i class="ic" data-ic="volume"></i>朗读</button><button data-st="view"><i class="ic" data-ic="monitor"></i>外观</button><button data-st="dm"><i class="ic" data-ic="p-dm"></i>弹幕</button><button data-st="req"><i class="ic" data-ic="music"></i>点歌</button><button data-st="more"><i class="ic" data-ic="grid"></i>软件</button>
+    <button data-st="room" class="admin-only"><i class="ic" data-ic="tv"></i>连接与账号</button><button class="on" data-st="tts"><i class="ic" data-ic="volume"></i>朗读</button><button data-st="alert"><i class="ic" data-ic="bell"></i>提示音</button><button data-st="view"><i class="ic" data-ic="monitor"></i>外观</button><button data-st="dm"><i class="ic" data-ic="p-dm"></i>弹幕</button><button data-st="reply" class="admin-only"><i class="ic" data-ic="bot"></i>自动回复</button><button data-st="req"><i class="ic" data-ic="music"></i>点歌</button><button data-st="more"><i class="ic" data-ic="grid"></i>软件</button>
     <div class="snavg sadv">高级</div>
-    <button data-st="alert" class="sadv"><i class="ic" data-ic="bell"></i>提示音</button><button data-st="sc" class="sadv"><i class="ic" data-ic="p-sc"></i>SC</button><button data-st="gift" class="sadv"><i class="ic" data-ic="p-gift"></i>礼物</button><button data-st="pset" class="sadv"><i class="ic" data-ic="save"></i>设置方案</button><button data-st="link" class="admin-only sadv"><i class="ic" data-ic="link"></i>远程与接口</button>
+    <button data-st="sc" class="sadv"><i class="ic" data-ic="p-sc"></i>SC</button><button data-st="gift" class="sadv"><i class="ic" data-ic="p-gift"></i>礼物</button><button data-st="pset" class="sadv"><i class="ic" data-ic="save"></i>设置方案</button><button data-st="link" class="admin-only sadv"><i class="ic" data-ic="link"></i>远程与接口</button>
   </div>
   <div class="body">
     <div class="spage on" data-sp="tts">
@@ -398,26 +398,41 @@
         <div class="opt r"><span>高亮词</span><div class="ctl"><input type="text" data-k="hlWords" placeholder="空格隔开"></div><button class="rs" title="恢复默认">↺</button></div>
         <div class="opt r" title="「只看粉丝牌」只算主播的牌子"><span>粉丝牌 ≥</span><div class="ctl"><input type="number" min="1" max="40" step="1" data-k="dmMedalMin"><small>级</small></div><button class="rs" title="恢复默认">↺</button></div>
       </fieldset>
-      <fieldset class="admin-only" id="thbox"><legend>机器人答谢（自动发弹幕谢礼物）</legend>
-        <div class="opt r" title="默认关。打开后收到礼物、上舰、SC 时自动在直播间发一句感谢"><span>机器人答谢</span><div class="ctl"><label class="switch"><input type="checkbox" data-th="on"><i></i></label><small id="thwho"></small></div><span></span></div>
-        <div class="chips"><label class="chip"><input type="checkbox" data-th="gift_on"><span>礼物</span></label><label class="chip"><input type="checkbox" data-th="guard_on"><span>上舰</span></label><label class="chip"><input type="checkbox" data-th="sc_on"><span>SC</span></label><label class="chip" title="没开播时收到的也谢（默认只在直播中谢）"><input type="checkbox" data-th="offline"><span>下播时也谢</span></label></div>
+      <fieldset class="admin-only" id="emobox"><legend>自定义表情（OBS 同步）</legend>
+        <div class="note">观众发 <code>[关键词]</code> 时，在雾幕和 OBS 弹幕机里自动替换成图片（不用开 B 站官方表情包）。把图片放到存档文件夹里的 <code>emots</code> 目录直接填文件名（如 <code>haha.png</code>），或者填 <code>https://</code> 图片网址。</div>
+        <div id="emolist"></div>
+        <div class="chips"><button class="btn sm" id="emoadd">＋ 加一个</button><button class="btn sm go" id="emosave">保存</button><span class="mtip" id="emotip"></span></div>
+      </fieldset>
+      <button class="btn sm" id="dmreset" hidden>↺ 恢复默认</button>
+    </div>
+
+    <div class="spage admin-only" data-sp="reply">
+      <h2 class="ptitle">自动回复</h2>
+      <fieldset class="admin-only" id="thbox"><legend>机器人答谢与自动欢迎</legend>
+        <div class="opt r" title="默认关。打开后收到礼物、上舰、SC、新关注或观众进房时，按下方勾选项自动发弹幕"><span>开启自动答谢 / 欢迎</span><div class="ctl"><label class="switch"><input type="checkbox" data-th="on"><i></i></label><small id="thwho"></small></div><span></span></div>
+        <div class="chips">
+          <label class="chip"><input type="checkbox" data-th="gift_on"><span>礼物答谢</span></label>
+          <label class="chip"><input type="checkbox" data-th="guard_on"><span>上舰答谢</span></label>
+          <label class="chip"><input type="checkbox" data-th="sc_on"><span>SC 答谢</span></label>
+          <label class="chip" title="观众进入直播间时自动发一句欢迎（排队超过 2 人自动合并，防刷屏）"><input type="checkbox" data-th="enter_on"><span>自动欢迎进房</span></label>
+          <label class="chip" title="勾选后仅欢迎舰长、提督、总督进房，普通观众进房不发"><input type="checkbox" data-th="enter_guard_only"><span>进房只欢迎舰长</span></label>
+          <label class="chip" title="有新关注时自动发一句感谢"><input type="checkbox" data-th="follow_on"><span>感谢新关注</span></label>
+          <label class="chip" title="没开播时收到的也发（默认只在直播中发）"><input type="checkbox" data-th="offline"><span>下播时也发</span></label>
+        </div>
         <div class="opt r" title="小于这个价的礼物不谢（连击的按送完的总价算）"><span>礼物 ≥</span><div class="ctl"><input type="number" min="0" step="0.1" data-th="gift_min" style="width:80px"><small>元才谢</small></div><span></span></div>
         <div class="opt r" title="{name} 名字、{gift} 礼物、{num} 个数"><span>谢礼物</span><div class="ctl"><input type="text" data-th="gift" maxlength="60" style="flex:1;min-width:0"></div><span></span></div>
         <div class="opt r" title="{name} 名字、{level} 舰长 / 提督 / 总督"><span>谢上舰</span><div class="ctl"><input type="text" data-th="guard" maxlength="60" style="flex:1;min-width:0"></div><span></span></div>
         <div class="opt r" title="{name} 名字、{price} 金额"><span>谢 SC</span><div class="ctl"><input type="text" data-th="sc" maxlength="60" style="flex:1;min-width:0"></div><span></span></div>
-        <div class="opt r" title="B 站发弹幕太快会被风控，礼物多的时候会排队，几个人的礼物合成一句"><span>两句之间隔</span><div class="ctl"><input type="number" min="3" max="120" data-th="gap" style="width:70px"><small>秒</small></div><span></span></div>
+        <div class="opt r" title="{name} 观众名字；多人同时进房会自动合并成「欢迎 A、B 来到直播间～」"><span>欢迎进房</span><div class="ctl"><input type="text" data-th="enter" maxlength="60" style="flex:1;min-width:0"></div><span></span></div>
+        <div class="opt r" title="{name} 观众名字；多人关注自动合并"><span>谢新关注</span><div class="ctl"><input type="text" data-th="follow" maxlength="60" style="flex:1;min-width:0"></div><span></span></div>
+        <div class="opt r" title="B 站发弹幕太快会被风控，人多的时候会排队，多人的礼物 / 进房会自动合成一句"><span>两句之间隔</span><div class="ctl"><input type="number" min="3" max="120" data-th="gap" style="width:70px"><small>秒</small></div><span></span></div>
         <div class="opt r" title="B 站对弹幕长度有限制，一般号 20 个字，等级高的号能发更长"><span>每句最多</span><div class="ctl"><select data-th="maxlen"><option value="20">20 个字</option><option value="30">30 个字</option><option value="40">40 个字</option></select></div><span></span></div>
-        <div class="note">用代发机器人发；没设置机器人就用「设置 → 账号」里登录的号发。连击的礼物等送完 3 秒再按总数谢一次；排着好几个礼物感谢时合成一句「谢谢 A、B 的礼物～」；排了超过 1 分钟的就不发了。</div>
+        <div class="note">用代发机器人发；没设置机器人就用「设置 → 连接与账号」里登录的 B 站号发。礼物 / 上舰 / SC 优先于进房欢迎；连击礼物等送完 3 秒按总数谢一次；多人同时送礼或进房自动合并成一句；进房欢迎同人 10 分钟内只欢迎一次、排队超 25 秒自动跳过。</div>
       </fieldset>
       <fieldset class="admin-only" id="kwbox"><legend>关键词回应</legend>
         <div class="note">观众弹幕里有某个词，就自动回一句或者念出来。比如关键词「晚安」，回复「晚安 {name}，明天见」。{name} 会换成观众的名字。同一条规则在冷却时间里只回一次，同一个人 2 分钟内只回一次。「发弹幕」用机器人或者连直播间的号发出去；「念出来」只在开着雾幕的这台电脑上念。</div>
         <div id="kwlist"></div>
         <div class="chips"><button class="btn sm" id="kwadd">＋ 加一条</button><button class="btn sm go" id="kwsave">保存</button><span class="mtip" id="kwtip"></span></div>
-      </fieldset>
-      <fieldset class="admin-only" id="emobox"><legend>自定义表情（OBS 同步）</legend>
-        <div class="note">观众发 <code>[关键词]</code> 时，在雾幕和 OBS 弹幕机里自动替换成图片（不用开 B 站官方表情包）。把图片放到存档文件夹里的 <code>emots</code> 目录直接填文件名（如 <code>haha.png</code>），或者填 <code>https://</code> 图片网址。</div>
-        <div id="emolist"></div>
-        <div class="chips"><button class="btn sm" id="emoadd">＋ 加一个</button><button class="btn sm go" id="emosave">保存</button><span class="mtip" id="emotip"></span></div>
       </fieldset>
       <fieldset class="admin-only" id="annbox"><legend>定时公告播报</legend>
         <div class="note">每隔一段时间轮播发一条弹幕（用机器人或连直播间的号）。设了「期间至少收到几条观众弹幕」后，没人说话时不会自己刷屏。</div>
@@ -427,7 +442,6 @@
         <div class="opt r"><span>轮播文案</span><div class="ctl"><textarea id="annlines" rows="4" placeholder="每行一条公告（每条最多 40 字），按顺序轮流发送&#10;例如：欢迎来到直播间，发「点歌 歌名」可以点歌~"></textarea></div><span></span></div>
         <div class="chips"><button class="btn sm go" id="annsave">保存</button><span class="mtip" id="anntip"></span></div>
       </fieldset>
-      <button class="btn sm" id="dmreset" hidden>↺ 恢复默认</button>
     </div>
 
     <div class="spage" data-sp="sc">
@@ -557,19 +571,20 @@ type 有：dm 弹幕、gift 礼物、sc 醒目留言、guard 上舰、enter 进�
       <h2 class="ptitle">连接与账号</h2>
       <fieldset><legend>主直播间</legend>
         <div class="note" id="roomnow"></div>
+        <div id="mainplatctl"></div>
         <div class="opt"><select id="roomplat" style="flex:none;width:auto"><option value="bili">B 站</option><option value="douyu">斗鱼</option><option value="huya">虎牙</option><option value="douyin">抖音</option></select><input type="text" id="roomnum" maxlength="200" placeholder="房间号，或者粘贴直播间网址" style="flex:1;min-width:0"><button class="btn sm go" id="roomsave">保存并重启</button></div>
         <div class="note">B 站填直播间网址 live.bilibili.com/ 后面那串数字；斗鱼、虎牙填房间号；抖音填 live.douyin.com/ 后面的数字。保存后雾幕会重启，几秒后自己连回来。以前的存档都还在，换回来就接着用。</div>
       </fieldset>
       <fieldset><legend>连直播间用的号</legend>
         <div id="accconn"></div>
-        <div class="note">用登录的号连直播间，观众的名字才是完整的；没登录（游客）时 B 站会给名字打码。</div>
+        <div class="note" id="accconntip">用登录的号连直播间，观众的名字才是完整的；没登录（游客）时 B 站会给名字打码。</div>
       </fieldset>
-      <fieldset><legend>已登录账号</legend>
+      <fieldset id="biliacctbox"><legend>B 站已登录账号</legend>
         <div id="acclist"></div>
-        <div class="chips"><button class="btn sm go" id="accadd"><i class="ic" data-ic="phone"></i> 扫码添加账号</button></div>
+        <div class="chips"><button class="btn sm go" id="accadd"><i class="ic" data-ic="phone"></i> 扫码添加 B 站账号</button></div>
         <div class="note">用 B 站 App 扫码。可以登好几个号（比如主播本人的号和小号），随时换。改直播间标题、开播、改公告要主播本人的号。B 站可能限制或封禁用第三方工具的账号，风险自负。</div>
       </fieldset>
-      <fieldset><legend>发弹幕用哪个号</legend>
+      <fieldset id="bilisendbox"><legend>B 站发弹幕用哪个号</legend>
         <div class="chips" id="accsend"></div>
       </fieldset>
       <fieldset class="admin-only" id="rmbox"><legend>切换直播间</legend>
@@ -620,6 +635,7 @@ type 有：dm 弹幕、gift 礼物、sc 醒目留言、guard 上舰、enter 进�
         <div id="baklist"></div>
       </fieldset>
     </div>
+    <div id="setempty" class="empty" hidden>没有找到匹配的设置</div>
   </div>
   <div class="sfoot"><label class="sadv-toggle" title="展开全部细粒度面板设置、内网穿透、事件接口等高级项"><input type="checkbox" id="setadv"><span>显示高级设置</span></label><button class="btn sm" id="pagereset">恢复本页默认</button></div>
 </aside>

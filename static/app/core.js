@@ -276,7 +276,7 @@ $('stabs').addEventListener('click', e => { if (e.target.closest('[data-st=dm]')
 $('dmcolorreset').onclick = () => { cfg.dm.color = ''; saveCfg(); applyCfg(); fillSettings(); };
 $('dmreset').onclick = () => { cfg.dm = clone(DEF.dm); cfg.sc = clone(DEF.sc); cfg.dmSize = DEF.dmSize; saveCfg(); applyCfg(); fillSettings(); };
 // page：打开哪一页（各栏齿轮传自己的名字，比如 dm、sc）；不传就停在上次那页
-const SET_ALIAS = { acct: 'room', enter: 'view', users: 'view' };
+const SET_ALIAS = { acct: 'room', enter: 'view', users: 'view', bot: 'reply' };
 const openSettings = page => {
   fillSettings(); fillVoices();
   if (typeof page === 'string') {
@@ -470,32 +470,43 @@ addEventListener('keydown', e => {
   }
 });
 
-/* ---------- 设置搜索：输入关键词，四页里所有对得上的选项一起列出来，别的先藏起来 ---------- */
+/* ---------- 设置搜索：输入关键词，所有页里对得上的分类、分组和选项一起列出来，别的先藏起来 ---------- */
 $('setsearch').addEventListener('input', () => {
   const q = $('setsearch').value.trim().toLowerCase(), box = $('settings');
   gearSearch(q);
   box.classList.toggle('searching', !!q);
-  for (const el of box.querySelectorAll('.spage .opt, .spage .chip, .spage .field, .spage .chips > .btn')) {
+  const itemsSel = '.opt, .chip, .field, .chips > .btn';
+  for (const el of box.querySelectorAll('.spage ' + itemsSel.replace(/,\s*/g, ', .spage '))) {
     const text = (el.textContent + ' ' + (el.title || '') + ' ' + (el.querySelector('[title]')?.title || '')).toLowerCase();
     el.classList.toggle('s-miss', !!q && !text.includes(q));
   }
-  // 整组都没对上的小标题、折叠块也藏起来
   for (const el of box.querySelectorAll('.spage fieldset')) {
     if (!q) { el.classList.remove('s-miss'); continue; }
-    el.classList.toggle('s-miss', !el.querySelector('legend')?.textContent.toLowerCase().includes(q) && !el.querySelector('.opt:not(.s-miss), .chip:not(.s-miss), .field:not(.s-miss), .chips > .btn:not(.s-miss)'));
+    const lg = (el.querySelector('legend')?.textContent || '').toLowerCase();
+    const noteTxt = [...el.querySelectorAll(':scope > .note')].map(n => n.textContent).join(' ').toLowerCase();
+    const sumTxt = (el.closest('details')?.querySelector(':scope > summary')?.textContent || '').toLowerCase();
+    const pgTxt = (el.closest('.spage')?.querySelector(':scope > .ptitle')?.textContent || '').toLowerCase();
+    const wholeHit = lg.includes(q) || noteTxt.includes(q) || sumTxt.includes(q) || pgTxt.includes(q);
+    if (wholeHit) el.querySelectorAll(itemsSel).forEach(c => c.classList.remove('s-miss'));
+    el.classList.toggle('s-miss', !wholeHit && !el.querySelector('.opt:not(.s-miss), .chip:not(.s-miss), .field:not(.s-miss), .chips > .btn:not(.s-miss)'));
   }
-  for (const pg of box.querySelectorAll('.spage')) pg.classList.toggle('s-miss', !!q && !pg.querySelector('fieldset:not(.s-miss)'));  // 一项都没搜到的那页，标题也不显示
+  for (const pg of box.querySelectorAll('.spage')) pg.classList.toggle('s-miss', !!q && !pg.querySelector('fieldset:not(.s-miss)'));
   for (const el of box.querySelectorAll('.spage h3, .spage details, .spage .chips')) {
     if (!q) { el.classList.remove('s-miss'); continue; }
     if (el.tagName === 'H3') {
       let n = el.nextElementSibling, hit = false;
       while (n && n.tagName !== 'H3') { if (n.matches('.opt, .chips, .field, details, textarea, div') && !n.classList.contains('s-miss') && n.querySelector(':not(.s-miss)')) hit = true; n = n.nextElementSibling; }
       el.classList.toggle('s-miss', !hit && !el.textContent.toLowerCase().includes(q));
+    } else if (el.tagName === 'DETAILS') {
+      const hit = !!el.querySelector('fieldset:not(.s-miss), .opt:not(.s-miss), .chip:not(.s-miss), .field:not(.s-miss), .chips > .btn:not(.s-miss)');
+      el.classList.toggle('s-miss', !hit);
+      if (hit) el.open = true;
     } else {
-      el.classList.toggle('s-miss', !el.querySelector('.opt:not(.s-miss), .chip:not(.s-miss), .field:not(.s-miss), .chips > .btn:not(.s-miss)'));
-      if (el.tagName === 'DETAILS' && !el.classList.contains('s-miss')) el.open = true;
+      el.classList.toggle('s-miss', !el.querySelector('.opt:not(.s-miss), .chip:not(.s-miss), .field:not(.s-miss), .btn:not(.s-miss)'));
     }
   }
+  const empty = $('setempty');
+  if (empty) empty.hidden = !q || !!box.querySelector('.spage:not(.s-miss)');
 });
 
 // 各栏齿轮里的设置 2026-11-21 改版后都在设置窗口里各一页了，搜设置直接搜得到
