@@ -199,7 +199,7 @@
       </fieldset>
       <fieldset id="outbox"><legend>声音从哪出</legend>
         <div class="opt"><select id="outdev" style="flex:1;min-width:0"><option value="">跟系统默认一样</option></select><button class="btn sm" id="outdevask" title="浏览器要允许一次麦克风才告诉设备名字，只读名字，不录音">列出设备</button></div>
-        <div class="note" id="outdevtip">AI 朗读、提示音、这页放的歌从这里选的设备出，比如只进耳机、不进直播。浏览器自带的朗读声音换不了，跟系统默认走。只记在这台电脑上。</div>
+        <div class="note" id="outdevtip">Edge 神经语音、AI 朗读、内置系统语音、提示音和放歌都支持走这里选的设备（比如只进耳机、不进直播）。浏览器自带朗读换不了设备，跟系统默认走。只记在这台电脑上。</div>
       </fieldset>
       <fieldset class="admin-only" id="aibox"><legend>AI 音色（GPT-SoVITS）</legend>
         <div class="opt"><input type="text" id="aiurl" maxlength="200" placeholder="地址，比如 http://127.0.0.1:9880（空着就不用）" style="flex:1;min-width:0"><select id="aiapi" title="接口" style="flex:none;width:auto"><option value="api_v2">GPT-SoVITS api_v2</option><option value="folder">说话服务（folder）</option></select></div>
@@ -259,6 +259,8 @@
           <label class="chip" title="表情包弹幕也读"><input type="checkbox" data-k="tts.readEmoticon"><span>读表情</span></label>
           <label class="chip" title="读不过来时只读最新一条"><input type="checkbox" data-k="tts.zeroDelay"><span>只读最新</span></label>
         </div>
+        <div class="opt r" title="同一句刷屏弹幕（如 666、来了来了）在这么短时间内只念一次；填 0 关闭"><span>防复读间隔</span><div class="ctl"><input type="number" min="0" max="120" step="5" data-k="tts.dedupeSec"><small>秒（0 关）</small></div><button class="rs" title="恢复默认">↺</button></div>
+        <div class="field" style="margin-top:6px"><div style="display:flex;align-items:center;gap:8px"><span>自定义读音词典</span><button type="button" class="btn sm" id="pronfill" title="追加 666/233/ww/sc/dd 等常见直播读音">填入常用词</button></div><textarea data-k="tts.pronDict" rows="3" placeholder="每行一条：原词=读音（朗读前自动替换，支持多音字/直播梗）&#10;例如：233=哈哈哈"></textarea></div>
       </fieldset>
       <fieldset class="ckg"><legend>不读</legend>
         <div class="chips">
@@ -430,7 +432,7 @@
         <div class="note">用代发机器人发；没设置机器人就用「设置 → 连接与账号」里登录的 B 站号发。礼物 / 上舰 / SC 优先于进房欢迎；连击礼物等送完 3 秒按总数谢一次；多人同时送礼或进房自动合并成一句；进房欢迎同人 10 分钟内只欢迎一次、排队超 25 秒自动跳过。</div>
       </fieldset>
       <fieldset class="admin-only" id="kwbox"><legend>关键词回应</legend>
-        <div class="note">观众弹幕里有某个词，就自动回一句或者念出来。比如关键词「晚安」，回复「晚安 {name}，明天见」。{name} 会换成观众的名字。同一条规则在冷却时间里只回一次，同一个人 2 分钟内只回一次。「发弹幕」用机器人或者连直播间的号发出去；「念出来」只在开着雾幕的这台电脑上念。</div>
+        <div class="note">观众弹幕里有某个词，就自动回一句或者念出来。回复里用 <code>|</code> 隔开多句（最多 10 句）可随机抽选且不连抽同一句，例如「晚安 {name}|好梦哦 {name}|明天见 {name}」。同一条规则在冷却时间里只回一次，同一个人 2 分钟内只回一次。</div>
         <div id="kwlist"></div>
         <div class="chips"><button class="btn sm" id="kwadd">＋ 加一条</button><button class="btn sm go" id="kwsave">保存</button><span class="mtip" id="kwtip"></span></div>
       </fieldset>
@@ -579,6 +581,28 @@ type 有：dm 弹幕、gift 礼物、sc 醒目留言、guard 上舰、enter 进�
         <div id="accconn"></div>
         <div class="note" id="accconntip">用登录的号连直播间，观众的名字才是完整的；没登录（游客）时 B 站会给名字打码。</div>
       </fieldset>
+      <fieldset class="admin-only" id="olbox"><legend>B 站开放平台（身份码直连）</legend>
+        <div class="olstat" id="olstat"></div>
+        <div class="opt r" title="开启后使用 B 站直播开放平台官方协议连直播间，免扫码登录小号、观众名字不打码"><span>启用身份码模式</span><div class="ctl"><label class="switch"><input type="checkbox" id="olon"><i></i></label></div><span></span></div>
+        <div class="opt r"><span>主播身份码</span><div class="ctl"><input type="text" id="olcode" maxlength="64" placeholder="在 B 站直播姬 / 开播设置里复制的身份码" style="flex:1;min-width:0"></div><span></span></div>
+        <div class="opt r"><span>项目 ID</span><div class="ctl"><input type="text" id="olapp" maxlength="20" inputmode="numeric" placeholder="开放平台应用 app_id（纯数字）" style="flex:1;min-width:0"></div><span></span></div>
+        <div class="opt r"><span>Access Key ID</span><div class="ctl"><input type="text" id="olak" maxlength="128" placeholder="B 站开放平台 Access Key ID" style="flex:1;min-width:0"></div><span></span></div>
+        <div class="opt r"><span>Access Key Secret</span><div class="ctl"><input type="password" id="olsk" maxlength="128" placeholder="B 站开放平台 Access Key Secret" autocomplete="off" style="flex:1;min-width:0"></div><span></span></div>
+        <div class="chips"><button type="button" class="btn sm go" id="olsave">保存配置</button><button type="button" class="btn sm" id="olrestart" title="保存配置并立即重启雾幕切换连接模式">保存并重启</button><span class="mtip" id="oltip"></span></div>
+        <div class="note">官方合规模式，免登录小号 Cookie 即可完整显示观众昵称、礼物、SC、上舰与进房（已保存的 Secret / 身份码留空不会覆盖）。普通主播如不想配置开放平台，保持关闭、继续用下方「扫码添加 B 站账号」即可。</div>
+        <details class="sfold olhelp" id="olhelp"><summary>怎么免费获取这 4 项密钥和身份码？<small>4 步指引 · 自用无需上架审核</small></summary>
+          <ol class="olsteps">
+            <li><b>免费开通开发者</b>：打开 <a href="https://open-live.bilibili.com/" target="_blank" rel="noopener">B 站直播开放平台 ↗</a>，用自己的 B 站账号登录并完成「个人开发者实名认证」。</li>
+            <li><b>复制 Access Key</b>：进入开放平台后台右上角 / 左侧 <b>个人中心（我的密钥）</b>，分别复制 <code>Access Key ID</code> 和 <code>Access Key Secret</code> 填入上方。</li>
+            <li><b>创建测试项目拿项目 ID（免上架！）</b>：进入 <b>我的项目 → 创建项目</b>（选「互动玩法」或「直播工具」，名称随意）→ 复制纯数字 <b>项目 ID（app_id）</b> → 在项目详情的 <b>测试白名单 / 调试 UID</b> 中添加<b>你自己的 B 站 UID</b>（个人自用无需提交上架审核）。</li>
+            <li><b>复制主播身份码并启用</b>：打开 B 站直播姬（或网页版 <a href="https://link.bilibili.com/p/center/index#/my-room/start-live" target="_blank" rel="noopener">开播设置 ↗</a>）→ 在左侧/互动玩法处点击 <b>身份码</b> 复制填入 → 打开上方「启用身份码模式」并保存重启即可。</li>
+          </ol>
+          <div class="note" style="margin:6px 0 2px">
+            • <b>功能说明</b>：身份码模式仅用于官方合规<b>接收</b>弹幕/礼物/SC/上舰/进房；如需发弹幕、自动答谢、改标题、开关播或禁言，仍需在下方扫码登录 B 站账号。<br>
+            • <b>常见提醒</b>：如果在直播姬点击了「重置身份码」，需同步更新到这里；切勿将 <code>Access Key Secret</code> 或身份码泄露给他人。<a href="https://github.com/xShadowMoon/Danmist/blob/main/docs/zh/open-live.md" target="_blank" rel="noopener">查看完整图文与报错排查文档 →</a>
+          </div>
+        </details>
+      </fieldset>
       <fieldset id="biliacctbox"><legend>B 站已登录账号</legend>
         <div id="acclist"></div>
         <div class="chips"><button class="btn sm go" id="accadd"><i class="ic" data-ic="phone"></i> 扫码添加 B 站账号</button></div>
@@ -605,7 +629,7 @@ type 有：dm 弹幕、gift 礼物、sc 醒目留言、guard 上舰、enter 进�
         <div class="opt r dkapp-only" title="点窗口右上角的 ✕ 时：缩到右下角托盘（弹幕、朗读、点歌照常），还是直接退出雾幕"><span>关窗口时</span><div class="ctl"><span class="seg" id="dkclose"><button type="button" data-val="ask">每次问</button><button type="button" data-val="tray">缩到托盘</button><button type="button" data-val="quit">直接退出</button></span></div><span></span></div>
         <div class="opt r dkapp-only" title="开电脑后雾幕自己打开，缩在右下角托盘里，不弹窗口"><span>开机自启</span><div class="ctl"><label class="switch"><input type="checkbox" id="dkauto"><i></i></label></div><span></span></div>
         <div class="opt r dkapp-only" title="开启后，多个悬浮小窗会自动合为一个整体窗口一起拖动；关闭后各自拆为独立窗口"><span>小窗连锁合体</span><div class="ctl"><label class="switch"><input type="checkbox" id="dksnap" checked><i></i></label></div><span></span></div>
-        <div class="chips"><button class="btn sm" id="dkcheck" title="检查有没有新版本">检查更新</button><a class="btn sm" href="https://github.com/xShadowMoon/Danmist/releases" target="_blank" rel="noopener" title="前往 GitHub 查看完整更新日志与安装包">更新日志 ↗</a><button class="btn sm" id="dkshortcut" title="桌面上没有「雾幕」的话，点这个建一个"><i class="ic" data-ic="download"></i> 建桌面快捷方式</button><span class="mtip" id="dkver"></span></div>
+        <div class="chips"><button class="btn sm" id="dkcheck" title="检查有没有新版本">检查更新</button><button type="button" class="btn sm" id="dkchangelog" data-opennews="1" title="在软件内查看各版本更新内容">更新日志</button><button class="btn sm" id="dkshortcut" title="桌面上没有「雾幕」的话，点这个建一个"><i class="ic" data-ic="download"></i> 建桌面快捷方式</button><span class="mtip" id="dkver"></span></div>
         <details class="sfold dkapp-only" style="margin-top:8px"><summary>全局快捷键与安装目录<small>打游戏切屏控制、打开程序/存档文件夹</small></summary>
           <div class="opt r dkapp-only" title="点击按键框后直接按下新的组合键即可修改，立即生效"><span>全局快捷键</span><div class="ctl"><div id="dkhklist" class="dkhk-edit"></div><div class="chips" style="padding:4px 0 0"><button type="button" class="btn sm" id="dkhkreset">恢复默认快捷键</button><span class="mtip" id="dkhktip"></span></div></div><span></span></div>
           <div class="dkdir"><span>程序目录</span><code id="dkapp"></code><button class="btn sm" data-opendir="app">打开</button></div>
@@ -616,7 +640,7 @@ type 有：dm 弹幕、gift 礼物、sc 醒目留言、guard 上舰、enter 进�
         <div class="chips"><button class="btn" id="touropen" title="再看一遍新手引导"><i class="ic" data-ic="book"></i> 引导</button><button class="btn" id="layoutopen"><i class="ic" data-ic="grid"></i> 布局</button><a class="btn" href="obs-setup" target="_blank"><i class="ic" data-ic="video"></i> OBS 弹幕</a><button class="btn" id="pwabtn" title="把雾幕装成独立窗口应用"><i class="ic" data-ic="download"></i> 装到桌面</button></div>
       </fieldset>
       <fieldset><legend>关于</legend>
-        <div class="about"><img src="/static/art/icon-64.png" alt=""><div><b>雾幕 Danmist</b><small id="aboutver"></small><span><a href="https://github.com/xShadowMoon/Danmist" target="_blank" rel="noopener">GitHub</a> · <a href="https://github.com/xShadowMoon/Danmist/releases" target="_blank" rel="noopener">更新日志</a></span></div></div>
+        <div class="about"><img src="/static/art/icon-64.png" alt=""><div><b>雾幕 Danmist</b><small id="aboutver" data-opennews="1" style="cursor:pointer" title="点击查看软件内更新日志"></small><span><a href="https://github.com/xShadowMoon/Danmist" target="_blank" rel="noopener">GitHub</a> · <a href="#changelog" id="aboutchangelog" data-opennews="1">软件内更新日志</a> · <a href="https://github.com/xShadowMoon/Danmist/releases" target="_blank" rel="noopener">历史安装包 ↗</a></span></div></div>
         <div class="chips admin-only"><a class="btn sm" href="api/diag" download title="反馈问题时把这个文件发过来"><i class="ic" data-ic="download"></i> 导出诊断信息</a></div>
       </fieldset>
       <fieldset id="mascotbox" class="admin-only"><legend>看板娘</legend>

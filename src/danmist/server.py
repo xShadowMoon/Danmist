@@ -48,6 +48,7 @@ import thanks
 import live_extras
 import voice_train
 import sys_tts
+import edge_tts_client
 import secrets
 from ai_voice import AIVoice, Busy as VoiceBusy, VoiceError
 from breaker import Breaker
@@ -3073,7 +3074,7 @@ async def main():
         hub.announcer.on_dm()
         for rule, text in hub.keywords.match(item):
             if rule['say'] and not item.get('plat'):  # 其他平台（斗鱼/虎牙/抖音）的弹幕不往 B 站回
-                say_text = keywords.fit_danmaku(rule['reply'], item.get('name') or '')
+                say_text = keywords.fit_danmaku(rule.get('_picked') or rule['reply'], item.get('name') or '')
                 if say_text:
                     asyncio.ensure_future(auto_say(say_text, item.get('uid') or 0, item.get('dmid') or '', ''))
             if rule['read']:
@@ -3611,7 +3612,8 @@ async def main():
                 snap['obs_music'] = hub.obs_music_count()
                 snap['custom_emots'] = hub.custom_emots.items  # 自定义表情（2026-11-29 阶段 3）
                 snap['announce'] = hub.announcer.cfg  # 定时公告播报（2026-11-29 阶段 3）
-                snap['update'] = new_release[0]  # GitHub 上有新版本时：{'v', 'url', 'name'}，没有就是 None
+                snap['update'] = new_release[0]  # GitHub 上有新版本时：{'v', 'url', 'name', 'body'}，没有就是 None
+                snap['open_live'] = open_live_view()
                 snap['songbook'] = hub.songbook_list()
                 snap['library'] = hub.library_list()
             snap['emots'] = {**hub.emots, **h.emots, **hub.custom_emots.as_map()}
@@ -3685,6 +3687,10 @@ async def main():
                         if cmd == 'room_set':  # 换主直播间（2026-11-26）
                             ok, msg, ask = await set_main_room(c.get('plat'), int(c.get('room')), c.get('sure') is True)
                             await ws.send_json({'type': 'result', 'data': {**operation_info(c), 'ok': ok, 'msg': msg, 'ask': ask}})
+                            continue
+                        if cmd == 'open_live_set':  # B 站直播开放平台（身份码）配置
+                            ok, msg = set_open_live(c)
+                            await ws.send_json({'type': 'result', 'data': {**operation_info(c), 'ok': ok, 'msg': msg}})
                             continue
                         if cmd in ('tags_set', 'tag_user'):  # 身份标签（2026-11-26）
                             try:
@@ -4865,6 +4871,74 @@ async def main():
         asyncio.get_event_loop().call_later(1.0, lambda: os._exit(3))  # 退出码 3：桌面版、start.bat、守护都会马上重开
         return True, f'正在重启，连到 {name} {room}，几秒后页面自己连回来', None
 
+    def _mask_token(s):
+        s = str(s or '').strip()
+        if len(s) <= 4:
+            return '*' * len(s)
+        return s[:2] + '*' * min(8, len(s) - 4) + s[-2:]
+
+    def open_live_view():
+        conf = {} if args.demo else load_config(args.config)
+        ol = conf.get('open_live') if isinstance(conf.get('open_live'), dict) else {}
+        ak = str(ol.get('access_key_id') or '').strip()
+        sk = str(ol.get('access_key_secret') or '').strip()
+        code = str(ol.get('auth_code') or ol.get('room_owner_auth_code') or '').strip()
+        try:
+            app_id = int(ol.get('app_id') or 0)
+        except (TypeError, ValueError):
+            app_id = 0
+        enabled = bool(ol.get('enabled')) if 'enabled' in ol else bool(ak and sk and code and app_id > 0)
+        return {
+            'enabled': enabled,
+            'active': isinstance(getattr(hub, 'client', None), TrackedOpenLiveClient),
+            'access_key_id': ak,
+            'has_secret': bool(sk),
+            'app_id': app_id if app_id > 0 else '',
+            'has_code': bool(code),
+            'auth_code_mask': _mask_token(code) if code else '',
+        }
+
+    def set_open_live(c):
+        if args.demo:
+            return False, '演示模式不能修改身份码配置'
+        conf = load_config(args.config)
+        prev = conf.get('open_live') if isinstance(conf.get('open_live'), dict) else {}
+        enabled = bool(c.get('enabled')) if 'enabled' in c else bool(prev.get('enabled', False))
+        ak = str(c.get('access_key_id') if 'access_key_id' in c else prev.get('access_key_id') or '').strip()
+        sk_in = str(c.get('access_key_secret') or '').strip() if 'access_key_secret' in c else ''
+        sk = sk_in or str(prev.get('access_key_secret') or '').strip()
+        code_in = str(c.get('auth_code') or '').strip() if 'auth_code' in c else ''
+        code = code_in or str(prev.get('auth_code') or prev.get('room_owner_auth_code') or '').strip()
+        app_raw = c.get('app_id') if 'app_id' in c else prev.get('app_id')
+        try:
+            app_id = int(str(app_raw or '0').strip() or '0')
+        except (TypeError, ValueError):
+            app_id = 0
+        if enabled:
+            missing = []
+            if not code:
+                missing.append('主播身份码')
+            if app_id <= 0:
+                missing.append('项目 ID（app_id）')
+            if not ak:
+                missing.append('Access Key ID')
+            if not sk:
+                missing.append('Access Key Secret')
+            if missing:
+                return False, f'开启身份码模式需要填写：{"、".join(missing)}'
+        ol = {'enabled': enabled, 'access_key_id': ak, 'access_key_secret': sk, 'app_id': app_id, 'auth_code': code}
+        conf['open_live'] = ol
+        write_json(args.config, conf)
+        hub.emit_admin('open_live', open_live_view())
+        log.info('B 站直播开放平台（身份码）配置已更新：enabled=%s app_id=%s', enabled, app_id)
+        if c.get('restart') is True and (launcher or MANAGED_RESTART):
+            hub.state.dirty = True
+            hub.state.save()
+            hub.dmlog.flush()
+            asyncio.get_event_loop().call_later(1.0, lambda: os._exit(3))
+            return True, '身份码配置已保存，正在重启切换连接模式…'
+        return True, ('身份码配置已保存，重启雾幕后生效' if enabled else '已关闭身份码模式，重启雾幕后生效')
+
     async def music_url(request):
         """放歌页来要「现在这首」的播放地址（2026-11-25）。只给正在放的那首，不能拿它去下别的歌"""
         it = hub.music.current()
@@ -5189,14 +5263,17 @@ async def main():
     train_cmd = train_svc.handle_cmd
 
     sys_voice = sys_tts.SysTTS()
+    edge_voice = edge_tts_client.EdgeTTS()
 
     async def tts_voices(request):
         if not is_admin(request, links, args.port):
-            return web.json_response({'ok': False, 'voices': [], 'sys_voices': [], 'online': False}, status=403)
+            return web.json_response({'ok': False, 'voices': [], 'sys_voices': [], 'edge_voices': [], 'online': False}, status=403)
         av = voice_box[0]
         rows, online = await av.voices(bare)
         sys_rows = await sys_voice.voices()
+        edge_rows = edge_voice.voices()
         return web.json_response({'ok': True, 'enabled': av.enabled, 'online': online, 'voices': rows, 'sys_voices': sys_rows,
+                                  'edge_voices': edge_rows,
                                   'url': av.url, 'api': av.api, 'local': local_request(request),
                                   'conf_voices': [{k: v.get(k, '') for k in VOICE_KEYS} for v in av.conf_voices]},
                                  headers={'Cache-Control': 'no-store'})
@@ -5275,8 +5352,24 @@ async def main():
             speed = float(q.get('speed') or 1)
         except ValueError:
             speed = 1.0
+        try:
+            pitch = float(q.get('pitch') or 1)
+        except ValueError:
+            pitch = 1.0
         voice = q.get('voice', '')
         text = q.get('text', '')
+        if voice.startswith('edge:'):
+            edge_id = voice[5:].strip()
+            if not edge_tts_client.VOICE_ID_RE.fullmatch(edge_id) or not str(text or '').strip():
+                return web.json_response({'ok': False, 'msg': '不支持的 Edge 音色或文字为空'}, status=400)
+            try:
+                mp3 = await edge_voice.speak(bare, edge_id, text, speed, pitch)
+            except edge_tts_client.EdgeTTSBusy as e:
+                return web.json_response({'ok': False, 'msg': str(e)}, status=503)
+            except edge_tts_client.EdgeTTSError as e:
+                log.warning('Edge 神经语音合成失败：%s', e)
+                return web.json_response({'ok': False, 'msg': str(e)}, status=502)
+            return web.Response(body=mp3, content_type='audio/mpeg', headers={'Cache-Control': 'private, max-age=3600'})
         if voice.startswith('sys:'):
             try:
                 wav = await sys_voice.speak(voice[4:], text, speed)

@@ -69,7 +69,7 @@ function connect() {
       S.userCount = data.user_count;
       S.dmTotal = data.dm_total ?? (data.users || []).reduce((a, u) => a + (u.dm || 0), 0);
       $('roomid').textContent = data.room_id ? '' : '演示';
-      if (!S.admin) { S.notes = null; for (const k of ['sc_read', 'admin_links', 'connections', 'library', 'songbook', 'profiles', 'title_presets', 'lan', 'music_rules', 'desktop', 'platforms', 'custom_emots', 'announce']) delete S[k]; }  // 切到普通视角时，把管理身份才有的东西从页面里清掉
+      if (!S.admin) { S.notes = null; for (const k of ['sc_read', 'admin_links', 'connections', 'library', 'songbook', 'profiles', 'title_presets', 'lan', 'music_rules', 'desktop', 'platforms', 'custom_emots', 'announce', 'open_live']) delete S[k]; }  // 切到普通视角时，把管理身份才有的东西从页面里清掉
       document.body.classList.toggle('nomoney', !S.admin);
       setViewer(!S.admin);
       document.body.classList.toggle('host', !!S.host);  // 主播专属链接：藏掉普通视角、链接管理、清零这些后台的东西
@@ -85,7 +85,7 @@ function connect() {
       renderLayout(); drawBanner(); drawConn(); drawSayAs(); drawPsets(); drawLinks(); drawUpd();
       if (S.admin) acctCheckAll();  // 看看之前登录的号还在不在
       if (typeof loadAiVoices === 'function') loadAiVoices();
-      renderAll(); musicSync(); drawMusicSet(); drawPlats();
+      renderAll(); musicSync(); drawMusicSet(); drawPlats(); if (typeof drawOpenLive === 'function') drawOpenLive();
     } else if (type === 'dm') {
       S.dm.push(data); if (S.dm.length > 300) S.dm.shift();
       if (data.kind) { addDm(data); return; }  // 禁言提示：只显示，不算发言、不朗读
@@ -173,6 +173,7 @@ function connect() {
       if (String(data.cmd).startsWith('admin_link_')) { linkResult(data); return; }
       if (data.cmd === 'lan_set') { note(data.msg, data.ok); if (!data.ok) drawLinks(); return; }
       if (data.cmd === 'room_set') { roomSetResult(data); return; }
+      if (data.cmd === 'open_live_set') { if ($('oltip')) $('oltip').textContent = data.msg || ''; note(data.msg, data.ok); if (data.ok) { olDirty = false; if (typeof drawOpenLive === 'function') drawOpenLive(true); } return; }
       if (String(data.cmd).startsWith('storage_')) { if (data.storage) drawData(data.storage); if (data.msg) note(data.msg, data.ok); return; }  // 数据管理（2026-11-28）
       if (data.cmd === 'event_api') { if (data.event_api) drawEv(data.event_api); if (data.msg) note(data.msg, data.ok); return; }
       if (data.cmd === 'obs_css_set') { note(data.msg, data.ok); return; }
@@ -201,6 +202,8 @@ function connect() {
       askMutes();  // 有人被禁言 / 解除了：开着名单的话重新查一次
     } else if (type === 'update') {  // GitHub 上出了新版本
       S.update = data; drawUpd();
+    } else if (type === 'open_live') {  // B 站开放平台（身份码）配置更新
+      S.open_live = data; if (typeof drawOpenLive === 'function') drawOpenLive(true); if (typeof drawAcctPage === 'function') drawAcctPage();
     } else if (type === 'update_progress') {  // 桌面版：下载更新的进度（-1 = 失败）
       updPct = data.pct; updSrc = data.src || ''; drawUpd();
     } else if (type === 'tags') {  // 改了身份标签 / 给谁加了标签（2026-11-26）

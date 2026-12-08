@@ -6,11 +6,24 @@
 """
 import json
 import os
+import random
+import re
 import time
 import uuid
 
 MAX_RULES = 50
+MAX_REPLIES = 10
 PER_USER_CD = 120
+REPLY_SEP_RE = re.compile(r'[|｜\r\n]+')
+
+
+def split_replies(raw):
+    """把「回复的话」按 | / ｜ / 换行拆成多条候选文案（最多 10 条，每条最多 40 字）。"""
+    if isinstance(raw, list):
+        parts = [str(x or '').strip()[:40] for x in raw]
+    else:
+        parts = [p.strip()[:40] for p in REPLY_SEP_RE.split(str(raw or ''))]
+    return [p for p in parts if p][:MAX_REPLIES]
 
 
 def clean_rules(rules):
@@ -27,11 +40,12 @@ def clean_rules(rules):
         if not isinstance(words, list):
             raise ValueError('关键词格式不对')
         words = [str(w).strip()[:20] for w in words if str(w).strip()][:10]
-        reply = str(r.get('reply') or '').strip()[:40]
+        parts = split_replies(r.get('reply'))
         if not words:
             continue  # 没填关键词的那条直接不要
-        if not reply:
+        if not parts:
             raise ValueError(f'「{words[0]}」这条还没写回复的话')
+        reply = ' | '.join(parts) if len(parts) > 1 else parts[0]
         try:
             cd = int(r.get('cd', 30))
         except (TypeError, ValueError):
@@ -65,6 +79,7 @@ class Keywords:
         self.rules = []
         self.last = {}       # 规则 id -> 上次回的时间
         self.last_user = {}  # (规则 id, uid) -> 上次回的时间
+        self.last_pick = {}  # 规则 id -> 上次随机抽中的文案（避免连抽同一句）
         try:
             with open(path, encoding='utf-8') as f:
                 self.rules = clean_rules(json.load(f).get('rules', []))
@@ -78,8 +93,20 @@ class Keywords:
             self.write_json(self.path, {'rules': self.rules})
         return self.rules
 
+    def _pick_reply(self, r):
+        parts = split_replies(r.get('reply'))
+        if not parts:
+            return ''
+        if len(parts) == 1:
+            return parts[0]
+        prev = self.last_pick.get(r['id'])
+        pool = [p for p in parts if p != prev] or parts
+        picked = random.choice(pool)
+        self.last_pick[r['id']] = picked
+        return picked
+
     def match(self, item, now=None):
-        """这条弹幕触发了哪些规则：[(规则, 要说的话)]"""
+        """这条弹幕触发了哪些规则：[(规则副本含 _picked, 要说的话)]"""
         now = now or time.time()
         text = str(item.get('text') or '').strip()
         if not text:
@@ -99,5 +126,6 @@ class Keywords:
             self.last_user[uk] = now
             if len(self.last_user) > 5000:
                 self.last_user.clear()
-            hits.append((r, r['reply'].replace('{name}', str(item.get('name') or ''))[:40]))
+            picked = self._pick_reply(r)
+            hits.append(({**r, '_picked': picked}, picked.replace('{name}', str(item.get('name') or ''))[:40]))
         return hits

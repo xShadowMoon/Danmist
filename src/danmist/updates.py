@@ -80,7 +80,12 @@ async def fetch_latest(session, url=LATEST_API, mirror=True):
     page = str(data.get('html_url') or '')
     if not any(page.lower().startswith(f'https://github.com/{r}/') for r in REPOS):
         page = RELEASES_PAGE
-    info = {'v': tag.lstrip('v'), 'url': page, 'name': str(data.get('name') or '')[:120]}
+    info = {
+        'v': tag.lstrip('v'),
+        'url': page,
+        'name': str(data.get('name') or '')[:120],
+        'body': str(data.get('body') or '').strip()[:2000],
+    }
     # 桌面版自己更新用：Windows 压缩包和它的 .sha256（只认这个仓库的下载地址）
     for a in data.get('assets') or []:
         u = str((a or {}).get('browser_download_url') or '')

@@ -12,8 +12,8 @@ const GROUP_IC = { '直播工作台': 'mic', '弹幕': 'p-dm', '观众': 'p-user
 const gIcon = g => GROUP_IC[g.name] ? icon(GROUP_IC[g.name]) : esc(g.icon || '');
 let featSeen = new Set();  // 看过的「新」功能（按功能名记），存在这个浏览器里
 try { featSeen = new Set(JSON.parse(localStorage.getItem('xw-feat-seen') || '[]')); } catch {}
-function newsDialog(tab) {
-  if (!NEWS || document.body.classList.contains('viewer')) return;
+function newsDialog(tab, allowViewer) {
+  if (!NEWS || (document.body.classList.contains('viewer') && !allowViewer)) return;
   guideTab = tab;
   closeAll();
   $('guide').querySelectorAll('[data-gt]').forEach(b => b.classList.toggle('on', b.dataset.gt === tab));
@@ -36,25 +36,42 @@ function drawCards(rail, body) {
   body.scrollTop = 0;
   body.querySelectorAll('[data-go]').forEach(t => { if (t.dataset.go) t.onclick = () => goTo(t.dataset.go, t.dataset.n); });
 }
+const formatNewsVer = v => {
+  const s = String(v || '').trim();
+  if (/^v?\d+\.\d+\.\d+/.test(s) && !/^202\d\./.test(s)) return s.startsWith('v') ? s : 'v' + s;
+  return s.slice(5).replace(/^(\d+)\.(\d+).*$/, '$1/$2');
+};
 function drawGuide() {
   const rail = $('grail'), body = $('gbody'), latestV = NEWS.news[0]?.v;
   if (guideTab === 'news') {
     rail.style.display = 'none';
-    // 2026-11-19 减字：每次更新只显示一行标题，点开才看细节；最新那条默认展开；一次只列最近 12 次
-    const list = NEWS.news.slice(0, newsMore ? 200 : 8);  // 2026-11-26 再减字：默认只列最近 8 次，每次最多先露 3 条
-    body.innerHTML = `<div class="nlist">${list.map((n, i) => `<details class="nrel"${i === 0 ? ' open' : ''}><summary><b>${esc(n.title || '更新')}</b><small>${esc(String(n.v).slice(5).replace(/^(\d+)\.(\d+).*$/, '$1/$2'))}</small></summary>${n.items.map(x => {
-      const m = String(x).match(/^([^\p{L}\p{N}\s]{1,3})\s+(.*)$/su);  // 开头的图标单独放一格（只认符号 / 表情，2026-11-26：以前「设置 → …」的「设置」被当成图标竖着挤成两行）
+    const curVer = S.app_version ? 'v' + S.app_version : '';
+    const u = S.update, D = S.desktop;
+    const updCard = (u && u.v && S.admin) ? `<div class="nupd"><div class="nupdh"><b>发现新版本 v${esc(u.v)}</b>${D ? `<button type="button" class="btn sm go" id="gupdgo">${D.staged === u.v ? '立即重启升级' : '一键升级'}</button>` : `<a class="btn sm go" href="${esc(/^https:\/\/github\.com\//.test(u.url) ? u.url : 'https://github.com/xShadowMoon/Danmist/releases/latest')}" target="_blank" rel="noopener">前往下载 ↗</a>`}</div>${u.body ? `<pre class="nupdbody">${esc(u.body)}</pre>` : '<div class="note" style="margin:4px 0 0">点击右侧按钮即可自动更新，存档和设置都会保留。</div>'}</div>` : '';
+    const verBar = `<div class="nhead"><span>当前版本 <b>${esc(curVer || '未知')}</b></span><span class="sp"></span>${S.admin && D ? '<button type="button" class="btn sm" id="gchkupd">检查更新</button>' : ''}</div>`;
+    const list = NEWS.news.slice(0, newsMore ? 200 : 12);
+    body.innerHTML = `<div class="nlist">${verBar}${updCard}${list.map((n, i) => `<details class="nrel"${i === 0 ? ' open' : ''}><summary><b>${esc(n.title || '更新')}</b><small>${esc(formatNewsVer(n.v))}</small></summary>${n.items.map(x => {
+      const m = String(x).match(/^([^\p{L}\p{N}\s]{1,3})\s+(.*)$/su);  // 开头的图标单独放一格（只认符号 / 表情）
       return `<div class="nline"><i>${m ? esc(m[1]) : '•'}</i><span>${esc(m ? m[2] : x)}</span></div>`;
-    }).join("")}</details>`).join('')}${!newsMore && NEWS.news.length > 8 ? '<button class="btn sm nmore" id="nmore">更早的</button>' : ''}</div>`;
-    body.querySelectorAll('.nrel').forEach(d => {  // 一次更新超过 3 条的，后面的先收起来
+    }).join('')}</details>`).join('')}${!newsMore && NEWS.news.length > 12 ? '<button class="btn sm nmore" id="nmore">查看更早版本</button>' : ''}</div>`;
+    // 最新一版默认展示全部条目；较早版本超过 4 条先折叠
+    body.querySelectorAll('.nrel').forEach((d, idx) => {
+      if (idx === 0) return;
       const ls = d.querySelectorAll('.nline');
-      if (ls.length <= 3) return;
-      ls.forEach((l, i) => { if (i >= 3) l.hidden = true; });
-      const b = document.createElement('button'); b.className = 'btn sm nmore'; b.textContent = `还有 ${ls.length - 3} 条`;
+      if (ls.length <= 4) return;
+      ls.forEach((l, i) => { if (i >= 4) l.hidden = true; });
+      const b = document.createElement('button'); b.className = 'btn sm nmore'; b.textContent = `展开其余 ${ls.length - 4} 条`;
       b.onclick = () => { ls.forEach(l => { l.hidden = false; }); b.remove(); };
       d.append(b);
     });
     if ($('nmore')) $('nmore').onclick = () => { newsMore = true; drawGuide(); };
+    if ($('gchkupd')) $('gchkupd').onclick = () => $('dkcheck')?.click();
+    if ($('gupdgo')) $('gupdgo').onclick = () => {
+      const cmd = D?.staged === u?.v ? 'update_restart' : 'update_download';
+      if (cmd === 'update_download') { updPct = 0; drawUpd(); }
+      window._ws?.send(JSON.stringify({ cmd }));
+      closeAll();
+    };
     return;
   }
   // 2026-11-26 用户：字太多。有 cards 就显示卡片：一张画的图（guide-art.js，跟着深浅色、主题色）+ 一句话，点了直接带过去；搜索时下面再列相关的小设置
@@ -83,10 +100,15 @@ function drawGuide() {
     NEWS.features.forEach((g, gi) => { if (!g.items.some(isNew)) rail.querySelector(`[data-gg="${gi}"] em`)?.remove(); });
   }, { once: true }));
 }
-$('guide').querySelectorAll('[data-gt]').forEach(b => b.onclick = () => newsDialog(b.dataset.gt));
+$('guide').querySelectorAll('[data-gt]').forEach(b => b.onclick = () => newsDialog(b.dataset.gt, true));
 $('gsearch').oninput = drawGuide;
 $('gclose').onclick = closeAll;
 $('newsbtn').onclick = () => { if (NEWS) newsDialog('feat'); };
+document.addEventListener('click', e => {
+  const op = e.target.closest('[data-opennews]');
+  if (op) { e.preventDefault(); if (NEWS) newsDialog('news', true); else note('更新日志正在加载，稍后再试', false); return; }
+  if (e.target.closest('#updlink') && NEWS) { e.preventDefault(); newsDialog('news', true); }
+});
 
 // 跳到某个功能：一步步打开它所在的地方，然后圈出来
 const sleepMs = ms => new Promise(r => setTimeout(r, ms));
@@ -385,30 +407,91 @@ document.addEventListener('change', e => {
   if (e.target.id === 'datawarn') window._ws?.send(JSON.stringify({ cmd: 'storage_set', warn_gb: Number(e.target.value) || 0 }));
   if (e.target.id === 'evon') window._ws?.send(JSON.stringify({ cmd: 'event_api', on: e.target.checked }));
 });
-// 关键词回应（2026-11-28）：设置 → 弹幕 → 关键词回应。在这里改完点「保存」才发给后台
+// 关键词回应（2026-11-28）：设置 → 自动回复 → 关键词回应。支持用 | 隔开多句随机抽选
 let kwDraft = null, kwDirty = false;
+const kwReplyCount = s => String(s || '').split(/[|｜\r\n]+/).map(x => x.trim()).filter(Boolean).length;
 function drawKw(force) {
   const box = $('kwlist');
   if (!box || !S.admin) return;
   if (!kwDraft || force || !kwDirty) kwDraft = JSON.parse(JSON.stringify(S.keywords || []));
-  box.innerHTML = kwDraft.length ? kwDraft.map((r, i) => `<div class="kwrow" data-kw="${i}">
+  box.innerHTML = kwDraft.length ? kwDraft.map((r, i) => {
+    const cnt = kwReplyCount(r.reply);
+    return `<div class="kwrow" data-kw="${i}">
     <label class="chip" title="关掉就先不回"><input type="checkbox" data-kf="on"${r.on !== false ? ' checked' : ''}><span>开</span></label>
     <input type="text" data-kf="words" value="${esc((r.words || []).join('，'))}" placeholder="关键词，几个用逗号隔开" maxlength="200">
-    <input type="text" data-kf="reply" value="${esc(r.reply || '')}" placeholder="回复的话（最多 40 字）" maxlength="40">
+    <input type="text" data-kf="reply" value="${esc(r.reply || '')}" placeholder="回复的话（用 | 隔开多句可随机抽选）" maxlength="400">
+    <span class="kwbadge"${cnt > 1 ? '' : ' hidden'}>随机 ${cnt} 句</span>
     <span class="kwopts"><label class="chip"><input type="checkbox" data-kf="say"${r.say ? ' checked' : ''}><span>发弹幕</span></label><label class="chip"><input type="checkbox" data-kf="read"${r.read !== false ? ' checked' : ''}><span>念出来</span></label><label class="chip" title="整句话一模一样才算，不勾就是包含这个词就算"><input type="checkbox" data-kf="exact"${r.exact ? ' checked' : ''}><span>整句一样</span></label>
     <label class="kwcd" title="这条回过以后，多少秒内不再回">冷却 <input type="number" data-kf="cd" min="5" max="3600" value="${r.cd || 30}"> 秒</label>
-    <button class="btn sm" data-kwdel="${i}" title="删掉这条">✕</button></span></div>`).join('') : '<div class="empty" style="padding:8px">还没有规则，点「加一条」</div>';
+    <button class="btn sm" data-kwdel="${i}" title="删掉这条">✕</button></span></div>`;
+  }).join('') : '<div class="empty" style="padding:8px">还没有规则，点「加一条」</div>';
 }
 document.addEventListener('input', e => {
   const f = e.target.closest('#kwlist [data-kf]'); if (!f) return;
-  const r = kwDraft[+f.closest('[data-kw]').dataset.kw]; if (!r) return;
+  const row = f.closest('[data-kw]'), r = kwDraft[+row.dataset.kw]; if (!r) return;
   const k = f.dataset.kf;
   r[k] = f.type === 'checkbox' ? f.checked : k === 'cd' ? Math.max(5, Math.min(3600, parseInt(f.value, 10) || 30)) : k === 'words' ? f.value.split(/[,，、]/).map(x => x.trim()).filter(Boolean) : f.value;
+  if (k === 'reply') {
+    const b = row.querySelector('.kwbadge'), cnt = kwReplyCount(f.value);
+    if (b) { b.hidden = cnt <= 1; b.textContent = `随机 ${cnt} 句`; }
+  }
   kwDirty = true; $('kwtip').textContent = '改了还没保存';
 });
 document.addEventListener('change', e => { if (e.target.closest('#kwlist [data-kf]') && e.target.type === 'checkbox') e.target.dispatchEvent(new Event('input', { bubbles: true })); });
+// B 站开放平台（身份码直连）配置
+let olDirty = false;
+function drawOpenLive(force) {
+  const box = $('olbox');
+  if (!box || !S.admin) return;
+  const mp = S.main_plat || 'bili';
+  box.hidden = mp !== 'bili';
+  if (box.hidden || (olDirty && !force)) return;
+  const ol = S.open_live || {};
+  const st = $('olstat');
+  if (st) {
+    st.className = 'olstat' + (ol.active ? ' on' : '');
+    st.textContent = ol.active
+      ? '当前状态：已通过开放平台身份码连接（官方合规 · 免小号）'
+      : ol.enabled ? '当前状态：已保存并开启，重启雾幕后切换为身份码连接'
+      : '当前状态：未启用（使用扫码/游客连接）';
+  }
+  if ($('olon')) $('olon').checked = !!ol.enabled;
+  if ($('olapp')) $('olapp').value = ol.app_id ? String(ol.app_id) : '';
+  if ($('olak')) $('olak').value = ol.access_key_id || '';
+  if ($('olcode')) {
+    $('olcode').value = '';
+    $('olcode').placeholder = ol.has_code ? `已保存（${ol.auth_code_mask || '已填写'}），留空则不改` : '在 B 站直播姬 / 开播设置里复制的身份码';
+  }
+  if ($('olsk')) {
+    $('olsk').value = '';
+    $('olsk').placeholder = ol.has_secret ? '已保存，留空则不改' : 'B 站开放平台 Access Key Secret';
+  }
+  if ($('olrestart')) $('olrestart').hidden = !(S.desktop?.launcher);
+}
+document.addEventListener('input', e => {
+  if (e.target.closest('#olbox')) { olDirty = true; if ($('oltip')) $('oltip').textContent = '有改动，记得保存'; }
+});
+document.addEventListener('change', e => {
+  if (e.target.closest('#olbox') && e.target.type === 'checkbox') { olDirty = true; if ($('oltip')) $('oltip').textContent = '有改动，记得保存'; }
+});
+function sendOpenLive(restart) {
+  const payload = {
+    cmd: 'open_live_set',
+    enabled: !!$('olon')?.checked,
+    auth_code: ($('olcode')?.value || '').trim(),
+    app_id: ($('olapp')?.value || '').trim(),
+    access_key_id: ($('olak')?.value || '').trim(),
+    access_key_secret: ($('olsk')?.value || '').trim(),
+    restart: !!restart,
+  };
+  if ($('oltip')) $('oltip').textContent = '正在保存…';
+  window._ws?.send(JSON.stringify(payload));
+}
 document.addEventListener('click', e => {
-  if (e.target.closest('[data-st="dm"]')) { drawKw(); drawEmots(); drawAnn(); }
+  if (e.target.closest('[data-st="dm"], [data-st="reply"]')) { drawKw(); drawEmots(); drawAnn(); }
+  if (e.target.closest('[data-st="room"]')) drawOpenLive();
+  if (e.target.closest('#olsave')) sendOpenLive(false);
+  if (e.target.closest('#olrestart')) sendOpenLive(true);
   if (e.target.closest('#kwadd')) { if (!kwDraft) kwDraft = []; kwDraft.push({ words: [], reply: '', say: false, read: true, exact: false, on: true, cd: 30 }); kwDirty = true; drawKw(); $('kwlist').querySelector('.kwrow:last-child [data-kf="words"]')?.focus(); }
   const d = e.target.closest('[data-kwdel]');
   if (d) { kwDraft.splice(+d.dataset.kwdel, 1); kwDirty = true; drawKw(); $('kwtip').textContent = '改了还没保存'; }

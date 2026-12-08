@@ -648,11 +648,15 @@ function drawAcctPage() {
   } else if (mp === 'douyu' || mp === 'huya') {
     $('accconn').innerHTML = `<div class="lkrow"><div>${platTag(mp)} <b>${PLAT_LABEL[mp] || mp}直连</b><small>无需登录账号即可接收弹幕和礼物</small></div></div>`;
     if (tip) tip.textContent = '当前主直播间为斗鱼 / 虎牙，直接免登录连接；下方 B 站账号仅用于切回 B 站或点播 B 站视频。';
+  } else if (S.open_live?.active) {
+    $('accconn').innerHTML = `<div class="lkrow"><div>${avatar('', '官', 0, 28)} <b>B 站开放平台（身份码直连）</b><small>官方合规连接 · 观众名字完整显示 · 无需登录小号</small></div></div>`;
+    if (tip) tip.textContent = '当前通过 B 站直播开放平台（身份码）连接；下方 B 站账号仅在需要发弹幕、改标题或开关播时使用。';
   } else {
     $('accconn').innerHTML = `<div class="lkrow"><div>${avatar(guest ? '' : r.bot_face, connName(), 0, 28)} <b>${esc(connName())}</b><small>${guest ? '没登录，观众名字会打码' : '观众名字正常显示'}</small></div>`
       + (!guest && !S.login_readonly ? '<button class="btn sm" id="accguest" title="不用登录的号连直播间（观众名字会打码）">改成游客</button>' : '') + '</div>';
-    if (tip) tip.textContent = '用登录的号连直播间，观众的名字才是完整的；没登录（游客）时 B 站会给名字打码。';
+    if (tip) tip.textContent = '用登录的号连直播间，观众的名字才是完整的；没登录（游客）时 B 站会给名字打码，也可在下方启用官方身份码模式。';
   }
+  if (typeof drawOpenLive === 'function') drawOpenLive();
   box.innerHTML = accts.length ? accts.map(a => {
     const conn = !guest && a.uid && (r.bot_uid ? a.uid === r.bot_uid : a.uname === r.bot_name), send = acct?.use && acct.token === a.token;
     return `<div class="lkrow"><div>${avatar(a.face, a.uname, 0, 28)} <b>${esc(a.uname || '我的号')}</b><small>UID ${a.uid || '?'}${conn ? ' · 连直播间用' : ''}${send ? ' · 发弹幕用' : ''}${a.uid && a.uid === r.uid ? ' · 主播本人' : ''}</small></div>`

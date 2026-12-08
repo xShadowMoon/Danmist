@@ -193,6 +193,7 @@ COMMAND_FIELDS = {
     'music_qr': {'src'}, 'music_poll': {'src', 'key'}, 'music_logout': {'src'}, 'music_cookie': {'src', 'cookie'},
     'plat_set': {'rooms'}, 'plat_show': {'plat', 'room', 'show', 'reload'},
     'tags_set': {'builtin', 'custom'}, 'tag_user': {'uid', 'tags', 'bot'}, 'room_set': {'plat', 'room', 'sure'},
+    'open_live_set': {'enabled', 'access_key_id', 'access_key_secret', 'app_id', 'auth_code', 'restart'},
 }
 
 TITLE_PRESETS_MAX = 12
@@ -357,6 +358,20 @@ def validate_command(c, clean_rules):
             raise InputError('房间号只能是数字')
         if 'sure' in c:
             boolean(c.get('sure'), '确认')
+    elif cmd == 'open_live_set':  # B 站直播开放平台（身份码）配置
+        if 'enabled' in c:
+            boolean(c.get('enabled'), '开关')
+        if 'restart' in c:
+            boolean(c.get('restart'), '重启')
+        if 'access_key_id' in c:
+            text(c.get('access_key_id'), 'Access Key ID', 128)
+        if 'access_key_secret' in c:
+            text(c.get('access_key_secret'), 'Access Key Secret', 128)
+        if 'auth_code' in c:
+            text(c.get('auth_code'), '主播身份码', 64)
+        if 'app_id' in c and c.get('app_id') not in ('', None):
+            if isinstance(c.get('app_id'), bool) or not re.fullmatch(r'\d{1,20}', str(c.get('app_id')).strip()):
+                raise InputError('项目 ID（app_id）只能是数字')
     elif cmd == 'tags_set':  # 身份标签（2026-11-26）
         from tags import clean_config
         try:

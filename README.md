@@ -68,7 +68,8 @@
 
 | 文档 | 内容 |
 |---|---|
-| [配置与高级玩法](docs/zh/configuration.md) | `config.json` 完整配置、B 站开放平台身份码、自定义皮肤包 |
+| [配置与高级玩法](docs/zh/configuration.md) | `config.json` 完整配置、自定义皮肤包与进阶参数 |
+| [B 站开放平台（身份码直连）配置指南](docs/zh/open-live.md) | 4 步免费申请开发者测试项目、获取密钥与身份码及常见报错排查 |
 | [手机 / 房管远程联机教程](docs/zh/remote-access.md) | 同 Wi-Fi 手机打开、免费内网穿透（Cloudflare / Tailscale / Frp）与服务器反代保姆级教程 |
 | [AI 音色指南](docs/zh/ai-voice.md) | GPT-SoVITS 本地训练、接口对接与安全策略 |
 | [源码运行与构建](docs/zh/development.md) | 目录架构（`src/` layout）、源码运行、单元测试、Windows 打包脚本 |

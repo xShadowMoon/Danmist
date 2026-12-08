@@ -33,7 +33,7 @@ const DEF = {
   layout: clone(DEF_LAYOUT),
   tts: { on: false, voice: '', aiScope: 'thanks', volume: 1, rate: 1.15, pitch: 1,
     dm: true, sc: true, gift: true, giftMin: 1, guard: true, enter: false, enterGuardOnly: true, follow: false,
-    readName: true, readEmoticon: false, readPrice: true, zeroDelay: false, maxLen: 40, block: '', muted: [],
+    readName: true, readEmoticon: false, readPrice: true, zeroDelay: false, maxLen: 40, dedupeSec: 15, pronDict: '', block: '', muted: [],
     skipBot: true, skipAnchor: true, tpl: { ...DEF_TPL } },
 };
 const merge = (base, over) => {
@@ -278,6 +278,7 @@ $('dmreset').onclick = () => { cfg.dm = clone(DEF.dm); cfg.sc = clone(DEF.sc); c
 // page：打开哪一页（各栏齿轮传自己的名字，比如 dm、sc）；不传就停在上次那页
 const SET_ALIAS = { acct: 'room', enter: 'view', users: 'view', bot: 'reply' };
 const openSettings = page => {
+  ['card', 'hist', 'obsbox', 'guardsbox', 'laydlg', 'guide'].forEach(id => $(id)?.classList.remove('open'));
   fillSettings(); fillVoices();
   if (typeof page === 'string') {
     const mapped = SET_ALIAS[page] || page;
