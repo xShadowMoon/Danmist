@@ -86,11 +86,12 @@ const ICONS = {
   'p-follow': '<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"/>',
   'p-note': '<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
   'p-clock': '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  lines: '<path d="M4 7h16M4 12h11M4 17h14"/>',
 };
 const icon = name => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ''}</svg>`;
 function fillIcons(root = document) {
   for (const el of root.querySelectorAll('i.ic[data-ic]')) el.outerHTML = icon(el.dataset.ic);
 }
 // 带 emoji 开头的说明文字（OBS 设置页的选项名）：开头的彩色 emoji 换成线条图标
-const EMO_IC = {"📖": "book", "❄": "snow", "⚓": "anchor", "🎨": "palette", "🌫": "fog", "🎁": "p-gift", "📐": "ruler", "💬": "p-dm", "🎵": "music", "🔤": "type", "⭕": "circle", "📋": "copy", "🔠": "type", "☀": "sun", "💧": "drop", "✏": "pen", "🙂": "smile", "✉": "p-sc", "🎥": "video", "👤": "user", "📡": "live", "📌": "pin", "📚": "layers", "⏳": "hourglass", "✨": "sparkle", "⏩": "speed", "🟦": "square", "🖼": "image", "🏷": "tag", "🏅": "medal", "🤖": "bot", "💰": "coin", "🚪": "p-enter", "🚫": "ban", "🌙": "moon", "💎": "gem", "🃏": "card", "🫧": "bubble", "✍": "pen", "🔲": "square", "⬛": "squarefill", "📥": "download"};
+const EMO_IC = {"📖": "book", "❄": "snow", "⚓": "anchor", "🎨": "palette", "🌫": "fog", "🎁": "p-gift", "📐": "ruler", "💬": "p-dm", "🎵": "music", "🔤": "type", "⭕": "circle", "📋": "copy", "🔠": "type", "☀": "sun", "💧": "drop", "✏": "pen", "🙂": "smile", "✉": "p-sc", "🎥": "video", "👤": "user", "📡": "live", "📌": "pin", "📚": "layers", "⏳": "hourglass", "✨": "sparkle", "⏩": "speed", "🟦": "square", "🖼": "image", "🏷": "tag", "🏅": "medal", "🤖": "bot", "💰": "coin", "🚪": "p-enter", "🚫": "ban", "🌙": "moon", "💎": "gem", "🃏": "card", "🫧": "bubble", "✍": "pen", "🔲": "square", "⬛": "squarefill", "📥": "download", "☁": "cloud", "📝": "p-note", "〰": "lines", "🧩": "grid"};
 const lab = s => String(s).replace(/^(\S+?)\uFE0F? /u, (m, e) => EMO_IC[e] ? icon(EMO_IC[e]) + ' ' : m);

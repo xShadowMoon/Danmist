@@ -214,6 +214,18 @@ body.obs-simple #pnav, body.obs-simple #ucss { display: none; }
 #obsaddmsg { margin-top: 6px; font-size: 12px; color: var(--mist-d); line-height: 1.45; }
 #obsaddmsg.bad { color: #d0574b; }
 #obsaddmsg:empty { display: none; }
+.forkbar { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); }
+.forkbar .btn { font-size: 12px; padding: 4px 10px; }
+.forkbar small { flex: 1; font-size: 11.5px; color: var(--ink3); line-height: 1.35; }
+.mystyles { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 0 2px; align-items: center; }
+.msitem { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 999px; background: var(--input); overflow: hidden; }
+.msitem button { border: 0; background: none; padding: 4px 9px; font-size: 12.5px; cursor: pointer; color: var(--ink2); }
+.msitem button:hover { color: var(--mist-d); background: var(--chip); }
+.msitem .msdel { padding: 4px 7px 4px 4px; color: var(--ink3); font-size: 13px; border-left: 1px solid var(--line); }
+.msitem .msdel:hover { color: #d0574b; background: rgba(208, 87, 75, .1); }
+.qswrow { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.qswrow .swc { width: 20px; height: 20px; }
+.qswrow input[type=color] { width: 28px; height: 22px; padding: 0; border: 1px solid var(--line); border-radius: 5px; background: none; cursor: pointer; }
 </style>
 </head>
 <body>
@@ -284,12 +296,26 @@ let F = [
   { k: 'bubble', tab: 'look', label: '🟦 底色', type: 'check', def: true, show: CARD },
   { k: 'border', tab: 'look', label: '▢ 边框', type: 'check', def: true, show: CARD },
   { k: 'shadow', tab: 'look', label: '🌫 阴影', type: 'check', def: false, show: CARD },
-  { k: 'light', tab: 'look', label: '☀ 浅色', type: 'check', def: false, show: CARD, tip: '底框用白色、字用深色（不开是深色底框、浅色字）' },
-  { k: 'pal', tab: 'look', label: '🎨 配色', type: 'select', def: '', opts: [['', '雾蓝'], ['sakura', '樱粉'], ['mint', '薄荷'], ['night', '雪夜'], ['lilac', '紫金']], tip: '跟雾幕的配色方案一样，边框和名字换颜色' },
-  { k: 'bg', tab: 'look', label: '💧 底色浓度', type: 'range', min: 0, max: 100, step: 5, def: 70, unit: '%', show: c => CARD(c) && c.bubble },
-  { k: 'radius', tab: 'look', label: '◔ 圆角', type: 'range', min: 0, max: 30, step: 1, def: 12, unit: 'px', show: CARD },
-  { k: 'width', tab: 'look', label: '↔ 宽度', type: 'select', def: 'full', opts: [['full', '铺满'], ['fit', '随文字']], show: c => c.style !== 'luna', tip: '每条弹幕的底框：铺满整行，还是字多长框就多长' },
-  { k: 'layout', tab: 'look', label: '¶ 排版', type: 'select', def: 'stacked', opts: [['stacked', '名字在上'], ['inline', '名字在前']], show: c => c.style !== 'luna', tip: '名字单独一行、弹幕在下面；还是名字和弹幕排在同一行' },
+  { k: 'light', tab: 'look', label: '☀ 深浅', type: 'select', def: '', opts: [['', '按样式'], ['1', '浅色'], ['0', '深色']], tip: '卡片底板用浅色还是深色，选「按样式」保持该样式原本的风格' },
+  { k: 'pal', tab: 'look', label: '🎨 配色', type: 'select', def: '', opts: [['', '默认'], ['sakura', '樱粉'], ['mint', '薄荷'], ['night', '雪夜'], ['lilac', '紫金']], tip: '一键换整体色调，跟雾幕主界面配色方案一致' },
+  { k: 'theme_color', tab: 'color', label: '🎨 主题色', type: 'color', def: '', tip: '整体强调色：边框、装饰色条、名字标签、礼物卡都会跟着换色（比上面配色优先）' },
+  { k: 'card_bg', tab: 'color', label: '🟦 底板色', type: 'color', def: '', tip: '卡片或气泡的填充颜色，配合底色浓度使用；不改则按样式默认' },
+  { k: 'border_color', tab: 'color', label: '▢ 边框色', type: 'color', def: '', tip: '卡片边框或票根虚线的颜色；不改则自动跟随主题色' },
+  { k: 'bg', tab: 'look', label: '💧 底色浓度', type: 'range', min: 0, max: 100, step: 5, def: 70, unit: '%', zero: '透明', tip: '卡片/气泡底板的不透明度，0 为全透明' },
+  { k: 'radius', tab: 'look', label: '◔ 圆角', type: 'range', min: 0, max: 30, step: 1, def: 12, unit: 'px', tip: '卡片或气泡的圆角弧度' },
+  { k: 'width', tab: 'look', label: '↔ 宽度', type: 'select', def: '', opts: [['', '按样式'], ['fit', '随文字'], ['full', '铺满']], tip: '每条弹幕的底框：随文字自适应，还是铺满整行' },
+  { k: 'layout', tab: 'look', label: '¶ 排版', type: 'select', def: '', opts: [['', '按样式'], ['stacked', '名字在上'], ['inline', '名字在前']], tip: '名字单独一行、弹幕在下面；还是名字和弹幕排在同一行' },
+  // 自定义自由拼装（style=custom）专属积木项
+  { k: 'card_mode', tab: 'look', label: '🃏 底板形态', type: 'select', def: 'glass', opts: [['none', '无底板'], ['solid', '实色'], ['glass', '磨砂'], ['grad', '渐变']], show: c => c.style === 'custom', tip: '弹幕卡片的底板质感' },
+  { k: 'border_style', tab: 'look', label: '▢ 边框样式', type: 'select', def: 'solid', opts: [['none', '无'], ['solid', '实线'], ['dashed', '虚线'], ['double', '双线'], ['glow', '发光']], show: c => c.style === 'custom', tip: '卡片外框线条样式' },
+  { k: 'accent_pos', tab: 'look', label: '✨ 装饰元素', type: 'select', def: 'left', opts: [['none', '无'], ['left', '左竖条'], ['top', '顶色条'], ['bottom', '底细线'], ['dot', '圆点'], ['quote', '引号']], show: c => c.style === 'custom', tip: '用主题色点缀在卡片的哪个位置' },
+  { k: 'name_style', tab: 'look', label: '🏷 名字块', type: 'select', def: 'plain', opts: [['plain', '纯字'], ['pill', '胶囊'], ['tag', '徽标'], ['underline', '下划线']], show: c => c.style === 'custom', tip: '昵称的展示形态' },
+  { k: 'av_pos', tab: 'look', label: '🙂 头像位置', type: 'select', def: 'left', opts: [['left', '左侧'], ['right', '右侧'], ['top', '顶部']], show: c => c.style === 'custom', tip: '头像摆在卡片哪边' },
+  { k: 'pad', tab: 'look', label: '📐 卡片留白', type: 'select', def: 'md', opts: [['sm', '紧凑'], ['md', '适中'], ['lg', '宽松']], show: c => c.style === 'custom', tip: '卡片内边距大小' },
+  { k: 'cshadow', tab: 'look', label: '🌫 卡片阴影', type: 'select', def: '1', opts: [['0', '无'], ['1', '柔和'], ['2', '立体']], show: c => c.style === 'custom', tip: '卡片外部投影深度' },
+  { k: 'name_scale', tab: 'look', label: '🔠 名字比例', type: 'range', min: 65, max: 115, step: 5, def: 82, unit: '%', show: c => c.style === 'custom', tip: '昵称相对于弹幕正文的字号比例' },
+  { k: 'colon', tab: 'look', label: '✏ 名字冒号', type: 'check', def: false, show: c => c.style === 'custom', tip: '在昵称后面加上冒号（适合「名字在前」同行排版）' },
+  { k: 'guard_tint', tab: 'look', label: '⚓ 大航海高亮', type: 'check', def: true, show: c => c.style === 'custom', tip: '舰长/提督/总督自动切换专属蓝/紫/金色高亮；关闭则统一使用自定义主题色' },
   { k: 'w', tab: 'look', label: '📐 宽', type: 'num', min: 200, max: 1920, step: 10, def: 450, unit: 'px', local: true, tip: 'OBS 浏览器源的宽度' },
   { k: 'h', tab: 'look', label: '📐 高', type: 'num', min: 200, max: 1080, step: 10, def: 800, unit: 'px', local: true, tip: 'OBS 浏览器源的高度' },
 
@@ -324,7 +350,7 @@ let F = [
   { k: 'bot', tab: 'what', label: '🤖 机器人弹幕', type: 'check', def: false, tip: '显示机器人发的弹幕' },
   { k: 'gifts', tab: 'what', label: '🎁 礼物', type: 'check', def: true },
   { k: 'price', tab: 'what', label: '💰 价格', type: 'check', def: false, tip: '礼物后面显示价格。不开的话，后台连价格都不发给这个 OBS 网址' },
-  { k: 'gift_line', tab: 'what', label: '🎁 礼物只占一行', type: 'check', def: false, show: c => ['moon', 'rime', 'clip', 'bubble', 'ticket'].includes(c.style || 'moon'), tip: '礼物卡缩成一行小胶囊，打游戏时少挡一块' },
+  { k: 'gift_line', tab: 'what', label: '🎁 礼物只占一行', type: 'check', def: false, show: c => ['moon', 'rime', 'clip', 'bubble', 'ticket', 'breeze', 'cream', 'memo', 'minimal', 'custom'].includes(c.style || 'moon'), tip: '礼物卡缩成一行小胶囊，打游戏时少挡一块' },
   // 直播间（2026-11-21）：只能选切房名单里的，名单在雾幕里「主播名字 ▾」管理
   { k: 'room', tab: 'what', label: '📡 直播间', type: 'select', def: '', opts: [['', window.BRAND?.short || '主播']], tip: '这个 OBS 网址显示哪个直播间的弹幕。只能选雾幕切房名单里的' },
   { k: 'sc', tab: 'what', label: '✉ SC', type: 'check', def: true },
@@ -336,8 +362,8 @@ let F = [
   { k: 'gift_min', tab: 'what', label: '🎁 礼物 ≥', type: 'num', min: 0, max: 1000, step: 0.1, def: 0, unit: '元', show: c => c.gifts },
 ];
 // 歌单上屏（/obs-songs）的设置：正在唱 + 接下来几首，跟雾幕的歌单同步
-// 颜色选项旁边的几个常用色，一点就用（也能点最右边的色块任意选）
-const SWATCH = ['ffffff', 'ffe58a', 'ffc2d6', 'b9dcff', 'b8f0c8', 'c4507c', '5a6b80', '222222'];  // 2026-11-19 加了两个深一点的，给描边用
+// 颜色选项旁边的常用色，一点就用（也能点最右边的色块任意选）
+const SWATCH = ['ffffff', '5ca4da', '5eb898', 'ec8fb6', 'a994f0', 'f2b968', 'ff8566', '7cc8ff', 'ffe58a', 'c4507c', '5a6b80', '222222'];
 F.push(...(SX.fields || []));
 const SF = [
   { k: 'style', tab: 'songs', label: '🎨 样式', type: 'select', def: 'card', opts: [['card', '卡片'], ['strip', '细条'], ['vinyl', '唱片']], tip: '卡片：正在唱 + 列表；细条：只有一行；唱片：左边一张黑胶' },
@@ -390,24 +416,67 @@ function loadMode() {
     if (mode === 'dm' && ['card', 'glass', 'plain', 'mist', 'diary'].includes(cfg.style) && !SX.looks?.[cfg.style]) cfg.style = 'moon';  // 2026-11-21 这几个样式去掉了（薄雾、留言本 11-25 从通用版去掉）
     if (mode === 'songs' && ['mist', 'diary'].includes(cfg.style) && !SX.songLooks?.[cfg.style]) cfg.style = 'card';
     if (cfg.pal === 'hanaki') cfg.pal = 'lilac';  // 小雾版以前的叫法
-    if (mode === 'dm' && saved.right === true && !saved.align) cfg.align = 'right';  // 2026-11-25 「靠右」换成「靠哪边」
-    delete cfg.right;
+    if (mode === 'dm') {
+      if (saved.right === true && !saved.align) cfg.align = 'right';  // 2026-11-25 「靠右」换成「靠哪边」
+      if (cfg.light === true) cfg.light = '1';
+      else if (cfg.light === false) cfg.light = '';
+      if (!saved._v2) {
+        if (saved.width === 'full') cfg.width = '';
+        if (saved.layout === 'stacked') cfg.layout = '';
+      }
+    }
+    delete cfg.right; delete cfg._v2;
     // 第一次打开：配色跟雾幕现在用的一样
     if (!('pal' in saved)) cfg.pal = JSON.parse(localStorage.getItem('xw-cfg') || '{}').pal || '';
     if ('anim_ms' in cfg && !(cfg.anim_ms > 0)) cfg.anim_ms = 600; } catch {}  // 以前 0 = 默认，默认就是 600
 }
 loadMode();
-const save = () => { try { localStorage.setItem(MODES[mode].key, JSON.stringify(cfg)); } catch {} };
+const save = () => { try { localStorage.setItem(MODES[mode].key, JSON.stringify({ ...cfg, _v2: 1 })); } catch {} };
 const page = () => MODES[mode].page;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-// 风格：一个按钮定好一整套
+// 风格：一个按钮定好一整套（含简约清新家族 + 自由拼装 custom）
 const LOOKS = {
-  // 2026-11-21 用户挑的：月见 / 雾凇 / 星扣（雾月系，居中半透明）、气泡、票根；不要的流光 / 卡片 / 轻透 / 悬浮去掉了（旧网址自动当月见）
-  moon: ['✨', '月见', { style: 'moon' }], rime: ['❄', '雾凇', { style: 'rime' }], clip: ['📌', '星扣', { style: 'clip' }],
-  luna: ['🌙', '雾月', { style: 'luna' }], bubble: ['🫧', '气泡', { style: 'bubble' }], ticket: ['🏷', '票根', { style: 'ticket' }],
+  breeze: ['🌫', '晨雾', { style: 'breeze' }],
+  cream: ['☁', '奶泡', { style: 'cream' }],
+  memo: ['📝', '便签', { style: 'memo' }],
+  minimal: ['〰', '简行', { style: 'minimal' }],
+  bubble: ['🫧', '气泡', { style: 'bubble' }],
+  ticket: ['🏷', '票根', { style: 'ticket' }],
+  moon: ['✨', '月见', { style: 'moon' }],
+  rime: ['❄', '雾凇', { style: 'rime' }],
+  clip: ['📌', '星扣', { style: 'clip' }],
+  luna: ['🌙', '雾月', { style: 'luna' }],
+  custom: ['🎨', '自定义', { style: 'custom' }],
   ...(SX.looks || {}),
 };
+// 「基于当前样式自由拼装」配方：把任意内置样式转换成 custom 初始积木
+const CUSTOM_RECIPES = {
+  breeze: { card_mode: 'glass', border_style: 'solid', accent_pos: 'left', name_style: 'plain', av_pos: 'left', pad: 'md', cshadow: '1', light: '1', radius: 12, theme_color: '5ca4da', card_bg: '', border_color: '', colon: false, guard_tint: true },
+  cream: { card_mode: 'solid', border_style: 'solid', accent_pos: 'none', name_style: 'pill', av_pos: 'left', pad: 'md', cshadow: '1', light: '1', radius: 20, theme_color: '72a8e4', card_bg: 'fffcf7', border_color: '', colon: false, guard_tint: true },
+  memo: { card_mode: 'solid', border_style: 'solid', accent_pos: 'top', name_style: 'underline', av_pos: 'left', pad: 'md', cshadow: '1', light: '1', radius: 8, theme_color: '5eb898', card_bg: 'fffef9', border_color: '', colon: false, guard_tint: true },
+  minimal: { card_mode: 'none', border_style: 'none', accent_pos: 'left', name_style: 'plain', av_pos: 'left', pad: 'sm', cshadow: '0', light: '0', radius: 8, theme_color: '76c2ff', card_bg: '', border_color: '', colon: true, guard_tint: true },
+  bubble: { card_mode: 'solid', border_style: 'none', accent_pos: 'none', name_style: 'plain', av_pos: 'left', pad: 'md', cshadow: '1', light: '1', radius: 18, theme_color: '', card_bg: 'ffffff', border_color: '', colon: false, guard_tint: true },
+  ticket: { card_mode: 'solid', border_style: 'dashed', accent_pos: 'left', name_style: 'plain', av_pos: 'left', pad: 'md', cshadow: '1', light: '1', radius: 9, theme_color: '7a6bc4', card_bg: 'fffdf8', border_color: '', colon: false, guard_tint: true },
+  rime: { card_mode: 'glass', border_style: 'glow', accent_pos: 'none', name_style: 'plain', av_pos: 'top', pad: 'md', cshadow: '1', light: '0', radius: 14, theme_color: '7ed0ff', card_bg: '', border_color: '', colon: false, guard_tint: true },
+  clip: { card_mode: 'solid', border_style: 'none', accent_pos: 'bottom', name_style: 'pill', av_pos: 'top', pad: 'sm', cshadow: '1', light: '0', radius: 10, theme_color: 'f2c268', card_bg: '', border_color: '', colon: false, guard_tint: true },
+  moon: { card_mode: 'grad', border_style: 'glow', accent_pos: 'dot', name_style: 'plain', av_pos: 'top', pad: 'md', cshadow: '1', light: '0', radius: 14, theme_color: 'a994f0', card_bg: '', border_color: '', colon: false, guard_tint: true },
+  luna: { card_mode: 'none', border_style: 'none', accent_pos: 'dot', name_style: 'plain', av_pos: 'top', pad: 'sm', cshadow: '0', light: '0', radius: 12, theme_color: 'cdd8ea', card_bg: '', border_color: '', colon: false, guard_tint: true },
+};
+// 本地保存的「我的样式」（最多 16 套，仅存弹幕模式参数）
+const MY_STYLES_KEY = 'xw-obs-my-styles';
+function loadMyStyles() {
+  try { const a = JSON.parse(localStorage.getItem(MY_STYLES_KEY) || '[]'); return Array.isArray(a) ? a.filter(x => x && x.name && x.cfg) : []; } catch { return []; }
+}
+function saveMyStyles(list) { try { localStorage.setItem(MY_STYLES_KEY, JSON.stringify(list.slice(0, 16))); } catch {} }
+function renderMyStyles(compact = false) {
+  const list = loadMyStyles();
+  if (compact && !list.length) return '';
+  const items = list.map((x, idx) => `<span class="msitem"><button type="button" data-msapply="${idx}" title="应用这套样式">${esc(x.name)}</button><button type="button" class="msdel" data-msdel="${idx}" title="删除">×</button></span>`).join('');
+  if (compact) return `<fieldset><legend>我的样式</legend><div class="mystyles">${items}</div></fieldset>`;
+  const defName = (LOOKS[lookNow()]?.[1] || '自定义') + ' ' + (list.length + 1);
+  return `<fieldset><legend>我的样式</legend>${items ? `<div class="mystyles">${items}</div>` : ''}<div class="opt" style="padding:4px 0"><input type="text" id="msname" placeholder="${esc(defName)}" maxlength="24" style="flex:1;min-width:0"><button type="button" class="btn sm" id="mssave">存为预设</button></div></fieldset>`;
+}
 // 文字效果：一键套一组描边 / 阴影
 const TEXTS = {
   clear: ['🔲', '清晰', { stroke: 1, glow: 4, stroke_color: '', glow_color: '' }],
@@ -430,12 +499,18 @@ function setMode(m) {
 // 每一页：[编号, 图标, 标题, [[框的标题, 这框里的设置], ...]]；COLOR = 颜色小表，TEXTS = 文字效果一键套，IMPORT = 读旧网址
 const PAGES = {
   dm: [
-    ['look', 'sparkle', '样式', [['这个样式的', [...(SX.lookExtra || []), 'buy']], ['常用', ['size', 'max', 'align', 'gift_size', 'emo_size', 'pal']], ['进场动画', ['anim', 'anim_ms']]]],
+    ['look', 'sparkle', '样式', [
+      ['自由拼装积木', ['card_mode', 'border_style', 'accent_pos', 'name_style', 'av_pos', 'pad', 'cshadow', 'name_scale', 'colon', 'guard_tint']],
+      ['这个样式的', [...(SX.lookExtra || []), 'buy']],
+      ['色调与底板', ['pal', 'theme_color', 'light', 'bg', 'radius']],
+      ['常用', ['size', 'max', 'align', 'gift_size', 'emo_size']],
+      ['进场动画', ['anim', 'anim_ms']],
+    ]],
     ['font', 'type', '文字', [['效果', 'TEXTS'], ['字体', ['font', 'fw']], ['描边和阴影', ['stroke', 'stroke_color', 'glow', 'glow_color']], ['行距', ['lh', 'ls']]]],
     ['color', 'palette', '颜色', 'COLOR'],
     ['who', 'user', '每条显示', [['显示什么', ['avatar', 'frame', 'badge', 'rank', 'names', 'wealth']], ['粉丝牌和头像', ['medal', 'avatar_size']]]],
     ['what', 'p-dm', '上屏内容', [['哪个直播间', ['room']], ['哪些上屏', ['merge', 'bot', 'gifts', 'price', 'gift_line', 'sc', 'sc_stay', 'sc_bg', 'guardbuy']], ['进房和筛选', ['enter', 'gift_min', 'block']]]],
-    ['more', 'grid', '排版', [['排版', ['gap', 'fade', 'idle', 'width', 'layout']], ['底板', ['bubble', 'border', 'shadow', 'light', 'bg', 'radius']], ['读旧网址', 'IMPORT']]],
+    ['more', 'grid', '排版', [['排版', ['gap', 'fade', 'idle', 'width', 'layout']], ['底板细节', ['bubble', 'border', 'shadow', 'light', 'bg', 'radius']], ['读旧网址', 'IMPORT']]],
   ],
   songs: [
     ['look', 'music', '样式', [['常用', ['size', 'pal', 'n', 'done']]]],
@@ -449,16 +524,19 @@ const PAGES = {
   ],
 };
 let curPg = 'look';
-// 2026-11-21 用户：选了哪个样式，就只显示对它有效果的设置。下面每一项都是把这个设置真的改一下、
-// 截图跟默认比过（7 个弹幕样式 × 40 个设置、5 个歌单样式 × 19 个设置），一点变化都没有的才藏
+// 按样式隐藏确实没有效果的选项；通用颜色/深浅/圆角/底色浓度/宽度/排版现已全面解锁
 const NA = {
-  // 2026-11-21 用户：头像、牌子、名字、身份这些每个样式都要能开关 —— 雾月、薄雾、留言本补上了，下面只剩真的没有的
-  luna: ['pal', 'rank', 'avatar_size', 'sc_bg', 'bubble', 'border', 'shadow', 'light', 'radius'],
-  moon: ['pal', 'bubble', 'border', 'shadow', 'light', 'radius', 'width', 'layout', 'badge'],
-  rime: ['pal', 'bubble', 'border', 'shadow', 'light', 'radius', 'width', 'layout', 'badge'],
-  clip: ['pal', 'bubble', 'border', 'shadow', 'light', 'radius', 'width', 'layout', 'badge'],
-  bubble: ['pal', 'bubble', 'border', 'shadow', 'light', 'radius', 'width', 'layout', 'badge', 'frame'],
-  ticket: ['pal', 'bubble', 'border', 'shadow', 'light', 'radius', 'width', 'layout', 'badge', 'frame'],
+  luna: ['card_bg', 'border_color', 'light', 'bg', 'radius', 'width', 'layout', 'rank', 'avatar_size', 'sc_bg', 'bubble', 'border', 'shadow'],
+  moon: ['card_bg', 'border_color', 'light', 'radius', 'width', 'layout', 'badge', 'bubble', 'border', 'shadow'],
+  rime: ['light', 'width', 'layout', 'badge', 'bubble', 'border', 'shadow'],
+  clip: ['light', 'width', 'layout', 'badge', 'bubble', 'border', 'shadow'],
+  bubble: ['layout', 'badge', 'frame', 'bubble', 'border', 'shadow'],
+  ticket: ['badge', 'frame', 'bubble', 'border', 'shadow'],
+  breeze: ['bubble', 'border', 'shadow'],
+  cream: ['bubble', 'border', 'shadow'],
+  memo: ['bubble', 'border', 'shadow'],
+  minimal: ['border_color', 'radius', 'bubble', 'border', 'shadow'],
+  custom: ['bubble', 'border', 'shadow'],
   ...(SX.na || {}),
 };
 const SNA = {
@@ -468,7 +546,6 @@ const SNA = {
 function useless(f) {
   if (mode === 'songs') return (SNA[cfg.style] || []).includes(f.k);
   const look = lookNow();
-  // 靠右：每条都铺满整行时看不出来，只有「宽度 → 随文字」才有用
   return (NA[look] || []).includes(f.k);
 }
 const visible = f => f && f.type !== 'hidden' && (!f.show || f.show(cfg)) && !useless(f);
@@ -493,18 +570,34 @@ function colorTable() {
   if (V('card_color')) h += `<div class="ctab one"><span>礼物 / SC</span>${ccell('card_color')}</div>`;
   return h;
 }
+function surfaceColorTable() {
+  const V = k => visible(fieldOf(k));
+  const rows = [['主题色', 'theme_color'], ['底板色', 'card_bg'], ['边框色', 'border_color']].filter(r => V(r[1]));
+  if (!rows.length) return '';
+  return `<div class="ctab one">${rows.map(([n, k]) => `<span>${n}</span>${ccell(k)}`).join('')}</div>`;
+}
 function pageKeys(groups) {
-  if (groups === 'COLOR') return (mode === 'songs' ? ['now_color', 'color'] : ['color', 'name_color', 'card_color', 'c3', 't3', 'c2', 't2', 'c1', 't1']).filter(k => visible(fieldOf(k)));
+  if (groups === 'COLOR') return (mode === 'songs' ? ['now_color', 'color'] : ['theme_color', 'card_bg', 'border_color', 'color', 'name_color', 'card_color', 'c3', 't3', 'c2', 't2', 'c1', 't1']).filter(k => visible(fieldOf(k)));
   return groups.flatMap(([, ks]) => Array.isArray(ks) ? ks : ks === 'TEXTS' ? ['stroke', 'glow', 'stroke_color', 'glow_color'] : []).filter(k => visible(fieldOf(k)));
 }
 function renderPage(id, groups) {
   const tip = f => f.tip ? ` title="${esc(f.tip)}"` : '';
   const out = [];
   if (id === 'look') {
-    if (mode === 'dm') out.push(`<fieldset><legend>选样式</legend><div class="pick">${Object.entries(LOOKS).map(([k, [ic, name]]) => `<button data-look="${k}"${lookNow() === k ? ' class="on"' : ''}><i>${lab(ic + ' ').trim()}</i>${name}</button>`).join('')}</div><small class="hint" title="OBS 浏览器源要在「页面权限」里给「读取用户信息」才能读到场景名">OBS 场景名里写 [${LOOKS[lookNow()][1]}] 之类，切场景自动换样式</small></fieldset>`);
+    if (mode === 'dm') {
+      const curL = lookNow();
+      const forkHtml = curL !== 'custom' ? `<div class="forkbar"><button type="button" class="btn sm" id="forkcustom">${icon('grid')} 基于「${LOOKS[curL][1]}」自由拼装</button><small>把当前样式拆成积木，自由调底板、边框、装饰、冒号等</small></div>` : '';
+      out.push(`<fieldset><legend>选样式</legend><div class="pick">${Object.entries(LOOKS).map(([k, [ic, name]]) => `<button data-look="${k}"${curL === k ? ' class="on"' : ''}><i>${lab(ic + ' ').trim()}</i>${name}</button>`).join('')}</div>${forkHtml}<small class="hint" title="OBS 浏览器源要在「页面权限」里给「读取用户信息」才能读到场景名">OBS 场景名里写 [${LOOKS[curL][1]}] 之类，切场景自动换样式</small></fieldset>`);
+      out.push(renderMyStyles(false));
+    }
     else if (mode === 'songs') out.push(`<fieldset><legend>选样式</legend><div class="pick">${Object.entries(SONG_LOOKS).map(([k, [ic, name]]) => `<button data-seg="style" data-val="${k}"${cfg.style === k ? ' class="on"' : ''}><i>${icon(ic)}</i>${name}</button>`).join('')}</div></fieldset>`);
   }
-  if (groups === 'COLOR') return pageKeys(groups).length ? `<fieldset><legend>名字和弹幕的颜色</legend>${colorTable()}</fieldset>` : null;
+  if (groups === 'COLOR') {
+    if (!pageKeys(groups).length) return null;
+    if (mode === 'songs') return `<fieldset><legend>歌单文字颜色</legend>${colorTable()}</fieldset>`;
+    const surf = surfaceColorTable();
+    return (surf ? `<fieldset><legend>整体主题与底板颜色</legend>${surf}</fieldset>` : '') + `<fieldset><legend>名字和弹幕的颜色</legend>${colorTable()}</fieldset>`;
+  }
   for (const [legend, keys] of groups) {
     if (keys === 'TEXTS') { if (mode === 'dm' && visible(fieldOf('stroke'))) out.push(`<fieldset><legend>${legend}</legend><div class="pick" style="grid-template-columns:repeat(4,1fr)">${Object.entries(TEXTS).map(([k, [tic, name]]) => `<button data-txt="${k}"${textNow() === k ? ' class="on"' : ''}><i>${lab(tic + ' ').trim()}</i>${name}</button>`).join('')}</div></fieldset>`); continue; }
     if (keys === 'IMPORT') { if (mode === 'dm') out.push(`<fieldset><legend>${legend}</legend><div class="opt"><input type="text" id="imp" placeholder="粘贴以前复制的 OBS 网址，接着改" style="flex:1"><button class="btn sm" id="impgo">读取</button></div></fieldset>`); continue; }
@@ -528,11 +621,14 @@ function renderPage(id, groups) {
 let obsAdv = false;
 try { obsAdv = localStorage.getItem('xw-obs-adv') === '1'; } catch {}
 const OBS_PRESETS = {
-  clean: ['✨ 清爽透明', '月见 · 清晰描边 · 百搭', { style: 'moon', size: 18, font: '', stroke: 1, glow: 4, align: '', gap: 10 }],
-  game: ['🎮 游戏高对比', '气泡 · 大字 22px · 靠左', { style: 'bubble', size: 22, font: 'notosans', stroke: 2, glow: 6, align: 'left', gap: 8 }],
-  soft: ['🌙 温柔二次元', '雾月 · 柔光 · 霞鹜文楷', { style: 'luna', size: 19, font: 'wenkai', stroke: 0, glow: 10, align: '', gap: 10 }],
-  retro: ['🏷 复古票根', '票根 · 得意黑 · 紧凑', { style: 'ticket', size: 19, font: 'smiley', stroke: 1, glow: 4, align: '', gap: 8 }],
+  breeze: ['🌫 晨雾磨砂', '晨雾 · 极简玻璃 · 清新百搭', { style: 'breeze', size: 18, font: '', stroke: 1, glow: 4, align: 'left', gap: 8, light: '', pal: '', theme_color: '', card_bg: '', border_color: '', width: '', layout: '' }],
+  cream: ['☁ 温柔奶泡', '奶泡 · 圆润胶囊 · 清新治愈', { style: 'cream', size: 18, font: 'wenkai', stroke: 1, glow: 4, align: 'left', gap: 9, light: '', pal: '', theme_color: '', card_bg: '', border_color: '', width: '', layout: '' }],
+  minimal: ['〰 极简纯字', '简行 · 无框竖线 · 游戏不挡屏', { style: 'minimal', size: 19, font: 'notosans', stroke: 1, glow: 4, align: 'left', gap: 7, light: '', pal: '', theme_color: '', card_bg: '', border_color: '', width: '', layout: '' }],
+  memo: ['📝 手账便签', '便签 · 纸感卡片 · 清晰好读', { style: 'memo', size: 18, font: '', stroke: 1, glow: 4, align: 'left', gap: 8, light: '', pal: '', theme_color: '', card_bg: '', border_color: '', width: '', layout: '' }],
+  moon: ['✨ 月见星芒', '月见 · 居中半透明 · 经典', { style: 'moon', size: 18, font: '', stroke: 1, glow: 4, align: '', gap: 10, light: '', pal: '', theme_color: '', card_bg: '', border_color: '', width: '', layout: '' }],
+  bubble: ['🫧 聊天气泡', '气泡 · 高对比 · 靠左', { style: 'bubble', size: 20, font: 'notosans', stroke: 1, glow: 4, align: 'left', gap: 8, light: '', pal: '', theme_color: '', card_bg: '', border_color: '', width: '', layout: '' }],
 };
+const QUICK_COLORS = ['5ca4da', '5eb898', 'ec8fb6', 'a994f0', 'f2b968', 'ff8566'];
 const obsPresetNow = () => Object.keys(OBS_PRESETS).find(k => {
   const p = OBS_PRESETS[k][2];
   return cfg.style === p.style && cfg.size === p.size && (cfg.font || '') === p.font && (cfg.align || '') === p.align;
@@ -552,15 +648,20 @@ function draw() {
     if (mode === 'dm') {
       const curP = obsPresetNow();
       body += `<fieldset><legend>选一套现成样式</legend><div class="qpresets">${Object.entries(OBS_PRESETS).map(([k, [n, d]]) => `<button type="button" data-qpre="${k}"${curP === k ? ' class="on"' : ''}><b>${n}</b><small>${d}</small></button>`).join('')}</div></fieldset>`;
-      body += renderPage('q', [['常用微调', ['size', 'align']]]) || '';
+      body += renderMyStyles(true);
+      const qSwatches = `<div class="opt r${cfg.theme_color ? ' chg' : ''}"><span>主题色</span><div class="ctl"><div class="qswrow">${QUICK_COLORS.map(c => `<button type="button" class="swc${cfg.theme_color === c ? ' on' : ''}" data-qtc="${c}" style="background:#${c}" title="#${c}"></button>`).join('')}<input type="color" id="qtcpick" value="#${cfg.theme_color || '5ca4da'}" title="自定义主题色"></div></div><button type="button" class="rs" data-rs="theme_color" title="恢复默认">↺</button></div>`;
+      const qTune = renderPage('q', [['常用微调', ['light', 'size', 'align']]]) || '';
+      body += qTune ? qTune.replace('</fieldset>', qSwatches + '</fieldset>') : `<fieldset><legend>常用微调</legend>${qSwatches}</fieldset>`;
     } else {
       body = renderPage(pages[0][0], pages[0][3]) || '';
     }
     $('pnav').innerHTML = '';
-    $('fields').innerHTML = `<h2 class="ptitle">${mode === 'dm' ? '快速选样式' : pages[0][2]}</h2>${body}<button type="button" class="qadvbtn" id="obsadvbtn">自定义更多细节（字体、颜色、过滤等）▸</button>`;
+    $('fields').innerHTML = `<h2 class="ptitle">${mode === 'dm' ? '快速选样式' : pages[0][2]}</h2>${body}<button type="button" class="qadvbtn" id="obsadvbtn">自定义拼装与全部细节（样式积木、字体、颜色、过滤）▸</button>`;
     drawAfter();
     $('obsadvbtn').onclick = () => setObsAdv(true);
     $('fields').querySelectorAll('[data-qpre]').forEach(b => b.onclick = () => { Object.assign(cfg, OBS_PRESETS[b.dataset.qpre][2]); save(); draw(); update(); });
+    $('fields').querySelectorAll('[data-qtc]').forEach(b => b.onclick = () => { cfg.theme_color = b.dataset.qtc; save(); draw(); update(); });
+    if ($('qtcpick')) $('qtcpick').onchange = e => { cfg.theme_color = e.target.value.slice(1); save(); draw(); update(); };
     return;
   }
   let body = '', title = '';
@@ -577,7 +678,7 @@ function draw() {
   if ($('obsbackbtn')) $('obsbackbtn').onclick = () => setObsAdv(false);
 }
 function drawRows() {}
-// 颜色色板（点颜色表里的一格弹出来）：8 个常用色 + 自己挑 + 跟样式 / 同上
+// 颜色色板（点颜色表里的一格弹出来）：常用色 + 自己挑 + 跟样式 / 同上
 const cpop = document.createElement('div');
 cpop.id = 'cpop'; cpop.hidden = true;
 document.body.appendChild(cpop);
@@ -663,6 +764,39 @@ function drawAfter() {
   $('fields').querySelectorAll('[data-txt]').forEach(b => b.onclick = () => { Object.assign(cfg, TEXTS[b.dataset.txt][2]); save(); draw(); update(); });
   $('fields').querySelectorAll('[data-seg]').forEach(b => b.onclick = () => { cfg[b.dataset.seg] = b.dataset.val; save(); draw(); update(); if (b.dataset.seg === 'anim') demoAnim(); });
   $('fields').querySelectorAll('[data-look]').forEach(b => b.onclick = () => { Object.assign(cfg, LOOKS[b.dataset.look][2]); save(); draw(); update(); });
+  // 基于当前样式自由拼装
+  if ($('forkcustom')) $('forkcustom').onclick = () => {
+    const curL = lookNow(), rec = CUSTOM_RECIPES[curL] || CUSTOM_RECIPES.breeze;
+    const keep = {};
+    for (const k of ['theme_color', 'card_bg', 'border_color', 'light']) if (cfg[k]) keep[k] = cfg[k];
+    Object.assign(cfg, rec, keep, { style: 'custom' });
+    save(); draw(); update();
+  };
+  // 我的样式：保存 / 应用 / 删除
+  if ($('mssave')) {
+    $('mssave').onclick = () => {
+      const list = loadMyStyles();
+      const raw = ($('msname')?.value || '').trim() || $('msname')?.placeholder || ('我的样式 ' + (list.length + 1));
+      const snap = {};
+      for (const f of MODES.dm.F) if (!f.local && f.k !== 'room') snap[f.k] = cfg[f.k];
+      const idx = list.findIndex(x => x.name === raw);
+      if (idx >= 0) list[idx] = { name: raw, cfg: snap };
+      else list.unshift({ name: raw, cfg: snap });
+      saveMyStyles(list); draw();
+    };
+    if ($('msname')) $('msname').onkeydown = e => { if (e.key === 'Enter') $('mssave').click(); };
+  }
+  $('fields').querySelectorAll('[data-msapply]').forEach(b => b.onclick = () => {
+    const item = loadMyStyles()[Number(b.dataset.msapply)];
+    if (!item) return;
+    for (const f of MODES.dm.F) if (!f.local && f.k !== 'room') cfg[f.k] = f.k in item.cfg ? item.cfg[f.k] : f.def;
+    save(); draw(); update();
+  });
+  $('fields').querySelectorAll('[data-msdel]').forEach(b => b.onclick = () => {
+    const list = loadMyStyles();
+    list.splice(Number(b.dataset.msdel), 1);
+    saveMyStyles(list); draw();
+  });
   if ($('impgo')) $('impgo').onclick = () => {
     try {
       const u = new URL($('imp').value.trim(), location.href);
@@ -674,6 +808,7 @@ function drawAfter() {
           : f.type === 'text' ? raw.slice(0, 300) : f.type === 'color' ? (/^[0-9a-f]{6}$/i.test(raw.replace(/^#/, '')) ? raw.replace(/^#/, '') : '') : Number(raw) || 0;
       }
       if (u.searchParams.get('square') === '1' && !u.searchParams.has('radius')) cfg.radius = 6;
+      if (u.searchParams.get('right') === '1' && !u.searchParams.has('align')) cfg.align = 'right';
       save(); draw(); update(); $('imp').placeholder = '✓ 读好了';
     } catch { $('imp').value = ''; $('imp').placeholder = '这不像网址'; }
   };
@@ -696,7 +831,7 @@ function labels() {
 function query(extra = {}) {
   const p = new URLSearchParams();
   for (const f of fields) {
-    if (f.local || cfg[f.k] === f.def) continue;
+    if (f.local || cfg[f.k] === f.def || (f.show && !f.show(cfg)) || useless(f)) continue;
     p.set(f.k, f.type === 'check' ? (cfg[f.k] ? '1' : '0') : String(cfg[f.k]));
   }
   for (const [k, v] of Object.entries(extra)) p.set(k, v);

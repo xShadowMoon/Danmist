@@ -215,41 +215,75 @@ body.idle #list { opacity: 0; transition: opacity 1.5s; }
 /* 月见：很淡的名字横幅，左边一弯月、右边一颗星 */
 .xw-moon .xn { padding: .08em 1.4em; min-width: 8em; background: linear-gradient(90deg, transparent, rgba(226, 218, 255, .36) 20%, rgba(246, 242, 255, .48) 50%, rgba(226, 218, 255, .36) 80%, transparent); border-top: 1px solid rgba(255, 255, 255, .5); border-bottom: 1px solid rgba(255, 255, 255, .3); }
 .xw-moon .it.g3 .xn, .xw-moon .it.g2 .xn, .xw-moon .it.g1 .xn { background: linear-gradient(90deg, transparent, rgb(var(--tr) / .3) 20%, rgba(246, 242, 255, .5) 50%, rgb(var(--tr) / .3) 80%, transparent); }
-/* 雾凇：没有底，字后面一团很淡的雾，名字两边小雪花 */
-.xw-rime .it.dm { position: relative; padding: .1em 1em; }
-.xw-rime .it.dm::after { content: ""; position: absolute; inset: -.3em -.2em; border-radius: 50%; background: radial-gradient(closest-side, rgba(236, 232, 255, .3), rgba(220, 226, 255, .12) 60%, transparent); filter: blur(4px); z-index: -1; }
-/* 星扣：名字在小胶囊里，胶囊头是主播的发夹圆扣，两边星点 */
-.xw-clip .xpill { display: inline-flex; align-items: center; gap: .3em; padding: .02em .65em .02em .15em; border-radius: 999px; background: linear-gradient(90deg, rgba(255, 255, 255, .55), rgba(214, 200, 255, .35)); border: 1px solid rgba(255, 255, 255, .7); box-shadow: 0 2px 8px rgba(60, 40, 130, .25); }
-.xw-clip .it.g3 .xpill, .xw-clip .it.g2 .xpill, .xw-clip .it.g1 .xpill { background: linear-gradient(90deg, rgba(255, 255, 255, .55), rgb(var(--tr) / .35)); }
-.xw-clip .xchain { width: 1.5em; height: .35em; background: radial-gradient(circle, rgba(255, 255, 255, .95) 1.2px, transparent 1.7px) 0 50%/.4em .35em repeat-x; filter: drop-shadow(0 0 2px #fff); }
-/* 气泡：白色聊天气泡、深色字，名字在气泡上面 */
-.xw-bubble .it.dm { flex-direction: row; align-items: flex-end; text-align: left; gap: .45em; }
+/* 雾凇：冷冽冰晶磨砂卡片，冰蓝霜光 + 雪花（与月见明显区分） */
+.xw-rime { --xo-c: rgba(12, 34, 62, .88); --xo: .06em 0 0 var(--xo-c), -.06em 0 0 var(--xo-c), 0 .06em 0 var(--xo-c), 0 -.06em 0 var(--xo-c), 0 0 .45em rgb(var(--th-rgb, 126 208 255) / .65); }
+.xw-rime .it.dm { position: relative; padding: .36em .95em .44em; border-radius: var(--radius-user, 14px); background: linear-gradient(135deg, rgb(var(--th-rgb, 126 208 255) / calc(.16 + var(--bg-alpha) * .24)), rgba(14, 30, 52, calc(.2 + var(--bg-alpha) * .48))); border: 1px solid rgb(var(--bdc-rgb, var(--th-rgb, 126 208 255)) / .52); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .36), 0 4px 16px rgba(10, 26, 48, .28); backdrop-filter: blur(8px); }
+.xw-rime .it.dm::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(180deg, rgba(255, 255, 255, .14), transparent 45%); pointer-events: none; }
+.xw-rime .xr { background: conic-gradient(from 180deg, #fff, rgb(var(--th-rgb, 140 220 255)), #dff6ff, #fff); box-shadow: 0 0 .55em rgb(var(--th-rgb, 126 208 255) / .85); }
+.xw-rime .xflake { stroke: #e6f8ff; filter: drop-shadow(0 0 3px rgb(var(--th-rgb, 126 208 255))); }
+.xw-rime.has-cbg .it.dm { background: rgb(var(--cbg-rgb) / calc(.18 + var(--bg-alpha) * .72)); }
+.xw-rime.no-bubble .it.dm { background: none !important; box-shadow: none; backdrop-filter: none; }
+/* 星扣：暖金香槟胶囊徽标 + 精致底边（与月见明显区分） */
+.xw-clip { --xo-c: rgba(46, 30, 14, .88); --xo: .06em 0 0 var(--xo-c), -.06em 0 0 var(--xo-c), 0 .06em 0 var(--xo-c), 0 -.06em 0 var(--xo-c), 0 0 .42em rgb(var(--th-rgb, 242 194 104) / .52); }
+.xw-clip .xpill { display: inline-flex; align-items: center; gap: .3em; padding: .04em .72em .04em .18em; border-radius: 999px; background: linear-gradient(90deg, rgba(44, 32, 18, calc(.36 + var(--bg-alpha) * .42)), rgb(var(--th-rgb, 242 194 104) / .38)); border: 1px solid rgb(var(--bdc-rgb, var(--th-rgb, 242 194 104)) / .78); box-shadow: 0 2px 10px rgba(48, 30, 8, .3); }
+.xw-clip .it.g3 .xpill, .xw-clip .it.g2 .xpill, .xw-clip .it.g1 .xpill { background: linear-gradient(90deg, rgba(36, 28, 22, .65), rgb(var(--tr) / .42)); border-color: rgb(var(--tr) / .8); }
+.xw-clip .xchain { width: 1.4em; height: .35em; background: radial-gradient(circle, rgb(var(--th-rgb, 255 232 178)) 1.3px, transparent 1.8px) 0 50%/.42em .35em repeat-x; filter: drop-shadow(0 0 2px rgb(var(--th-rgb, 242 194 104) / .85)); }
+.xw-clip .it.dm .txt { padding: .16em .78em .22em; border-radius: var(--radius-user, 10px); background: rgb(var(--cbg-rgb, 28 20 12) / calc(.12 + var(--bg-alpha) * .36)); border-bottom: 2px solid rgb(var(--bdc-rgb, var(--th-rgb, 242 194 104)) / .68); }
+.xw-clip .xr { background: conic-gradient(from 180deg, #fff7df, rgb(var(--th-rgb, 242 194 104)), #ffe2a4, #fff7df); box-shadow: 0 0 .5em rgb(var(--th-rgb, 242 194 104) / .8); }
+.xw-clip.no-bubble .it.dm .txt { background: none !important; }
+/* 月见 / 雾月：用户选了主题色时跟着换色调 */
+.has-th.xw-moon { --xo: .07em 0 0 var(--xo-c), -.07em 0 0 var(--xo-c), 0 .07em 0 var(--xo-c), 0 -.07em 0 var(--xo-c), .05em .05em 0 var(--xo-c), -.05em .05em 0 var(--xo-c), .05em -.05em 0 var(--xo-c), -.05em -.05em 0 var(--xo-c), 0 0 .48em rgb(var(--th-rgb) / .65); }
+.has-th.xw-moon .xn { background: linear-gradient(90deg, transparent, rgb(var(--th-rgb) / .34) 20%, rgb(var(--th-rgb) / .5) 50%, rgb(var(--th-rgb) / .34) 80%, transparent); border-top-color: rgb(var(--th-rgb) / .7); border-bottom-color: rgb(var(--th-rgb) / .45); }
+.has-th.xw-moon .xr { background: conic-gradient(from 200deg, #fff, rgb(var(--th-rgb)), #fff); box-shadow: 0 0 .55em rgb(var(--th-rgb) / .85); }
+.has-th.theme-luna .it.dm:not([class*=" g"]) { --accent: var(--th); --rgb: var(--th-rgb); }
+.has-th.theme-luna .lcard:not(.sc-l) { --tone: var(--th-rgb); }
+/* 气泡：白色聊天气泡、深色字，名字在气泡上面；支持深色模式与自定义主题/底色/圆角 */
+.xw-bubble .it.dm { flex-direction: row; align-items: flex-end; text-align: left; gap: .45em; width: fit-content; max-width: 100%; }
+.xw-bubble.w-full .it.dm { width: 100%; }
+.xw-bubble.w-full .it.dm .body { width: 100%; }
+.xw-bubble.w-full .it.dm .txt { width: 100%; box-sizing: border-box; }
 .xw-bubble .it.dm .body { align-items: flex-start; }
-.xw-bubble .bav { width: calc(var(--avatar-size) * .78); height: calc(var(--avatar-size) * .78); flex: none; border-radius: 50%; box-shadow: 0 0 0 2px rgba(255, 255, 255, .85); }
+.xw-bubble .bav { width: calc(var(--avatar-size) * .78); height: calc(var(--avatar-size) * .78); flex: none; border-radius: 50%; box-shadow: 0 0 0 2px rgb(var(--th-rgb, 255 255 255) / .85); }
 .xw-bubble .bav .av { font-size: calc(var(--avatar-size) * .34); }
 .noav.xw-bubble .bav, .noav.xw-ticket .tav { display: none; }
 .xw-bubble .xn { justify-content: flex-start; margin-left: .55em; }
-.xw-bubble .txt { color: #2b2850; text-shadow: none; font-size: 1em; font-weight: var(--fw, 500); background: rgba(255, 255, 255, calc(.35 + var(--bg-alpha) * .6)); padding: .32em .75em; border-radius: 1em 1em 1em .25em; box-shadow: 0 3px 10px rgba(0, 0, 0, .25); }
+.xw-bubble.has-th .dm:not([class*=" g"]) .name { color: var(--th); }
+.xw-bubble .txt { color: #2b2850; text-shadow: none; font-size: 1em; font-weight: var(--fw, 500); background: rgba(255, 255, 255, calc(.35 + var(--bg-alpha) * .6)); padding: .32em .75em; border-radius: var(--radius-user, 1em) var(--radius-user, 1em) var(--radius-user, 1em) .25em; box-shadow: 0 3px 10px rgba(0, 0, 0, .25); }
 .xw-bubble .it.g3 .txt { color: #24324f; background: rgba(230, 240, 255, calc(.35 + var(--bg-alpha) * .6)); box-shadow: 0 0 0 2px #8ebcff, 0 3px 10px rgba(0, 0, 0, .25); }
 .xw-bubble .it.g2 .txt { color: #33244f; background: rgba(240, 232, 255, calc(.35 + var(--bg-alpha) * .6)); box-shadow: 0 0 0 2px #c7a8ff, 0 3px 10px rgba(0, 0, 0, .25); }
 .xw-bubble .it.g1 .txt { color: #4a2c00; background: rgba(255, 244, 220, calc(.35 + var(--bg-alpha) * .6)); box-shadow: 0 0 0 2px #ffc27a, 0 3px 10px rgba(0, 0, 0, .25); }
+.xw-bubble.tone-dark .txt, .xw-bubble.cbg-dark .txt { color: #f2f5fb; background: rgb(var(--cbg-rgb, 24 30 44) / calc(.35 + var(--bg-alpha) * .6)); }
+.xw-bubble.tone-dark .it.g3 .txt { color: #e8f2ff; background: rgba(24, 38, 62, calc(.4 + var(--bg-alpha) * .55)); }
+.xw-bubble.tone-dark .it.g2 .txt { color: #f4ecff; background: rgba(40, 28, 60, calc(.4 + var(--bg-alpha) * .55)); }
+.xw-bubble.tone-dark .it.g1 .txt { color: #fff4df; background: rgba(54, 34, 20, calc(.4 + var(--bg-alpha) * .55)); }
+.xw-bubble.has-cbg .dm:not([class*=" g"]) .txt { background: rgb(var(--cbg-rgb) / calc(.25 + var(--bg-alpha) * .72)); }
+.xw-bubble.has-bdc .txt { border: 1.5px solid var(--bdc); }
 .xw-bubble .medal { font-size: .56em; }
-/* 票根：浅色小票，左边一截撕口（放头像），中间一道虚线 */
-.xw-ticket .it.dm { flex-direction: row; align-items: stretch; text-align: left; gap: 0; border-radius: .55em; overflow: hidden; box-shadow: 0 4px 12px rgba(0, 0, 0, .28); background: rgba(255, 253, 248, calc(.35 + var(--bg-alpha) * .6)); color: #2d2a44;
+/* 票根：浅色小票，左边一截撕口（放头像），中间一道虚线；支持深色与自定义配色 */
+.xw-ticket .it.dm { flex-direction: row; align-items: stretch; text-align: left; gap: 0; width: fit-content; max-width: 100%; border-radius: var(--radius-user, .55em); overflow: hidden; box-shadow: 0 4px 12px rgba(0, 0, 0, .28); background: rgb(var(--cbg-rgb, 255 253 248) / calc(.35 + var(--bg-alpha) * .6)); color: #2d2a44;
   -webkit-mask: radial-gradient(circle .38em at 2.9em 0, transparent 98%, #000) top/100% 51% no-repeat, radial-gradient(circle .38em at 2.9em 100%, transparent 98%, #000) bottom/100% 51% no-repeat; }
-.xw-ticket .tav { flex: none; width: 2.9em; display: grid; place-items: center; background: #ece6ff; border-right: 2px dashed #b9add9; }
+.xw-ticket.w-full .it.dm { width: 100%; }
+.xw-ticket .tav { flex: none; width: 2.9em; display: grid; place-items: center; background: rgb(var(--th-rgb, 185 170 235) / .24); border-right: 2px dashed rgb(var(--bdc-rgb, var(--th-rgb, 185 173 217)) / .85); }
 .xw-ticket .tav .av { width: 1.75em; height: 1.75em; font-size: .8em; }
 .xw-ticket .it.dm .body { align-items: flex-start; padding: .35em .8em .4em; gap: .05em; }
+.xw-ticket.inline .it.dm .body { display: block; }
+.xw-ticket.inline .it.dm .xn { display: inline-flex; margin-right: .4em; vertical-align: middle; }
+.xw-ticket.inline .it.dm .txt { display: inline; }
 .xw-ticket .xn { justify-content: flex-start; }
-.xw-ticket .dm .name { color: #7a6bc4; text-shadow: none; }
+.xw-ticket .dm .name { color: color-mix(in srgb, var(--th, #7a6bc4) 85%, #2a2444); text-shadow: none; }
 .xw-ticket .txt { color: #2d2a44; text-shadow: none; font-size: 1em; font-weight: var(--fw, 500); }
 .xw-ticket .it.g3 .tav { background: #dfeaff; } .xw-ticket .dm.g3 .name { color: #3f74d6; }
 .xw-ticket .it.g2 .tav { background: #efe2ff; } .xw-ticket .dm.g2 .name { color: #8a4fd6; }
 .xw-ticket .it.g1 .tav { background: #ffe9cc; } .xw-ticket .dm.g1 .name { color: #c46a10; }
+.xw-ticket.tone-dark .it.dm, .xw-ticket.cbg-dark .it.dm { background: rgb(var(--cbg-rgb, 26 30 44) / calc(.38 + var(--bg-alpha) * .58)); color: #f2f5fb; }
+.xw-ticket.tone-dark .tav, .xw-ticket.cbg-dark .tav { background: rgb(var(--th-rgb, 130 156 220) / .22); }
+.xw-ticket.tone-dark .dm .name, .xw-ticket.cbg-dark .dm .name { color: var(--th, #b9c8ff); }
+.xw-ticket.tone-dark .txt, .xw-ticket.cbg-dark .txt, .xw-ticket.tone-dark .it.dm.g3 .txt, .xw-ticket.tone-dark .it.dm.g2 .txt, .xw-ticket.tone-dark .it.dm.g1 .txt, .xw-ticket.cbg-dark .it.dm.g3 .txt, .xw-ticket.cbg-dark .it.dm.g2 .txt, .xw-ticket.cbg-dark .it.dm.g1 .txt { color: #f2f5fb; }
+.xw-ticket.has-bdc .it.dm { border: 1.5px solid var(--bdc); }
 .xw-ticket .medal { font-size: .56em; }
-/* 礼物卡（五个新样式共用）：半透明淡紫卡，左边发夹圆扣圆章，背景月相一圈 + 雪花 */
-.theme-xw .it.xgift { width: min(100%, 22em); display: flex; align-items: center; gap: .65em; padding: .55em .8em .75em; border-radius: .8em; overflow: hidden; position: relative;
-  background: linear-gradient(120deg, rgba(214, 200, 255, calc(.15 + var(--bg-alpha) * .35)), rgba(240, 234, 255, calc(.1 + var(--bg-alpha) * .22)) 55%, rgba(190, 210, 255, calc(.12 + var(--bg-alpha) * .3))); border: 1px solid rgba(255, 255, 255, .6); box-shadow: 0 6px 18px rgba(40, 20, 90, .25); }
+/* 礼物卡（新样式共用）：半透明卡，支持主题色染色 */
+.theme-xw .it.xgift { width: min(100%, 22em); display: flex; align-items: center; gap: .65em; padding: .55em .8em .75em; border-radius: var(--radius-user, .8em); overflow: hidden; position: relative;
+  background: linear-gradient(120deg, rgb(var(--th-rgb, 214 200 255) / calc(.18 + var(--bg-alpha) * .35)), rgb(var(--th-rgb, 240 234 255) / calc(.1 + var(--bg-alpha) * .22)) 55%, rgba(190, 210, 255, calc(.12 + var(--bg-alpha) * .3))); border: 1px solid rgb(var(--bdc-rgb, 255 255 255) / .6); box-shadow: 0 6px 18px rgba(40, 20, 90, .25); }
 .theme-xw .xgift .xmc { position: absolute; right: -2em; top: -2.2em; width: 8.5em; height: 8.5em; opacity: .5; pointer-events: none; }
 .theme-xw .xgift .xbadge { position: relative; width: 2.6em; height: 2.6em; flex: none; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #fff4c4, #f3c75e 60%, #d9a23a); box-shadow: 0 0 0 2px rgba(255, 255, 255, .85), 0 0 .6em rgba(255, 214, 120, .8); }
 .theme-xw .xgift .xbadge::after { content: ""; position: absolute; left: 22%; right: 22%; top: 42%; height: 16%; border-radius: 1em; background: #7a4c12; }
@@ -270,6 +304,154 @@ body.idle #list { opacity: 0; transition: opacity 1.5s; }
 .giftline.theme-xw .xgift .name { display: inline; font-size: .8em; }
 .giftline.theme-xw .xgift .gl2 { font-size: .85em; }
 .giftline.theme-xw .xgift .gi { width: 1.5em; height: 1.5em; }
+/* ===== 简约清新家族（晨雾 breeze / 奶泡 cream / 便签 memo / 简行 minimal / 自由拼装 custom） ===== */
+.xw-clean #list { align-items: flex-start; }
+.xw-clean .it.dm { flex-direction: row; align-items: flex-start; text-align: left; gap: .55em; width: fit-content; max-width: 100%; position: relative; box-sizing: border-box; }
+.xw-clean.w-full .it.dm { width: 100%; }
+.xw-clean.w-fit .it.dm { width: fit-content; }
+.xw-clean .it.dm .body { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: .1em; overflow-wrap: anywhere; }
+.xw-clean .xn { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: .32em; line-height: 1.35; }
+.xw-clean .name { font-size: calc(1em * var(--name-scale, .8)); font-weight: 700; text-shadow: none; letter-spacing: .01em; }
+.xw-clean .txt { font-size: 1em; font-weight: var(--fw, 500); line-height: var(--lh, 1.5); text-shadow: none; overflow-wrap: anywhere; }
+.xw-clean .cav { position: relative; width: calc(var(--avatar-size) * .78); height: calc(var(--avatar-size) * .78); flex: none; border-radius: 50%; display: grid; place-items: center; box-sizing: border-box; margin-top: .08em; }
+.xw-clean .cav .av { width: 100%; height: 100%; font-size: calc(var(--avatar-size) * .35); }
+.xw-clean .cav[class*="tier"] { padding: 2px; border: 2px solid var(--frame-color); }
+.xw-clean .cav.has-art { border: 0; padding: 0; }
+.xw-clean .cav.has-art .av { width: 78%; height: 78%; }
+.xw-clean .xn .gicon { width: 1.15em; height: 1.15em; }
+.xw-clean .xn .gtag { font-size: .54em; }
+.xw-clean .medal { font-size: .56em; }
+.noav.xw-clean .cav { display: none; }
+.noframe.xw-clean .cav .avatar-frame { display: none; }
+.noframe.xw-clean .cav[class*="tier"] { border: 0; padding: 0; }
+.noframe.xw-clean .cav.has-art .av { width: 100%; height: 100%; }
+.nobadge.xw-clean .xn .gicon, .nobadge.xw-clean .xn .gtag { display: none; }
+.xw-clean .it.g3 { --g-rgb: 76 151 247; } .xw-clean .it.g2 { --g-rgb: 165 94 232; } .xw-clean .it.g1 { --g-rgb: 240 132 52; }
+.xw-clean.c-noguard .it.g3, .xw-clean.c-noguard .it.g2, .xw-clean.c-noguard .it.g1 { --g-rgb: var(--th-rgb, 92 164 218); }
+.xw-clean.inline .it.dm { align-items: baseline; }
+.xw-clean.inline .it.dm .cav { align-self: center; margin-top: 0; }
+.xw-clean.inline .it.dm .body { display: block; }
+.xw-clean.inline .it.dm .xn { display: inline-flex; margin-right: .42em; vertical-align: middle; }
+.xw-clean.inline .it.dm .txt { display: inline; }
+/* 简约清新家族共用的礼物 / SC / 上舰 / 进房 */
+.xw-clean .it.xgift { width: min(100%, 22em); padding: .52em .85em; border-radius: var(--radius-user, 14px); background: rgb(var(--cbg-rgb, 255 255 255) / calc(.26 + var(--bg-alpha) * .68)); border: 1px solid rgb(var(--bdc-rgb, var(--th-rgb, 92 164 218)) / .35); border-left: 3.5px solid rgb(var(--th-rgb, 92 164 218)); box-shadow: 0 4px 14px rgba(18, 30, 48, .12); backdrop-filter: blur(8px); }
+.xw-clean .xgift .xmc, .xw-clean .xgift .deco { display: none; }
+.xw-clean .xgift .xbadge { width: 2.2em; height: 2.2em; background: rgb(var(--th-rgb, 92 164 218) / .18); box-shadow: 0 0 0 1.5px rgb(var(--th-rgb, 92 164 218) / .5); }
+.xw-clean .xgift .xbadge::after { display: none; }
+.xw-clean .xgift .xbadge .av { inset: 0; width: 100%; height: 100%; }
+.xw-clean .xgift .name { color: color-mix(in srgb, rgb(var(--th-rgb, 92 164 218)) 76%, #182534); text-shadow: none; }
+.xw-clean .xgift .gl2 { color: #243140; text-shadow: none; }
+.xw-clean .xgift .gl2 b, .xw-clean .xgift .num { color: color-mix(in srgb, rgb(var(--th-rgb, 92 164 218)) 85%, #162436); }
+.xw-clean .xgift .yen { color: color-mix(in srgb, rgb(var(--th-rgb, 92 164 218)) 80%, #162436); text-shadow: none; }
+.xw-clean .it.xsc { border-radius: var(--radius-user, 12px); border: 1px solid rgb(var(--tone) / .6); box-shadow: 0 5px 16px rgba(18, 28, 44, .18); }
+.xw-clean .xsc .st { padding: .42em .78em; }
+.xw-clean .xsc .sb { text-align: left; padding: .5em .82em .58em; background: rgb(var(--tone) / .88); text-shadow: none; }
+.xw-clean .it.xbuy { padding: .52em 1.1em; border-radius: var(--radius-user, 14px); background: linear-gradient(135deg, rgb(var(--tr, var(--th-rgb, 92 164 218)) / .22), rgb(var(--cbg-rgb, 255 255 255) / calc(.35 + var(--bg-alpha) * .6))); border: 1px solid rgb(var(--tr, var(--th-rgb, 92 164 218)) / .5); box-shadow: 0 5px 16px rgba(18, 28, 44, .14); }
+.xw-clean .xbuy .lv { color: color-mix(in srgb, rgb(var(--tr, var(--th-rgb, 92 164 218))) 82%, #182534); text-shadow: none; }
+.xw-clean .xbuy .who2, .xw-clean .xbuy .name { color: #243140; text-shadow: none; }
+.xw-clean .it.enter { padding: .24em .68em; border-radius: 999px; background: rgb(var(--cbg-rgb, 255 255 255) / calc(.22 + var(--bg-alpha) * .58)); color: #364557; text-shadow: none; border: 1px solid rgb(var(--th-rgb, 92 164 218) / .24); }
+.xw-clean .it.enter .xstar { fill: rgb(var(--th-rgb, 92 164 218)); filter: none; }
+.xw-clean .it.enter .name { color: color-mix(in srgb, rgb(var(--th-rgb, 92 164 218)) 80%, #162436); }
+/* 简约清新家族深色模式下的礼物 / 上舰 / 进房 */
+.xw-clean.is-dark .it.xgift { background: rgb(var(--cbg-rgb, 20 26 38) / calc(.28 + var(--bg-alpha) * .65)); box-shadow: 0 4px 16px rgba(0, 0, 0, .28); }
+.xw-clean.is-dark .xgift .name { color: rgb(var(--th-rgb, 138 202 252)); }
+.xw-clean.is-dark .xgift .gl2 { color: #f2f6fb; }
+.xw-clean.is-dark .xgift .gl2 b, .xw-clean.is-dark .xgift .num, .xw-clean.is-dark .xgift .yen { color: #ffd98a; }
+.xw-clean.is-dark .it.xbuy { background: linear-gradient(135deg, rgb(var(--tr, var(--th-rgb, 118 194 255)) / .28), rgb(var(--cbg-rgb, 18 24 36) / calc(.38 + var(--bg-alpha) * .58))); }
+.xw-clean.is-dark .xbuy .lv { color: rgb(var(--tr, var(--th-rgb, 150 212 255))); }
+.xw-clean.is-dark .xbuy .who2, .xw-clean.is-dark .xbuy .name { color: #f2f6fb; }
+.xw-clean.is-dark .it.enter { background: rgb(var(--cbg-rgb, 18 24 36) / calc(.22 + var(--bg-alpha) * .55)); color: #d8e4f2; }
+.xw-clean.is-dark .it.enter .name { color: rgb(var(--th-rgb, 146 208 255)); }
+
+/* 1. 晨雾 breeze：极简磨砂玻璃 + 左侧精致色条 */
+body:not(.has-th).xw-breeze { --th-rgb: 92 164 218; }
+.xw-breeze .it.dm { padding: .48em .88em .52em .94em; border-radius: var(--radius-user, 12px); background: rgb(var(--cbg-rgb, 255 255 255) / calc(.24 + var(--bg-alpha) * .68)); border: 1px solid rgb(var(--bdc-rgb, var(--th-rgb)) / .26); box-shadow: 0 4px 16px rgba(18, 34, 54, .12), inset 0 1px 0 rgba(255, 255, 255, .58); backdrop-filter: blur(10px); }
+.xw-breeze .it.dm::before { content: ""; position: absolute; left: 0; right: auto; top: 18%; bottom: 18%; width: 3.5px; height: auto; border-radius: 0 4px 4px 0; background: rgb(var(--g-rgb, var(--th-rgb))); display: block !important; }
+.xw-breeze .dm .name { color: color-mix(in srgb, rgb(var(--g-rgb, var(--th-rgb))) 76%, #162230); }
+.xw-breeze .dm .txt { color: #1f2d3d; }
+.xw-breeze.is-dark .it.dm { background: rgb(var(--cbg-rgb, 18 26 38) / calc(.26 + var(--bg-alpha) * .66)); border-color: rgb(var(--bdc-rgb, var(--th-rgb)) / .34); box-shadow: 0 5px 18px rgba(0, 0, 0, .28), inset 0 1px 0 rgba(255, 255, 255, .09); }
+.xw-breeze.is-dark .dm .name { color: rgb(var(--g-rgb, var(--th-rgb))); }
+.xw-breeze.is-dark .dm .txt { color: #f2f6fb; }
+
+/* 2. 奶泡 cream：柔和圆润奶白胶囊 + 温柔小标签名 */
+body:not(.has-th).xw-cream { --th-rgb: 114 168 228; }
+.xw-cream .it.dm { padding: .46em .96em .52em .62em; border-radius: var(--radius-user, 20px); background: rgb(var(--cbg-rgb, 255 252 247) / calc(.28 + var(--bg-alpha) * .68)); border: 1.5px solid rgb(var(--bdc-rgb, var(--th-rgb)) / .3); box-shadow: 0 5px 16px rgba(34, 46, 68, .11); }
+.xw-cream .dm .name { padding: .06em .56em; border-radius: 999px; background: rgb(var(--g-rgb, var(--th-rgb)) / .16); color: color-mix(in srgb, rgb(var(--g-rgb, var(--th-rgb))) 72%, #1d2736); }
+.xw-cream .dm .txt { color: #2a3140; padding-left: .12em; }
+.xw-cream.is-dark .it.dm { background: rgb(var(--cbg-rgb, 26 30 42) / calc(.3 + var(--bg-alpha) * .66)); border-color: rgb(var(--bdc-rgb, var(--th-rgb)) / .4); box-shadow: 0 5px 18px rgba(0, 0, 0, .3); }
+.xw-cream.is-dark .dm .name { background: rgb(var(--g-rgb, var(--th-rgb)) / .25); color: #fff; }
+.xw-cream.is-dark .dm .txt { color: #f4f5f9; }
+
+/* 3. 便签 memo：干净手账便签卡 + 顶部色条与细虚线分隔 */
+body:not(.has-th).xw-memo { --th-rgb: 94 184 152; }
+.xw-memo .it.dm { padding: .46em .88em .52em; border-radius: var(--radius-user, 8px); background: rgb(var(--cbg-rgb, 255 254 249) / calc(.32 + var(--bg-alpha) * .66)); border: 1px solid rgb(var(--bdc-rgb, var(--th-rgb)) / .32); border-top: 3.5px solid rgb(var(--g-rgb, var(--th-rgb))); box-shadow: 0 4px 12px rgba(24, 32, 42, .12); }
+.xw-memo:not(.inline) .it.dm .xn { width: 100%; padding-bottom: .2em; margin-bottom: .14em; border-bottom: 1px dashed rgb(var(--g-rgb, var(--th-rgb)) / .32); }
+.xw-memo .dm .name { color: color-mix(in srgb, rgb(var(--g-rgb, var(--th-rgb))) 76%, #162420); }
+.xw-memo .dm .txt { color: #27313c; }
+.xw-memo.is-dark .it.dm { background: rgb(var(--cbg-rgb, 24 29 38) / calc(.32 + var(--bg-alpha) * .66)); border-color: rgb(var(--bdc-rgb, var(--th-rgb)) / .36); border-top-color: rgb(var(--g-rgb, var(--th-rgb))); box-shadow: 0 5px 16px rgba(0, 0, 0, .28); }
+.xw-memo.is-dark .dm .name { color: rgb(var(--g-rgb, var(--th-rgb))); }
+.xw-memo.is-dark .dm .txt { color: #eef3f8; }
+
+/* 4. 简行 minimal：极简无框纯文字 + 左侧细竖线，游戏不挡屏 */
+body:not(.has-th).xw-minimal { --th-rgb: 118 194 255; }
+.xw-minimal .it.dm { padding: .16em .45em .16em .72em; border-left: 3px solid rgb(var(--g-rgb, var(--th-rgb))); border-radius: 0; background: transparent; box-shadow: none; }
+.xw-minimal.has-cbg .it.dm { background: rgb(var(--cbg-rgb) / calc(var(--bg-alpha) * .6)); border-radius: 0 var(--radius-user, 8px) var(--radius-user, 8px) 0; padding: .28em .65em .28em .72em; }
+.xw-minimal .dm .name { color: rgb(var(--g-rgb, var(--th-rgb))); text-shadow: 0 1px 3px rgba(0, 0, 0, .85), 0 0 6px rgba(0, 0, 0, .45); }
+.xw-minimal .dm .txt { color: #ffffff; text-shadow: 0 1px 3px rgba(0, 0, 0, .88), 0 0 6px rgba(0, 0, 0, .5); }
+.xw-minimal.is-light .dm .name { color: color-mix(in srgb, rgb(var(--g-rgb, var(--th-rgb))) 82%, #111c2a); text-shadow: 0 0 4px rgba(255, 255, 255, .92), 0 1px 2px rgba(255, 255, 255, .85); }
+.xw-minimal.is-light .dm .txt { color: #1c2633; text-shadow: 0 0 4px rgba(255, 255, 255, .92), 0 1px 2px rgba(255, 255, 255, .85); }
+
+/* 5. 自定义自由拼装 custom：底板 / 边框 / 装饰 / 名字块 / 头像位置 / 留白 / 阴影 / 冒号 */
+body:not(.has-th).xw-custom { --th-rgb: 98 168 232; }
+.xw-custom .it.dm { border-radius: var(--radius-user, 12px); }
+/* 留白 pad */
+.xw-custom.cpd-sm .it.dm { padding: .3em .62em; gap: .42em; }
+.xw-custom.cpd-md .it.dm { padding: .5em .86em; gap: .55em; }
+.xw-custom.cpd-lg .it.dm { padding: .72em 1.12em; gap: .68em; }
+/* 底板形态 card_mode */
+.xw-custom.cm-none .it.dm { background: none !important; box-shadow: none !important; backdrop-filter: none; }
+.xw-custom.cm-solid .it.dm { background: rgb(var(--cbg-rgb, 20 26 38) / calc(.25 + var(--bg-alpha) * .72)); }
+.xw-custom.cm-glass .it.dm { background: rgb(var(--cbg-rgb, 20 26 38) / calc(.18 + var(--bg-alpha) * .62)); backdrop-filter: blur(10px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14); }
+.xw-custom.cm-grad .it.dm { background: linear-gradient(125deg, rgb(var(--g-rgb, var(--th-rgb)) / calc(.2 + var(--bg-alpha) * .32)), rgb(var(--cbg-rgb, 20 26 38) / calc(.22 + var(--bg-alpha) * .68)) 72%); backdrop-filter: blur(8px); }
+.xw-custom.is-light.cm-solid .it.dm { background: rgb(var(--cbg-rgb, 255 255 255) / calc(.32 + var(--bg-alpha) * .66)); }
+.xw-custom.is-light.cm-glass .it.dm { background: rgb(var(--cbg-rgb, 255 255 255) / calc(.24 + var(--bg-alpha) * .64)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .65); }
+.xw-custom.is-light.cm-grad .it.dm { background: linear-gradient(125deg, rgb(var(--g-rgb, var(--th-rgb)) / calc(.16 + var(--bg-alpha) * .22)), rgb(var(--cbg-rgb, 255 255 255) / calc(.3 + var(--bg-alpha) * .65)) 72%); }
+.xw-custom.no-bubble .it.dm { background: none !important; backdrop-filter: none; }
+/* 文本默认深浅配色 */
+.xw-custom .dm .name { color: rgb(var(--g-rgb, var(--th-rgb))); }
+.xw-custom .dm .txt { color: #f3f6fc; }
+.xw-custom.cm-none .dm .name, .xw-custom.cm-none .dm .txt { text-shadow: 0 1px 3px rgba(0, 0, 0, .88), 0 0 6px rgba(0, 0, 0, .5); }
+.xw-custom.is-light .dm .name { color: color-mix(in srgb, rgb(var(--g-rgb, var(--th-rgb))) 76%, #182534); }
+.xw-custom.is-light .dm .txt { color: #1f2c3b; }
+.xw-custom.is-light.cm-none .dm .name, .xw-custom.is-light.cm-none .dm .txt { text-shadow: 0 0 4px rgba(255, 255, 255, .92), 0 1px 2px rgba(255, 255, 255, .85); }
+/* 边框 border_style */
+.xw-custom.cb-none .it.dm { border: 0; }
+.xw-custom.cb-solid .it.dm { border: 1px solid rgb(var(--bdc-rgb, var(--g-rgb, var(--th-rgb))) / .42); }
+.xw-custom.cb-dashed .it.dm { border: 1.5px dashed rgb(var(--bdc-rgb, var(--g-rgb, var(--th-rgb))) / .58); }
+.xw-custom.cb-double .it.dm { border: 3px double rgb(var(--bdc-rgb, var(--g-rgb, var(--th-rgb))) / .62); }
+.xw-custom.cb-glow .it.dm { border: 1px solid rgb(var(--bdc-rgb, var(--g-rgb, var(--th-rgb))) / .72); box-shadow: 0 0 12px rgb(var(--bdc-rgb, var(--g-rgb, var(--th-rgb))) / .38), 0 4px 14px rgba(0, 0, 0, .2); }
+/* 阴影 cshadow */
+.xw-custom.cs-0:not(.cb-glow) .it.dm { box-shadow: none; }
+.xw-custom.cs-1:not(.cm-none):not(.cb-glow) .it.dm { box-shadow: 0 4px 14px rgba(14, 22, 36, .18); }
+.xw-custom.cs-2:not(.cm-none):not(.cb-glow) .it.dm { box-shadow: 0 8px 24px rgba(10, 16, 28, .34); }
+/* 装饰 accent_pos */
+.xw-custom.ca-left .it.dm { padding-left: .95em; }
+.xw-custom.ca-left .it.dm::before { content: ""; position: absolute; left: 0; right: auto; top: 16%; bottom: 16%; width: 3.5px; height: auto; border-radius: 0 4px 4px 0; background: rgb(var(--g-rgb, var(--th-rgb))); display: block !important; }
+.xw-custom.ca-top .it.dm { border-top: 3.5px solid rgb(var(--g-rgb, var(--th-rgb))); }
+.xw-custom.ca-bottom .it.dm { border-bottom: 3px solid rgb(var(--g-rgb, var(--th-rgb))); }
+.xw-custom.ca-dot .dm .xn::before { content: ""; width: .48em; height: .48em; border-radius: 50%; background: rgb(var(--g-rgb, var(--th-rgb))); flex: none; box-shadow: 0 0 6px rgb(var(--g-rgb, var(--th-rgb)) / .6); }
+.xw-custom.ca-quote .dm .txt::before { content: "“"; color: rgb(var(--g-rgb, var(--th-rgb))); font: 700 1.25em/1 Georgia, serif; margin-right: .14em; vertical-align: -.08em; }
+/* 名字样式 name_style */
+.xw-custom.cn-pill .dm .name { padding: .06em .56em; border-radius: 999px; background: rgb(var(--g-rgb, var(--th-rgb)) / .22); }
+.xw-custom.cn-tag .dm .name { padding: .06em .56em; border-radius: 6px; background: rgb(var(--g-rgb, var(--th-rgb))); color: #fff; text-shadow: none; }
+.xw-custom.cn-underline .dm .name { padding-bottom: .06em; border-bottom: 2px solid rgb(var(--g-rgb, var(--th-rgb)) / .75); }
+/* 名字冒号 colon */
+.xw-custom.c-colon .dm .name::after { content: "："; opacity: .78; margin-left: .04em; font-weight: 500; }
+/* 头像位置 av_pos */
+.xw-custom.cp-right .it.dm { flex-direction: row-reverse; }
+.xw-custom.cp-top .it.dm { flex-direction: column; align-items: center; text-align: center; }
+.xw-custom.cp-top .it.dm .body { align-items: center; }
+.xw-custom.cp-top .it.dm .xn { justify-content: center; }
 /* 整体靠左 / 靠右（2026-11-25，所有样式都能选；居中的样式内部也跟着靠边） */
 .al-left #list { align-items: flex-start !important; }
 .al-right #list { align-items: flex-end !important; }
@@ -280,8 +462,11 @@ body.idle #list { opacity: 0; transition: opacity 1.5s; }
 .al-right .xn, .al-right .lw { justify-content: flex-end !important; }
 .al-left .it.artbanner, .al-left .it.xbuy, .al-left .it.lguard { align-self: flex-start !important; }
 .al-right .it.artbanner, .al-right .it.xbuy, .al-right .it.lguard { align-self: flex-end !important; }
-.al-right.xw-bubble .it.dm, .al-right.xw-ticket .it.dm { flex-direction: row-reverse; }
-.al-right.xw-bubble .it.dm .xn, .al-right.xw-ticket .it.dm .xn { justify-content: flex-end; }
+.al-right.xw-bubble .it.dm, .al-right.xw-ticket .it.dm, .al-right.xw-clean:not(.cp-right):not(.cp-top) .it.dm { flex-direction: row-reverse; }
+.al-right.xw-bubble .it.dm .xn, .al-right.xw-ticket .it.dm .xn, .al-right.xw-clean .it.dm .xn { justify-content: flex-end; }
+.al-center.xw-clean .it.dm { flex-direction: column; align-items: center !important; text-align: center !important; }
+.al-center.xw-clean .it.dm .body { align-items: center !important; }
+.al-center.xw-clean .it.dm .xn { justify-content: center !important; }
 /* 礼物卡大小（gift_size）；太长的礼物条换行，不超出 OBS 源（2026-11-25） */
 .it.gift, .it.xgift, .it.sc, .it.xsc, .it.lcard, .it.guardbuy, .it.xbuy { font-size: calc(1em * var(--gs, 1)); }
 .it.gift .body, .it.xgift .body, .it.xgift .name, .it.gift .name { min-width: 0; overflow-wrap: anywhere; }
@@ -300,7 +485,7 @@ body.idle #list { opacity: 0; transition: opacity 1.5s; }
 .theme-xw .xgift .deco { position: absolute; left: 1em; right: 1em; bottom: .3em; height: .35em; background: radial-gradient(circle, rgba(255, 255, 255, .95) 1.2px, transparent 1.7px) 0 50%/.55em .35em repeat-x; }
 .xw-bubble .it.xgift, .xw-ticket .it.xgift { width: min(100%, 20em); }
 /* SC：SUPER CHAT 横幅 + 金额，颜色按 B 站的档位 */
-.theme-xw .it.xsc { width: min(100%, 22em); flex-direction: column; align-items: stretch; gap: 0; border-radius: .8em; overflow: hidden; border: 1px solid rgb(var(--tone) / .85); box-shadow: 0 6px 18px rgba(0, 0, 0, .25); }
+.theme-xw .it.xsc { width: min(100%, 22em); flex-direction: column; align-items: stretch; gap: 0; border-radius: var(--radius-user, .8em); overflow: hidden; border: 1px solid rgb(var(--tone) / .85); box-shadow: 0 6px 18px rgba(0, 0, 0, .25); }
 .theme-xw .xsc .st { display: flex; align-items: center; gap: .55em; padding: .4em .7em; background: linear-gradient(90deg, rgb(var(--tone) / .8), rgb(var(--tone) / .55)); }
 .theme-xw .xsc .cap { font-size: .56em; font-weight: 800; letter-spacing: .25em; color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, .4); }
 .theme-xw .xsc .name { font-size: .8em; }
@@ -308,18 +493,18 @@ body.idle #list { opacity: 0; transition: opacity 1.5s; }
 .theme-xw .xsc .sb { padding: .4em .8em .5em; background: rgb(var(--tone) / .25); font-size: .95em; font-weight: 600; color: #fff; text-shadow: var(--xo); text-align: center; overflow-wrap: anywhere; }
 .no-sc-bg.theme-xw .xsc { border-color: transparent; box-shadow: none; } .no-sc-bg.theme-xw .xsc .st, .no-sc-bg.theme-xw .xsc .sb { background: none; }
 /* 上舰、进房 */
-.theme-xw .it.xbuy { flex-direction: column; align-items: center; gap: .1em; text-align: center; padding: .4em 1.4em .5em; border-radius: .8em; background: radial-gradient(closest-side, rgb(var(--tr) / .35), transparent); }
+.theme-xw .it.xbuy { flex-direction: column; align-items: center; gap: .1em; text-align: center; padding: .4em 1.4em .5em; border-radius: var(--radius-user, .8em); background: radial-gradient(closest-side, rgb(var(--tr) / .35), transparent); }
 .theme-xw .xbuy .lv { font-size: 1.1em; font-weight: 800; letter-spacing: .4em; padding-left: .4em; color: var(--xn); text-shadow: var(--xo); }
 .theme-xw .xbuy .who2 { font-size: .8em; color: #fff; text-shadow: var(--xo); }
 .theme-xw .it.enter { font-size: .78em; color: #fff; text-shadow: var(--xo); gap: .35em; align-items: center; }
 .theme-xw .it.enter .name { font-size: 1em; }
 /* 用了文字设置里的描边 / 阴影时，用设置的；颜色设置照旧生效 */
 .ts.theme-xw .txt, .ts.theme-xw .name, .ts.theme-xw .xl b, .ts.theme-xw .xsc .sb, .ts.theme-xw .gl2 { text-shadow: var(--ts) !important; }
-/* 浅色卡片里的深色字（气泡、票根的正文）：描白边，不然黑边糊成一团（2026-11-25） */
-.ts.xw-bubble .dm .txt, .ts.xw-ticket .dm .txt { text-shadow: var(--ts-card, none) !important; }
+/* 浅色卡片里的深色字（气泡、票根、浅色清新卡片的正文）：描白边，不然黑边糊成一团 */
+.ts.xw-bubble:not(.tone-dark):not(.cbg-dark) .dm .txt, .ts.xw-ticket:not(.tone-dark):not(.cbg-dark) .dm .txt, .ts.xw-clean.is-light .dm .txt, .ts.xw-clean.is-light .dm .name { text-shadow: var(--ts-card, none) !important; }
 /* 票根的提督、总督正文以前被通用的浅色字盖掉，浅底浅字看不清（2026-11-25） */
-.xw-ticket .it.dm.g2 .txt, .xw-ticket .it.dm.g1 .txt, .xw-ticket .it.dm.g3 .txt { color: #2d2a44; }
-.xw-bubble .txt, .xw-ticket .txt, .xw-ticket .dm .name { text-shadow: none !important; }
+.xw-ticket:not(.tone-dark):not(.cbg-dark) .it.dm.g2 .txt, .xw-ticket:not(.tone-dark):not(.cbg-dark) .it.dm.g1 .txt, .xw-ticket:not(.tone-dark):not(.cbg-dark) .it.dm.g3 .txt { color: #2d2a44; }
+body:not(.ts).xw-bubble .txt, body:not(.ts).xw-ticket .txt, body:not(.ts).xw-ticket .dm .name { text-shadow: none; }
 /* ===== 风格 B「流光」：左对齐玻璃条，左侧色条分等级（2026-11-21 用户不要了，旧网址自动换成月见；样式先留着不删） ===== */
 .theme-glass .it:not(.guardbuy) { --rgb: 214 224 240; border: 0; border-radius: 10px; background: linear-gradient(90deg, rgb(var(--rgb) / .16), rgba(12, 16, 26, .64) 42%); box-shadow: inset 3px 0 0 rgb(var(--rgb) / .55), 0 6px 18px #0003; }
 .theme-glass .it.g3:not(.guardbuy), .theme-glass .it.g2:not(.guardbuy), .theme-glass .it.g1:not(.guardbuy) { background: linear-gradient(90deg, rgb(var(--rgb) / .32), rgba(12, 16, 26, .64) 48%); box-shadow: inset 3px 0 0 rgb(var(--rgb)), 0 0 18px rgb(var(--rgb) / .18), 0 6px 18px #0003; }
@@ -349,7 +534,7 @@ body.idle #list { opacity: 0; transition: opacity 1.5s; }
 .nc .name, .nc .lw { color: var(--nc) !important; }
 .tc .gift .body { color: var(--tc) !important; }
 /* 礼物卡、SC 卡里的字（card_color） */
-.cc .gift .body, .cc .giftverb, .cc .lcard .lm, .cc .sc .m, .cc.no-sc-bg .sc { color: var(--cc) !important; }
+.cc .gift .body, .cc .giftverb, .cc .lcard .lm, .cc .sc .m, .cc.no-sc-bg .sc, .cc .xgift .gl2, .cc .xsc .sb { color: var(--cc) !important; }
 /* 舰长 / 提督 / 总督各自的名字颜色（c3/c2/c1）和弹幕颜色（t3/t2/t1），比上面统一的颜色优先 */
 .cn3 .it.g3 .name, .cn3 .it.g3 .lw, .cn2 .it.g2 .name, .cn2 .it.g2 .lw, .cn1 .it.g1 .name, .cn1 .it.g1 .lw { background: none; }
 .cn3 .it.g3 .name, .cn3 .it.g3 .lw { color: var(--cn3) !important; -webkit-text-fill-color: var(--cn3); }
@@ -406,28 +591,72 @@ const opt = {
   // block=词1 词2  屏蔽词（空格或逗号隔开）：弹幕、SC 里带这些词的不上屏，雾幕主页面照样看得到
   block: str('block', '').toLowerCase().split(/[\s,，、;；]+/).filter(Boolean).slice(0, 100),
 };
-const B = document.body.classList, light = str('light', '0') === '1';
+const B = document.body.classList;
+const lightRaw = P.get('light');
+const light = lightRaw === '1';
+const _hex = k => { const v = str(k, '').replace(/^#/, ''); return /^[0-9a-f]{6}$/i.test(v) ? '#' + v.toLowerCase() : ''; };
+const _rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const _lum = h => { const [r, g, b] = _rgb(h); return 0.299 * r + 0.587 * g + 0.114 * b; };
 if (opt.emoSize !== 100) document.documentElement.style.setProperty('--emo-k', opt.emoSize / 100);
 let idleT = 0;
 const wake = () => { B.remove('idle'); clearTimeout(idleT); if (opt.idle > 0) idleT = setTimeout(() => B.add('idle'), opt.idle * 1000); };
 document.documentElement.style.setProperty('--size', opt.size + 'px');
 document.documentElement.style.setProperty('--card', `rgba(${light ? '255,255,255' : '16,22,32'},${opt.bg / 100})`);
-if (light) B.add('light');
-// pal=sakura / mint / night / lilac  配色，跟雾幕的配色方案一样：普通弹幕的边框、名字换色
-{ const PAL = { sakura: ['236 160 192', '#f6b3cc', '#c4507c'], mint: ['130 205 178', '#9fe0c7', '#23865f'], night: ['165 170 238', '#bfc2fa', '#5055b8'], lilac: ['180 168 238', '#cbc2ff', '#6a5ac4'] }[str('pal', '') === 'hanaki' ? 'lilac' : str('pal', '')];
-  if (PAL) { document.documentElement.style.setProperty('--pal-rgb', PAL[0]); document.documentElement.style.setProperty('--pal-ink', light ? PAL[2] : PAL[1]); } }
-// 2026-11-21 用户不要「流光、卡片、轻透、悬浮」了：style=glass / card / plain（还有不写 style 的旧网址）一律换成月见
-const XWS = ['moon', 'rime', 'clip', 'bubble', 'ticket'];
+if (lightRaw === '1') B.add('light', 'tone-light');
+else if (lightRaw === '0') B.add('tone-dark');
+// 2026-11-21 旧的 glass/card/plain 换成月见；新增简约清新家族（晨雾/奶泡/便签/简行）与自由拼装 custom
+const CLEAN_STYLES = ['breeze', 'cream', 'memo', 'minimal', 'custom'];
+const XWS = ['moon', 'rime', 'clip', 'bubble', 'ticket', ...CLEAN_STYLES];
 // 包里的额外样式（2026-11-26）：static/ext/obs.js 往 window.OBS_THEMES 里登记 { 样式名: { scene 场景名里的写法, init(), dm(d, txt), dmCls(d),
 // giftLine(g, name, gimg), sc(s), guard(g), enter(e), after() 每次加完 / 删完一条, ownStroke 自己管描边 } }，没写的就用通用的画法
 const OBS_EXT = window.OBS_THEMES || {};
 const THEME = ['luna', ...XWS, ...Object.keys(OBS_EXT)].includes(str('style', '')) ? str('style', '') : 'moon', LUNA = THEME === 'luna';
 const EXT = OBS_EXT[THEME] || null;
+const IS_CLEAN = CLEAN_STYLES.includes(THEME);
 if (LUNA) B.add('theme-luna');
+// 通用主题色 / 底板色 / 边框色（pal 预设 + theme_color 自定义主题色，theme_color 优先）
+{
+  const R = document.documentElement.style;
+  const PAL = {
+    sakura: ['236 143 182', '#f6b3cc', '#c4507c', '#ec8fb6'],
+    mint: ['92 196 161', '#9fe0c7', '#23865f', '#5cc4a1'],
+    night: ['142 152 245', '#bfc2fa', '#5055b8', '#8e98f5'],
+    lilac: ['169 148 240', '#cbc2ff', '#6a5ac4', '#a994f0'],
+  }[str('pal', '') === 'hanaki' ? 'lilac' : str('pal', '')];
+  if (PAL) {
+    R.setProperty('--pal-rgb', PAL[0]);
+    R.setProperty('--pal-ink', light ? PAL[2] : PAL[1]);
+  }
+  const th = _hex('theme_color') || (PAL ? PAL[3] : '');
+  if (th) {
+    R.setProperty('--th', th);
+    R.setProperty('--th-rgb', _rgb(th).join(' '));
+    B.add('has-th');
+  }
+  const cbg = _hex('card_bg');
+  if (cbg) {
+    R.setProperty('--cbg', cbg);
+    R.setProperty('--cbg-rgb', _rgb(cbg).join(' '));
+    B.add('has-cbg');
+    if (lightRaw == null) B.add(_lum(cbg) >= 150 ? 'cbg-light' : 'cbg-dark');
+  }
+  const bdc = _hex('border_color');
+  if (bdc) {
+    R.setProperty('--bdc', bdc);
+    R.setProperty('--bdc-rgb', _rgb(bdc).join(' '));
+    B.add('has-bdc');
+  }
+  // 简约清新家族的深浅表面判定：显式 light 优先，其次 card_bg 亮度，最后按样式默认
+  if (IS_CLEAN) {
+    const isLightClean = lightRaw === '1' ? true : lightRaw === '0' ? false : cbg ? _lum(cbg) >= 150 : ['breeze', 'cream', 'memo'].includes(THEME);
+    B.add(isLightClean ? 'is-light' : 'is-dark');
+  }
+}
 // 按 OBS 场景名换样式（2026-11-25）：场景名里写 [雾凇]（或 [rime]）这个浏览器源就换成雾凇，切到没写的场景换回网址里的样式。
 // 只在 OBS 里有效；scene=0 关掉
 if (window.obsstudio && str('scene', '1') !== '0') {
   const SCENE_STYLE = { 月见: 'moon', 雾凇: 'rime', 星扣: 'clip', 雾月: 'luna', 气泡: 'bubble', 票根: 'ticket',
+    晨雾: 'breeze', 奶泡: 'cream', 便签: 'memo', 简行: 'minimal', 自定义: 'custom',
     ...Object.fromEntries(Object.entries(OBS_EXT).filter(([, t]) => t.scene).map(([k, t]) => [t.scene, k])) };
   const base = str('style0', THEME);
   const want = name => {
@@ -447,9 +676,27 @@ if (window.obsstudio && str('scene', '1') !== '0') {
   try { window.obsstudio.getCurrentScene?.(s => apply(s?.name)); } catch {}
   addEventListener('obsSceneChanged', e => apply(e.detail?.name));
 }
-// 新样式（2026-11-21）：月见 moon、雾凇 rime、星扣 clip（雾月系，居中半透明）；气泡 bubble、票根 ticket（靠左卡片）
+// 样式类：月见 / 雾凇 / 星扣 / 气泡 / 票根 / 晨雾 / 奶泡 / 便签 / 简行 / 自定义
 const XW = XWS.includes(THEME) ? THEME : '';
 if (XW) B.add('theme-xw', 'xw-' + XW);
+if (IS_CLEAN) B.add('xw-clean');
+// 自由拼装 custom 参数
+if (THEME === 'custom') {
+  const pickVal = (k, allowed, def) => { const v = str(k, def); return allowed.includes(v) ? v : def; };
+  B.add(
+    'cm-' + pickVal('card_mode', ['none', 'solid', 'glass', 'grad'], 'glass'),
+    'cb-' + pickVal('border_style', ['none', 'solid', 'dashed', 'double', 'glow'], 'solid'),
+    'ca-' + pickVal('accent_pos', ['none', 'left', 'top', 'bottom', 'dot', 'quote'], 'left'),
+    'cn-' + pickVal('name_style', ['plain', 'pill', 'tag', 'underline'], 'plain'),
+    'cp-' + pickVal('av_pos', ['left', 'right', 'top'], 'left'),
+    'cpd-' + pickVal('pad', ['sm', 'md', 'lg'], 'md'),
+    'cs-' + pickVal('cshadow', ['0', '1', '2'], '1')
+  );
+  if (str('colon', '0') === '1') B.add('c-colon');
+  if (str('guard_tint', '1') === '0') B.add('c-noguard');
+  const ns = Math.max(65, Math.min(115, num('name_scale', 82)));
+  document.documentElement.style.setProperty('--name-scale', (ns / 100).toFixed(2));
+}
 // 2026-11-25：通用版去掉了主播专属的薄雾 / 留言本两个样式（旧网址自动当月见）；包里登记了的话在这里初始化（2026-11-26）
 EXT?.init?.();
 const PIN_CLIP = '<svg class="pin" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8.2" fill="#e9b949" stroke="#8a5a14" stroke-width="1.3"/><circle cx="10" cy="10" r="6" fill="#f3cd6a"/><rect x="5.2" y="8.9" width="9.6" height="2.2" rx="1" fill="#6b4512"/></svg>';
@@ -460,9 +707,15 @@ const XFLAKE = '<svg class="xflake" viewBox="0 0 24 24" stroke-linecap="round"><
 const XCLIP = PIN_CLIP.replace('class="pin"', 'class="xclip"');  // 主播的发夹圆扣
 const XMC = '<svg class="xmc" viewBox="0 0 100 100" fill="none" stroke="#fff" stroke-width=".8"><circle cx="50" cy="50" r="44"/><circle cx="50" cy="50" r="36" stroke-dasharray="1.5 3"/><g fill="#fff" stroke="none"><circle cx="50" cy="6" r="3"/><path d="M94 50a3 3 0 1 1-3-3 2.2 2.2 0 0 0 3 3Z"/><path d="M6 50a3 3 0 0 1 3-3v6a3 3 0 0 1-3-3Z"/></g><circle cx="50" cy="94" r="3"/><path d="M50 30v40M32.7 40l34.6 20M32.7 60l34.6-20" stroke-linecap="round"/><circle cx="50" cy="50" r="6"/></svg>';
 const medalOk = d => !!d.medal && opt.medal !== '0' && !(opt.medal === 'own' && realRoom && d.medal_room && d.medal_room !== realRoom);
-// 新样式的一条弹幕：头像、粉丝牌、名字、身份都跟着设置里的开关走（noav / medal / nonames / norank / noframe）
+// 新样式的一条弹幕：头像、粉丝牌、名字、身份都跟着设置里的开关走（noav / medal / nonames / norank / noframe / nobadge）
 function xwDm(d, txt) {
   const mo = medalOk(d), rank = d.guard ? `<span class="rank">${GN[d.guard]}</span>` : '', nm = `<span class="name">${esc(d.name)}</span>${wealth(d)}`;
+  if (IS_CLEAN) {
+    const g = GN[d.guard] ? Number(d.guard) : 0;
+    const frame = g ? `<img class="avatar-frame" src="art/frame${g}-v2.png?v=3" alt="" onerror="this.parentElement.classList.remove('has-art');this.remove()">` : '';
+    const head = `<div class="xn">${g ? gtag(g) : ''}${nm}${mo ? medal(d) : ''}${rank}</div>`;
+    return `<span class="cav${g ? ' tier' + g + ' has-art' : ''}">${avatar(d.face, d.name)}${frame}</span><div class="body">${head}<span class="txt">${txt}</span></div>`;
+  }
   if (XW === 'bubble' || XW === 'ticket') {
     const head = `<div class="xn">${nm}${mo ? medal(d) : ''}${rank}</div>`;
     return `<span class="${XW === 'bubble' ? 'bav' : 'tav'}">${avatar(d.face, d.name)}</span><div class="body">${head}<span class="txt">${txt}</span></div>`;
@@ -514,12 +767,16 @@ if (num('anim_ms', 0) > 0) { B.add('hasms'); document.documentElement.style.setP
 document.documentElement.style.setProperty('--bg-alpha', opt.bg / 100);
 document.documentElement.style.setProperty('--avatar-size', Math.max(24, Math.min(72, num('avatar_size', 46))) + 'px');
 document.documentElement.style.setProperty('--gap', Math.max(0, Math.min(30, num('gap', 10))) + 'px');
-document.documentElement.style.setProperty('--radius', Math.max(0, Math.min(30, num('radius', 12))) + 'px');
+const userRad = P.has('radius') ? Math.max(0, Math.min(30, num('radius', 12))) : P.get('square') === '1' ? 6 : null;
+document.documentElement.style.setProperty('--radius', (userRad ?? 12) + 'px');
+if (userRad != null) document.documentElement.style.setProperty('--radius-user', userRad + 'px');
 const switches = { bubble: 'no-bubble', border: 'no-border', shadow: 'no-shadow', frame: 'noframe', badge: 'nobadge', rank: 'norank', names: 'nonames', sc_bg: 'no-sc-bg' };
 for (const [key, cls] of Object.entries(switches)) if (str(key, key === 'shadow' ? '0' : '1') === '0') B.add(cls);
 if (opt.bg === 0) B.add('no-bubble');
 if (str('layout', 'stacked') === 'inline') B.add('inline');
-if (str('width', 'full') === 'fit') B.add('fitwidth');
+const wParam = str('width', '');
+if (wParam === 'fit') B.add('fitwidth', 'w-fit');
+else if (wParam === 'full') B.add('w-full');
 
 // ---------- 文字：字体、粗细、行距、颜色、描边、阴影 ----------
 // font=hei      字体：yahei 雅黑 / hei 黑体 / round 圆体 / kai 楷体 / song 宋体，不写 = 默认
@@ -539,7 +796,7 @@ if (str('width', 'full') === 'fit') B.add('fitwidth');
     notosans: '"XW 思源黑体", "Microsoft YaHei", sans-serif', notoserif: '"XW 思源宋体", "SimSun", serif',
     mashan: '"XW 马善政", "KaiTi", serif', longcang: '"XW 龙藏体", "KaiTi", serif' };
   const R = document.documentElement.style;
-  const hex = k => { const v = str(k, '').replace(/^#/, ''); return /^[0-9a-f]{6}$/i.test(v) ? '#' + v : ''; };
+  const hex = _hex;
   if (FONTS[str('font', '')]) R.setProperty('--ff', FONTS[str('font', '')]);
   const fw = num('fw', 0); if (fw >= 100 && fw <= 900) R.setProperty('--fw', fw);
   const lh = num('lh', 0); if (lh >= 1 && lh <= 3) R.setProperty('--lh', lh);
@@ -555,7 +812,8 @@ if (str('width', 'full') === 'fit') B.add('fitwidth');
     if (x) { R.setProperty('--ct' + g, x); B.add('ct' + g); }
   }
   const sw = Math.max(0, Math.min(4, num('stroke', 1))), gl = Math.max(0, Math.min(24, num('glow', 4)));
-  const scol = hex('stroke_color') || (light || (tc && parseInt(tc.slice(1), 16) < 0x666666) ? '#ffffff' : '#000000');
+  const isLightSurf = light || B.contains('is-light') || ((THEME === 'bubble' || THEME === 'ticket') && !B.contains('tone-dark') && !B.contains('cbg-dark'));
+  const scol = hex('stroke_color') || (isLightSurf || (tc && _lum(tc) < 110) ? '#ffffff' : '#000000');
   const gcol = hex('glow_color') || scol;
   const parts = [];
   if (sw) {
@@ -563,19 +821,20 @@ if (str('width', 'full') === 'fit') B.add('fitwidth');
     for (let a = 0; a < n; a++) { const r = a * 2 * Math.PI / n; parts.push(`${(Math.cos(r) * sw).toFixed(2)}px ${(Math.sin(r) * sw).toFixed(2)}px 0 ${scol}`); }
   }
   if (gl) parts.push(`0 0 ${gl}px ${gcol}`, `0 ${Math.max(1, gl / 4).toFixed(1)}px ${(gl / 2).toFixed(1)}px ${gcol}`);
-  // 2026-11-25 用户：气泡、票根、礼物卡这些浅色底上的深色字，以前也描黑边，糊成一团看不清。
-  // 没自己选描边颜色时，浅色卡片里的字改描白边、阴影也用白的
+  // 2026-11-25 用户：气泡、票根、浅色卡片里的深色字，没自己选描边颜色时改描白边
   if (sw || gl) {
     const cs = hex('stroke_color') || '#ffffff', cg = hex('glow_color') || cs, card = [];
     if (sw) for (let a = 0; a < 8; a++) { const r = a * Math.PI / 4, w = Math.min(sw, 1.5); card.push(`${(Math.cos(r) * w).toFixed(2)}px ${(Math.sin(r) * w).toFixed(2)}px 0 ${cs}`); }
     if (gl) card.push(`0 0 ${Math.min(gl, 8)}px ${cg}`);
     R.setProperty('--ts-card', card.join(', '));
   }
-  if (parts.length) {
+  const userTextFx = ['stroke', 'glow', 'stroke_color', 'glow_color'].some(k => P.has(k));
+  if (parts.length || (userTextFx && (XW || LUNA))) {
     // 主播专属风格、新样式、雾月自己画外圈；在设置里改过描边 / 阴影才用设置的
-    const own = !!EXT?.ownStroke || ((XW || LUNA) && !['stroke', 'glow', 'stroke_color', 'glow_color'].some(k => P.has(k)));
+    const own = !!EXT?.ownStroke || ((XW || LUNA) && !userTextFx);
     if (!own) B.add('ts');
-    R.setProperty('--ts', parts.join(', '));
+    R.setProperty('--ts', parts.length ? parts.join(', ') : 'none');
+    if (!parts.length) R.setProperty('--ts-card', 'none');
     const f = [];
     if (sw) f.push(`drop-shadow(0 0 ${(sw * .6).toFixed(2)}px ${scol})`, `drop-shadow(0 0 ${(sw * .6).toFixed(2)}px ${scol})`);
     if (gl) f.push(`drop-shadow(0 0 ${(gl / 2).toFixed(1)}px ${gcol})`);
