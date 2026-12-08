@@ -49,6 +49,7 @@ import live_extras
 import voice_train
 import sys_tts
 import edge_tts_client
+import interact
 import secrets
 from ai_voice import AIVoice, Busy as VoiceBusy, VoiceError
 from breaker import Breaker
@@ -711,6 +712,18 @@ class Hub:
         self.bus = Bus()
         self.bus.on('dm', self.on_dm_request)
         self.bus.on('*', self.on_face)
+        # 0.9.25 直播间互动套件（抽奖 / 投票 / OBS 目标条 / 高能切片打点）
+        self.interact = interact.InteractSuite(
+            os.path.join(DIR, 'data', f'interact-{state.room_id}.json') if persist else None,
+            write_json,
+            lambda: self.state,
+            self.emit_admin,
+        )
+        self.bus.on('dm', self.interact.on_dm)
+        self.bus.on('gift', lambda _it: self.interact.on_metric_event('gift'))
+        self.bus.on('sc', lambda _it: self.interact.on_metric_event('sc'))
+        self.bus.on('guard', lambda _it: self.interact.on_metric_event('guard'))
+        self.bus.on('enter', lambda it: self.interact.on_metric_event('follow') if it.get('kind') == 'follow' else None)
         # 身份标签（2026-11-26）：自带标签改名字 / 颜色、自己的标签、手动标的机器人
         self.tags = tag_store.Tags(os.path.join(DIR, 'data', 'tags.json') if persist else None, write_json)
         state.manual_bots = list(self.tags.bots)
@@ -1030,6 +1043,8 @@ class Hub:
                 summary = s.archive_pending = copy.deepcopy(summary)
                 s.dirty = True
         dm_count = summary.get('dm_log_count')
+        if self.interact.clips_snapshot():
+            summary['clips'] = self.interact.clips_snapshot()
         self.dmlog.copy_to(self.history.dm_file(summary['id']), summary['end'], dm_count)
         self.history.save(summary)
         s.settled_dm_count = dm_count
@@ -1113,6 +1128,7 @@ class Hub:
             raise OSError('旧分段弹幕未写入磁盘')
         old = {key: getattr(s, key) for key in s.KEYS}
         s.reset()
+        self.interact.on_session_reset()
         if reason == '自动结算':
             # 下播期间送的礼物、开的舰长留到这一场，标着「下播」（2026-11-18 用户要求；钱不算进这一场的流水）
             # 2026-11-25 用户：已经点了「感谢」的就不带过来了（下播期间页里照样查得到），以前会一场一场一直带着
@@ -3614,6 +3630,7 @@ async def main():
                 snap['announce'] = hub.announcer.cfg  # 定时公告播报（2026-11-29 阶段 3）
                 snap['update'] = new_release[0]  # GitHub 上有新版本时：{'v', 'url', 'name', 'body'}，没有就是 None
                 snap['open_live'] = open_live_view()
+                snap['interact'] = hub.interact.view()
                 snap['songbook'] = hub.songbook_list()
                 snap['library'] = hub.library_list()
             snap['emots'] = {**hub.emots, **h.emots, **hub.custom_emots.as_map()}
@@ -3690,6 +3707,16 @@ async def main():
                             continue
                         if cmd == 'open_live_set':  # B 站直播开放平台（身份码）配置
                             ok, msg = set_open_live(c)
+                            await ws.send_json({'type': 'result', 'data': {**operation_info(c), 'ok': ok, 'msg': msg}})
+                            continue
+                        if cmd in ('raffle_cmd', 'poll_cmd', 'goal_cmd', 'clip_cmd'):  # 0.9.25 直播间实用互动套件
+                            fn = {
+                                'raffle_cmd': hub.interact.raffle_cmd,
+                                'poll_cmd': hub.interact.poll_cmd,
+                                'goal_cmd': hub.interact.goal_cmd,
+                                'clip_cmd': hub.interact.clip_cmd,
+                            }[cmd]
+                            ok, msg = fn(c)
                             await ws.send_json({'type': 'result', 'data': {**operation_info(c), 'ok': ok, 'msg': msg}})
                             continue
                         if cmd in ('tags_set', 'tag_user'):  # 身份标签（2026-11-26）
@@ -4830,6 +4857,10 @@ async def main():
         return web.json_response({'name': name, 'artist': row.get('artist', ''), 'lyrics': str(row.get('lyrics') or '')[:20000]},
                                  headers={'Cache-Control': 'no-store'})
 
+    async def goal_now(request):
+        """OBS 目标进度条源（0.9.25）：供 /obs-goal 透明浏览器源轮询当前目标与进度。"""
+        return web.json_response(hub.interact.goal_view(), headers={'Cache-Control': 'no-store'})
+
     async def set_main_room(plat, room, sure=True):
         """设置 → 直播间 / 第一次打开的卡片：存进 config.json，然后重启连过去（2026-11-26）。
         B 站第一次（sure=False）先只回主播名和直播间标题让人确认，免得把 UID 当成房间号填进去"""
@@ -5443,6 +5474,8 @@ async def main():
     app.router.add_get('/obs-music', page('obs-music'))
     app.router.add_get('/obs-lyrics', page('obs-lyrics'))  # OBS 歌词源（2026-11-26）
     app.router.add_get('/api/lyrics/now', lyrics_now)
+    app.router.add_get('/obs-goal', page('obs-goal'))      # OBS 目标进度条源（0.9.25）
+    app.router.add_get('/api/goal', goal_now)
     if GEQU_DIR:
         app.router.add_get('/gequ.html', gequ)
         app.router.add_get('/gequ.json', gequ)

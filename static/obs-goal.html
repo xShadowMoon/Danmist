@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="/art/icon-32.png" sizes="32x32"><link rel="icon" href="/art/icon-64.png" sizes="64x64">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>雾幕 · OBS 目标进度条</title>
+<link rel="stylesheet" href="static/fonts/fonts.css">
+<style>
+:root {
+  --ac: #4a8cc4;
+  --ac-rgb: 74, 140, 196;
+  --scale: 1;
+}
+html, body {
+  margin: 0;
+  padding: 0;
+  background: transparent !important;
+  overflow: hidden;
+  font-family: "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+body {
+  padding: 10px 12px;
+  box-sizing: border-box;
+}
+.card {
+  width: 100%;
+  box-sizing: border-box;
+  border-radius: 16px;
+  padding: calc(12px * var(--scale)) calc(16px * var(--scale));
+  transform-origin: top left;
+  transition: opacity .35s ease, transform .35s ease;
+}
+.card.hide { opacity: 0; transform: translateY(-6px); pointer-events: none; }
+.head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: calc(8px * var(--scale));
+}
+.ttl {
+  font-size: calc(16px * var(--scale));
+  font-weight: 700;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nums {
+  font-size: calc(14px * var(--scale));
+  font-weight: 700;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.nums small { font-weight: 500; opacity: .78; margin-left: 4px; }
+.track {
+  position: relative;
+  height: calc(18px * var(--scale));
+  border-radius: 999px;
+  overflow: hidden;
+}
+.fill {
+  position: relative;
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  transition: width .55s cubic-bezier(.22, 1, .36, 1);
+  overflow: hidden;
+}
+.fill::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 25%, rgba(255,255,255,.35) 50%, transparent 75%);
+  transform: translateX(-100%);
+  animation: shimmer 3.2s infinite;
+}
+@keyframes shimmer {
+  0% { transform: translateX(-100%); }
+  45%, 100% { transform: translateX(120%); }
+}
+.pct {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: calc(11.5px * var(--scale));
+  font-weight: 700;
+  letter-spacing: .02em;
+  text-shadow: 0 1px 3px rgba(0,0,0,.45);
+  color: #fff;
+  pointer-events: none;
+}
+.badge {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: calc(11px * var(--scale));
+  font-weight: 700;
+  background: rgba(255, 214, 102, .92);
+  color: #4a2d00;
+  vertical-align: 1px;
+}
+
+/* 风格 1：磨砂雾蓝 frost */
+.st-frost {
+  background: rgba(18, 25, 36, .74);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, .18);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .28);
+  color: #f4f8fc;
+}
+.st-frost .track { background: rgba(255, 255, 255, .15); }
+.st-frost .fill { background: linear-gradient(90deg, rgba(var(--ac-rgb), .88), var(--ac)); box-shadow: 0 0 12px rgba(var(--ac-rgb), .55); }
+.st-frost.done { border-color: rgba(255, 214, 102, .75); box-shadow: 0 0 22px rgba(255, 214, 102, .35); }
+
+/* 风格 2：霓虹流光 neon */
+.st-neon {
+  background: rgba(11, 13, 22, .86);
+  border: 1.5px solid rgba(var(--ac-rgb), .78);
+  box-shadow: 0 0 18px rgba(var(--ac-rgb), .38), inset 0 0 16px rgba(var(--ac-rgb), .12);
+  color: #ffffff;
+}
+.st-neon .ttl { text-shadow: 0 0 10px rgba(var(--ac-rgb), .75); }
+.st-neon .track { background: rgba(255, 255, 255, .1); box-shadow: inset 0 0 6px rgba(0,0,0,.5); }
+.st-neon .fill { background: linear-gradient(90deg, var(--ac), color-mix(in srgb, var(--ac) 60%, #ffffff)); box-shadow: 0 0 16px rgba(var(--ac-rgb), .9); }
+.st-neon.done { border-color: #ffd666; box-shadow: 0 0 26px rgba(255, 214, 102, .55); }
+
+/* 风格 3：极简纯条 minimal */
+.st-minimal {
+  background: transparent;
+  padding: calc(6px * var(--scale)) calc(8px * var(--scale));
+  color: #ffffff;
+}
+.st-minimal .ttl, .st-minimal .nums {
+  paint-order: stroke fill;
+  -webkit-text-stroke: 3px rgba(14, 18, 28, .85);
+  text-shadow: 0 2px 6px rgba(0, 0, 0, .55);
+}
+.st-minimal .track { background: rgba(14, 18, 28, .62); border: 1px solid rgba(255,255,255,.22); height: calc(14px * var(--scale)); }
+.st-minimal .fill { background: var(--ac); }
+
+/* 风格 4：糖果胶囊 candy */
+.st-candy {
+  background: rgba(255, 252, 250, .93);
+  border: 2px solid color-mix(in srgb, var(--ac) 48%, #ffffff);
+  box-shadow: 0 8px 20px rgba(var(--ac-rgb), .22);
+  border-radius: 22px;
+  color: #2b3445;
+}
+.st-candy .track { background: color-mix(in srgb, var(--ac) 16%, #eef2f7); height: calc(20px * var(--scale)); }
+.st-candy .fill { background: linear-gradient(90deg, color-mix(in srgb, var(--ac) 85%, #ff9eb5), var(--ac)); }
+.st-candy.done { border-color: #f4b740; }
+</style>
+</head>
+<body>
+<div class="card st-frost" id="card">
+  <div class="head">
+    <div class="ttl" id="ttl">目标加载中…</div>
+    <div class="nums" id="nums">0 / 10</div>
+  </div>
+  <div class="track">
+    <div class="fill" id="fill"></div>
+    <div class="pct" id="pct">0%</div>
+  </div>
+</div>
+<script>
+const P = new URLSearchParams(location.search);
+const str = (k, d = '') => P.has(k) ? P.get(k) : d;
+const num = (k, d) => { const v = Number(P.get(k)); return P.has(k) && Number.isFinite(v) ? v : d; };
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const $ = id => document.getElementById(id);
+const R = document.documentElement.style;
+const scale = Math.max(0.6, Math.min(2.2, num('scale', 1)));
+R.setProperty('--scale', scale);
+
+function hexToRgb(hex) {
+  const m = String(hex || '').trim().replace(/^#/, '').match(/^([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
+  if (!m) return null;
+  return `${parseInt(m[1], 16)}, ${parseInt(m[2], 16)}, ${parseInt(m[3], 16)}`;
+}
+
+const STYLES = ['frost', 'neon', 'minimal', 'candy'];
+const overrideStyle = STYLES.includes(str('style')) ? str('style') : '';
+const overrideColor = str('color') ? ('#' + str('color').replace(/^#/, '')) : '';
+
+function render(g) {
+  if (!g || typeof g !== 'object') return;
+  const card = $('card');
+  const style = overrideStyle || (STYLES.includes(g.style) ? g.style : 'frost');
+  const color = (/^#[0-9a-f]{6}$/i.test(overrideColor) ? overrideColor : (/^#[0-9a-f]{6}$/i.test(g.color || '') ? g.color : '#4a8cc4'));
+  R.setProperty('--ac', color);
+  const rgb = hexToRgb(color);
+  if (rgb) R.setProperty('--ac-rgb', rgb);
+
+  card.className = `card st-${style}${g.done ? ' done' : ''}${g.show === false ? ' hide' : ''}`;
+  const pct = Math.max(0, Math.min(100, Number(g.pct) || 0));
+  const unit = g.unit ? esc(g.unit) : '';
+  $('ttl').innerHTML = esc(g.title || '直播间目标') + (g.done ? '<span class="badge">🎉 已达成</span>' : '');
+  $('nums').innerHTML = `${esc(g.current)} / ${esc(g.target)}${unit ? `<small>${unit}</small>` : ''}`;
+  $('fill').style.width = pct + '%';
+  $('pct').textContent = `${pct.toFixed(pct % 1 === 0 ? 0 : 1)}%`;
+}
+
+function userCss(css) {
+  let el = document.getElementById('usercss');
+  if (!el) { el = document.createElement('style'); el.id = 'usercss'; document.head.appendChild(el); }
+  el.textContent = css || '';
+}
+const cssApi = location.pathname.replace(/[^/]*$/, '') + 'api/obs_css' + (P.get('key') ? '?key=' + encodeURIComponent(P.get('key')) : '');
+const loadCss = () => fetch(cssApi, { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(j => j && userCss(j.css)).catch(() => {});
+loadCss();
+
+async function poll() {
+  try {
+    const r = await fetch('api/goal', { cache: 'no-store' });
+    if (r.ok) render(await r.json());
+  } catch {}
+}
+
+if (['1', 'static'].includes(str('demo'))) {
+  const cur = num('current', 7), tgt = Math.max(1, num('target', 10));
+  render({
+    title: str('title', '今日大航海目标'),
+    current: cur,
+    target: tgt,
+    unit: str('unit', '艘'),
+    pct: Math.min(100, Math.round(cur / tgt * 1000) / 10),
+    done: cur >= tgt,
+    style: overrideStyle || 'frost',
+    color: overrideColor || '#4a8cc4',
+    show: true,
+  });
+} else {
+  poll();
+  setInterval(poll, 2000);
+  setInterval(loadCss, 15000);
+}
+</script>
+</body>
+</html>

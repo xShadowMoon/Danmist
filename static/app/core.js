@@ -29,7 +29,7 @@ const DEF = {
   dmFilter: 'all', dmMedalMin: 10, hlWords: '主播 点歌',
   dm: { gap: 0, name: 12, bg: 'none', font: '', color: '', avatar: true, medal: true, simple: false, time: true, bold: false, inline: false, guardBg: true, note: true, hoverPause: true, anim: 'in', animMs: 600 },
   sc: { size: 14.5, read: 'dim', avatar: true, bar: true, unreadTop: false, autoRead: false, min: 0 },
-  accent: '', bgAlpha: 85, fs: { sc: 100, gift: 100, enter: 100, users: 100, req: 100 }, topHide: [], topPin: ['obsbtn', 'ttsbtn', 'themebtn'],
+  accent: '', bgAlpha: 85, fs: { sc: 100, gift: 100, enter: 100, users: 100, req: 100 }, topHide: [], topPin: ['interactbtn', 'obsbtn', 'ttsbtn', 'themebtn'],
   layout: clone(DEF_LAYOUT),
   tts: { on: false, voice: '', aiScope: 'thanks', volume: 1, rate: 1.15, pitch: 1,
     dm: true, sc: true, gift: true, giftMin: 1, guard: true, enter: false, enterGuardOnly: true, follow: false,
@@ -278,7 +278,7 @@ $('dmreset').onclick = () => { cfg.dm = clone(DEF.dm); cfg.sc = clone(DEF.sc); c
 // page：打开哪一页（各栏齿轮传自己的名字，比如 dm、sc）；不传就停在上次那页
 const SET_ALIAS = { acct: 'room', enter: 'view', users: 'view', bot: 'reply' };
 const openSettings = page => {
-  ['card', 'hist', 'obsbox', 'guardsbox', 'laydlg', 'guide'].forEach(id => $(id)?.classList.remove('open'));
+  ['card', 'hist', 'obsbox', 'guardsbox', 'laydlg', 'guide', 'interactbox'].forEach(id => $(id)?.classList.remove('open'));
   fillSettings(); fillVoices();
   if (typeof page === 'string') {
     const mapped = SET_ALIAS[page] || page;
@@ -297,7 +297,7 @@ const openSettings = page => {
   }
   $('settings').classList.add('open'); $('mask').classList.add('show', 'clear');
 };  // 调设置时不压暗页面，改了马上看得到
-const closeAll = () => { ['settings', 'card', 'hist', 'obsbox', 'guardsbox', 'laydlg', 'guide'].forEach(id => $(id)?.classList.remove('open')); $('layoutbtn').classList.remove('on'); $('mask').classList.remove('show', 'clear'); if ($('obsframe').src) $('obsframe').removeAttribute('src'); if ($('guardsframe')?.src) $('guardsframe').removeAttribute('src'); };
+const closeAll = () => { ['settings', 'card', 'hist', 'obsbox', 'guardsbox', 'laydlg', 'guide', 'interactbox'].forEach(id => $(id)?.classList.remove('open')); $('layoutbtn').classList.remove('on'); $('mask').classList.remove('show', 'clear'); if ($('obsframe').src) $('obsframe').removeAttribute('src'); if ($('guardsframe')?.src) $('guardsframe').removeAttribute('src'); };
 $('setbtn').onclick = () => openSettings();
 $('stabs').onclick = e => {
   const b = e.target.closest('[data-st]');
@@ -371,9 +371,9 @@ function applyTheme() {
 darkMQ.addEventListener?.('change', () => { if (cfg.theme === 'auto') applyTheme(); });
 $('themebtn').onclick = () => { cfg.theme = effTheme() === 'dark' ? 'light' : 'dark'; saveCfg(); applyTheme(); };
 // 顶栏按钮：勾上的带字放在外面（默认 OBS、朗读、深浅色），没勾的都在「更多」里；外面放不下的也收进「更多」
-const TOP_BTNS = [['librarybtn', '曲库'], ['preflightbtn', '自检'], ['histbtn', '历史'], ['guardsbtn', '大航海'], ['obsbtn', 'OBS'], ['layoutbtn', '布局'], ['compactbtn', '紧凑'],
+const TOP_BTNS = [['librarybtn', '曲库'], ['preflightbtn', '自检'], ['histbtn', '历史'], ['guardsbtn', '大航海'], ['interactbtn', '互动'], ['obsbtn', 'OBS'], ['layoutbtn', '布局'], ['compactbtn', '紧凑'],
   ['themebtn', '深浅色'], ['ttsbtn', '朗读'], ['copylink', '复制链接'], ['viewbtn', '普通视角'], ['newsbtn', '公告']];
-const topPinned = () => Array.isArray(cfg.topPin) ? cfg.topPin : ['obsbtn', 'ttsbtn', 'themebtn'];
+const topPinned = () => Array.isArray(cfg.topPin) ? cfg.topPin : ['interactbtn', 'obsbtn', 'ttsbtn', 'themebtn'];
 function applyTopHide() {
   const pin = topPinned();
   const box = $('topbtns');

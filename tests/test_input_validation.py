@@ -40,6 +40,8 @@ BAD_COMMANDS = {
     'plat_show': {'plat': 'douyu', 'room': '1', 'show': True},
     'tags_set': {'custom': [{'id': 'x', 'name': 'a'}]}, 'tag_user': {'uid': 'abc'}, 'room_set': {'plat': 'x', 'room': 1},
     'emots_set': {'items': 'x'}, 'announce_set': {'on': True, 'lines': []}, 'open_live_set': {'app_id': 'bad'},
+    'raffle_cmd': {'action': 'bad'}, 'poll_cmd': {'action': 'start', 'options': ['只有一个']},
+    'goal_cmd': {'action': 'set', 'metric': 'bad'}, 'clip_cmd': {'action': 'config', 'auto_threshold': 1},
 }
 
 

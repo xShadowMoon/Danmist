@@ -258,6 +258,7 @@ function renderHistDetail(d) {
   const gmax = Math.max(...(d.gift_stats || []).map(g => g.yuan), 1);
   // 分类在左边，点哪类看哪类（记住上次看的那一类）；手机上分类排在顶上
   const tabs = [['sum', 'grid', '概览', ''], ['rank', 'trophy', '送礼榜', ''], ['sc', 'p-sc', 'SC', d.sc_count || ''], ['gift', 'p-gift', '礼物', ''], ['guard', 'anchor', '上舰', d.guard_count || '']];
+  if (d.clips?.length) tabs.push(['clips', 'sparkle', '切片', d.clips.length]);
   if (d.has_dm) tabs.push(['dm', 'p-dm', '弹幕', num(d.dm_total)]);
   if (!tabs.some(t => t[0] === H.tab)) H.tab = 'sum';
   $('hbody').innerHTML = `<div class="hd">
@@ -277,12 +278,13 @@ function renderHistDetail(d) {
       <div class="hbox"><h4>${icon('anchor')} 上舰<a data-go="guard">全部</a></h4>${(d.guards || []).length ? d.guards.slice(0, 4).map(g => guardRow(g, 0, 0, true)).join('') : '<div class="empty sm">这场没有人上舰</div>'}</div>
       <div class="hbox"><h4>${icon('p-sc')} SC<a data-go="sc">全部</a></h4>${(d.scs || []).length ? d.scs.slice().sort((a, b) => (b.price || 0) - (a.price || 0)).slice(0, 3).map(s => `<div class="row"><span class="n">${esc(s.name)}</span><span style="flex:1;margin:0 8px;color:var(--ink2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(s.text || '')}</span><span class="r money">${yuan(s.price || 0)}</span></div>`).join('') : '<div class="empty sm">这场没有 SC</div>'}</div>
     </div>
-    ${H.admin ? `<div style="margin-top:16px;display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">${histPrev(d) ? `<button class="btn sm" id="hmerge" title="被断流、重开切成两场时用：跟时间上前一场（${esc(fmtMd(histPrev(d).start))}）合成一场，数字、送礼榜、弹幕都加在一起">跟前一场合成一场</button>` : ''}<button class="btn sm danger" id="hdel">删除这场记录</button></div>` : ''}
+    ${H.admin ? `<div style="margin-top:16px;display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap"><button class="btn sm go" id="hreport" title="一键生成高清下播战报卡片 PNG">生成战报图</button>${histPrev(d) ? `<button class="btn sm" id="hmerge" title="被断流、重开切成两场时用：跟时间上前一场（${esc(fmtMd(histPrev(d).start))}）合成一场，数字、送礼榜、弹幕都加在一起">跟前一场合成一场</button>` : ''}<button class="btn sm danger" id="hdel">删除这场记录</button></div>` : ''}
     </div>
     <div class="hp" data-hp="rank" title="礼物 + SC + 上舰"><div class="lst">${(d.rank || []).length ? d.rank.map(rankRow).join('') : '<div class="empty">无</div>'}</div></div>
     <div class="hp" data-hp="sc"><div class="lst">${(d.scs || []).length ? d.scs.slice().reverse().map(s => scHtml(s)).join('') : '<div class="empty">无</div>'}</div></div>
     <div class="hp" data-hp="gift"><div class="lst">${(d.gift_stats || []).length ? d.gift_stats.map(g => `<div class="row"><span class="n" style="width:42%">${esc(g.name)}</span><span style="color:var(--ink3)">× ${num(g.num)}</span><span style="flex:1;margin:0 8px" class="bar"><span style="display:block;height:6px;border-radius:3px;background:var(--money-ink);opacity:.7;width:${Math.max(2, g.yuan / gmax * 100)}%"></span></span><span class="r money">${yuan(g.yuan)}</span></div>`).join('') : '<div class="empty">无</div>'}</div></div>
     <div class="hp" data-hp="guard"><div class="lst">${(d.guards || []).length ? d.guards.map(g => guardRow(g, 0, 0, true)).join('') : '<div class="empty">无</div>'}</div></div>
+    ${d.clips?.length ? `<div class="hp" data-hp="clips"><div class="chips" style="margin:0 0 10px"><button class="btn sm" id="hclcopy">复制时间轴</button></div><div class="lst">${d.clips.map(c => `<div class="ixclip"><span class="ixcl-off">${esc(c.offset || '00:00:00')}</span><span class="ixcl-tag${c.auto ? ' auto' : ''}">${esc(c.label || '高能')}</span><div class="ixcl-body"><div class="ixcl-note">${esc(c.note || '')}<small> · ${hhmm(c.t)}</small></div>${c.sample ? `<div class="ixcl-smp">${esc(c.sample)}</div>` : ''}</div></div>`).join('')}</div></div>` : ''}
     ${d.has_dm ? `<div class="hp hdm" data-hp="dm"><input id="hdmq" placeholder="搜名字或内容"><div class="lst" id="hdmlist"><div class="empty">加载中…</div></div></div>` : ''}
     </div></div>`;
   const showTab = k => { H.tab = k; $('hnav').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.hn === k)); $('hbody').querySelectorAll('.hp').forEach(x => x.classList.toggle('on', x.dataset.hp === k)); if (k === 'dm') { const l = $('hdmlist'); if (l) l.scrollTop = l.scrollHeight; } };
@@ -290,7 +292,12 @@ function renderHistDetail(d) {
   $('hbody').querySelectorAll('.hbox [data-go]').forEach(a => a.onclick = () => showTab(a.dataset.go));
   showTab(H.tab);
   if (d.has_dm) histDm(d.id, '');
+  if ($('hclcopy')) $('hclcopy').onclick = () => {
+    const txt = typeof ixClipsToText === 'function' ? ixClipsToText(d.clips) : '';
+    if (txt) navigator.clipboard?.writeText(txt).then(() => note('已复制该场切片时间轴', true)).catch(() => note('复制失败', false));
+  };
   if (H.admin) {
+    if ($('hreport')) $('hreport').onclick = () => { if (typeof openReportCard === 'function') openReportCard(d); };
     let arm = 0, armM = 0;
     const mb = $('hmerge');
     if (mb) mb.onclick = () => {  // 两场合成一场（2026-11-28）

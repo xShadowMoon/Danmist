@@ -64,6 +64,7 @@
     <button class="btn admin-only" id="preflightbtn" title="开播自检：连接、登录、保存、备份、歌单、上屏"><i class="ic" data-ic="check"></i><span class="lbl"> 自检</span></button>
     <button class="btn" id="histbtn" title="历史场次"><i class="ic" data-ic="history"></i><span class="lbl"> 历史</span></button>
     <button class="btn admin-only" id="guardsbtn" title="大航海月度统计与 CSV 导出"><i class="ic" data-ic="anchor"></i><span class="lbl"> 大航海</span></button>
+    <button class="btn admin-only" id="interactbtn" title="互动工具箱：弹幕抽奖、弹幕投票、OBS 目标进度条、高能打点、下播战报"><i class="ic" data-ic="sparkle"></i><span class="lbl"> 互动</span></button>
     <button class="btn" id="obsbtn" title="OBS 弹幕"><i class="ic" data-ic="video"></i><span class="lbl"> OBS 弹幕</span></button>
     <i class="tsep"></i>
     <button class="btn" id="layoutbtn" title="布局"><i class="ic" data-ic="grid"></i><span class="lbl"> 布局</span></button>
@@ -697,6 +698,147 @@ type 有：dm 弹幕、gift 礼物、sc 醒目留言、guard 上舰、enter 进�
   <div class="hbody" id="hbody"></div>
 </section>
 
+<section id="interactbox" class="admin-only">
+  <header>
+    <span class="ixhead-ttl"><i class="ic" data-ic="sparkle"></i> 互动工具箱</span>
+    <div class="ixtabs">
+      <button type="button" data-ixt="raffle" class="on">弹幕抽奖</button>
+      <button type="button" data-ixt="poll">弹幕投票</button>
+      <button type="button" data-ixt="goal">OBS 目标条</button>
+      <button type="button" data-ixt="clips">高能打点</button>
+      <button type="button" data-ixt="report">下播战报</button>
+    </div>
+    <button type="button" class="btn sm" id="interactclose">关闭</button>
+  </header>
+  <div class="ixbody">
+    <!-- 1. 弹幕抽奖 -->
+    <div class="ixpage on" data-ixp="raffle">
+      <div class="ixstat" id="ix-rf-stat"></div>
+      <div class="ixgrid">
+        <label class="ixf"><span>奖品名称</span><input type="text" id="ix-rf-title" maxlength="40" value="直播间抽奖" placeholder="例如：月卡 / 周边钥匙扣"></label>
+        <label class="ixf"><span>参与口令</span><input type="text" id="ix-rf-kw" maxlength="30" placeholder="留空 = 任意弹幕都可参与"></label>
+        <label class="ixf sm"><span>抽取人数</span><input type="number" id="ix-rf-cnt" min="1" max="50" value="1"></label>
+        <label class="ixf sm"><span>最低粉丝牌</span><input type="number" id="ix-rf-medal" min="0" max="40" value="0" title="0 表示不限粉丝牌等级"></label>
+      </div>
+      <div class="chips" style="margin:6px 0 10px">
+        <label class="chip"><input type="checkbox" id="ix-rf-exact"><span>精确口令</span></label>
+        <label class="chip"><input type="checkbox" id="ix-rf-guard"><span>仅大航海参与</span></label>
+        <label class="chip"><input type="checkbox" id="ix-rf-repeat"><span>允许重复中奖</span></label>
+      </div>
+      <div class="chips" style="margin-bottom:12px">
+        <button type="button" class="btn sm go" id="ix-rf-start">开始收集</button>
+        <button type="button" class="btn sm" id="ix-rf-stop">停止收集</button>
+        <button type="button" class="btn sm accent" id="ix-rf-draw">立即开奖</button>
+        <button type="button" class="btn sm" id="ix-rf-reset">重置</button>
+      </div>
+      <div class="ixcard ixwinbox" id="ix-rf-winners" hidden></div>
+      <div class="ixcard" id="ix-rf-pool"></div>
+      <div class="ixcard" id="ix-rf-hist"></div>
+    </div>
+
+    <!-- 2. 弹幕投票 -->
+    <div class="ixpage" data-ixp="poll">
+      <div class="ixstat" id="ix-pl-stat"></div>
+      <div class="ixgrid">
+        <label class="ixf" style="grid-column:1/-1"><span>投票主题</span><input type="text" id="ix-pl-title" maxlength="40" placeholder="例如：今晚玩什么游戏？"></label>
+        <label class="ixf" style="grid-column:1/-1"><span>投票选项（每行 1 个，2–6 个）</span><textarea id="ix-pl-opts" rows="4" placeholder="选项一&#10;选项二&#10;选项三"></textarea></label>
+        <label class="ixf sm"><span>倒计时</span><select id="ix-pl-dur"><option value="0">手动结束</option><option value="60">1 分钟</option><option value="180">3 分钟</option><option value="300">5 分钟</option><option value="600">10 分钟</option></select></label>
+        <label class="chip" style="align-self:end"><input type="checkbox" id="ix-pl-chg" checked><span>允许观众改票</span></label>
+      </div>
+      <div class="chips" style="margin:8px 0 12px">
+        <button type="button" class="btn sm go" id="ix-pl-start">发起投票</button>
+        <button type="button" class="btn sm" id="ix-pl-stop">提前结束</button>
+        <button type="button" class="btn sm" id="ix-pl-reset">清空</button>
+        <span style="flex:1"></span>
+        <button type="button" class="btn sm" data-ixpltpl="game">模板：玩啥</button>
+        <button type="button" class="btn sm" data-ixpltpl="song">模板：听歌</button>
+        <button type="button" class="btn sm" data-ixpltpl="stay">模板：加班吗</button>
+      </div>
+      <div class="ixcard" id="ix-pl-res"></div>
+    </div>
+
+    <!-- 3. OBS 目标进度条 -->
+    <div class="ixpage" data-ixp="goal">
+      <div class="ixglpv-wrap"><div class="ixglpv gx-frost" id="ix-gl-pv"></div></div>
+      <div class="ixgrid">
+        <label class="ixf"><span>目标标题</span><input type="text" id="ix-gl-title" maxlength="40" placeholder="例如：今日大航海目标"></label>
+        <label class="ixf"><span>自动追踪指标</span><select id="ix-gl-metric"><option value="guard">本场大航海（自动）</option><option value="yuan">本场总流水元（自动）</option><option value="dm">本场弹幕数（自动）</option><option value="follow">本场新增关注（自动）</option><option value="manual">自定义手动计数</option></select></label>
+        <label class="ixf sm"><span>目标值</span><input type="number" id="ix-gl-target" min="1" step="1" value="10"></label>
+        <label class="ixf sm"><span>单位</span><input type="text" id="ix-gl-unit" maxlength="10" value="艘" placeholder="艘 / 元 / 首"></label>
+        <label class="ixf sm"><span>OBS 样式</span><select id="ix-gl-style"><option value="frost">磨砂雾蓝</option><option value="neon">霓虹流光</option><option value="minimal">极简透明条</option><option value="candy">糖果胶囊</option></select></label>
+        <label class="ixf sm"><span>进度条主色</span><input type="color" id="ix-gl-color" value="#4a8cc4"></label>
+      </div>
+      <div class="chips" style="margin:8px 0 10px">
+        <label class="chip"><input type="checkbox" id="ix-gl-show" checked><span>在 OBS 画面显示</span></label>
+        <button type="button" class="btn sm go" id="ix-gl-save">保存并同步 OBS</button>
+      </div>
+      <div class="ixcard">
+        <div class="ixsub"><span>手动进度 / 基准微调</span><span style="font-size:11.5px;color:var(--ink3)">中途开软件或手动目标可用下方快速加减</span></div>
+        <div class="chips">
+          <button type="button" class="btn sm" data-ixglstep="-5">-5</button>
+          <button type="button" class="btn sm" data-ixglstep="-1">-1</button>
+          <button type="button" class="btn sm go" data-ixglstep="1">+1</button>
+          <button type="button" class="btn sm go" data-ixglstep="5">+5</button>
+          <button type="button" class="btn sm" data-ixglstep="10">+10</button>
+          <button type="button" class="btn sm" id="ix-gl-reset">清零微调</button>
+        </div>
+      </div>
+      <div class="ixcard">
+        <div class="ixsub"><span>OBS 浏览器源地址（建议宽 460 × 高 110）</span></div>
+        <div class="opt" style="gap:6px"><input type="text" id="ix-gl-url" readonly style="flex:1;min-width:0"><button type="button" class="btn sm go" id="ix-gl-copy">复制网址</button><a class="btn sm" href="obs-goal" target="_blank" rel="noopener">预览 ↗</a></div>
+      </div>
+    </div>
+
+    <!-- 4. 高能切片打点 -->
+    <div class="ixpage" data-ixp="clips">
+      <div class="ixcard">
+        <div class="ixsub"><b>一键记录高能瞬间</b><span style="font-size:12px;color:var(--ink3)">主界面任意时候按 <kbd>Alt+M</kbd> 也能盲按打点</span></div>
+        <div class="opt" style="gap:6px;margin:6px 0"><input type="text" id="ix-cl-note" maxlength="120" placeholder="可选备注（如：这里唱破音笑死 / 极限反杀）" style="flex:1;min-width:0"><button type="button" class="btn sm go" id="ix-cl-mark">立即打点</button></div>
+        <div class="chips">
+          <button type="button" class="btn sm" data-ixcltag="高能">🔥 高能</button>
+          <button type="button" class="btn sm" data-ixcltag="名场面">⭐ 名场面</button>
+          <button type="button" class="btn sm" data-ixcltag="唱歌高潮">🎤 唱歌高潮</button>
+          <button type="button" class="btn sm" data-ixcltag="翻车笑死">😂 翻车笑死</button>
+        </div>
+      </div>
+      <div class="ixcard">
+        <div class="ixsub"><span>弹幕飙升自动打点</span></div>
+        <div class="chips" style="align-items:center">
+          <label class="chip"><input type="checkbox" id="ix-cl-auto" checked><span>开启自动检测</span></label>
+          <label class="ixinline">15 秒内 ≥ <input type="number" id="ix-cl-thr" min="10" max="200" value="25" style="width:62px"> 条弹幕</label>
+          <label class="ixinline">冷却 <input type="number" id="ix-cl-cd" min="30" max="600" value="90" style="width:62px"> 秒</label>
+          <button type="button" class="btn sm" id="ix-cl-savecfg">保存设置</button>
+        </div>
+      </div>
+      <div class="ixcard">
+        <div class="ixsub"><b id="ix-cl-cnt">共 0 个打点</b><div class="chips" style="margin:0"><button type="button" class="btn sm" id="ix-cl-copy">复制时间轴</button><button type="button" class="btn sm" id="ix-cl-txt">导出 TXT</button><button type="button" class="btn sm" id="ix-cl-csv" title="可导入 Adobe Premiere Pro / DaVinci Resolve">导出 PR/达芬奇 CSV</button><button type="button" class="btn sm danger" id="ix-cl-clear">清空</button></div></div>
+        <div id="ix-cl-list"></div>
+      </div>
+    </div>
+
+    <!-- 5. 下播战报卡片 -->
+    <div class="ixpage" data-ixp="report">
+      <div class="chips" style="margin-bottom:10px;align-items:center">
+        <span id="ix-rp-src" style="font-size:13px;font-weight:600;color:var(--ink2)">当前预览：本场实时数据</span>
+        <button type="button" class="btn sm" id="ix-rp-backlive" hidden>切回本场</button>
+        <span style="flex:1"></span>
+        <button type="button" class="btn sm on" data-ixrpth="frost">雾蓝清晨</button>
+        <button type="button" class="btn sm" data-ixrpth="night">暗夜星河</button>
+        <button type="button" class="btn sm" data-ixrpth="sakura">樱粉甜心</button>
+      </div>
+      <div class="chips" style="margin-bottom:12px;align-items:center">
+        <label class="chip"><input type="checkbox" id="ix-rp-nomoney"><span>隐藏金额（适合发公开动态）</span></label>
+        <label class="chip"><input type="checkbox" id="ix-rp-clips" checked><span>附带高能时刻</span></label>
+        <label class="chip"><input type="checkbox" id="ix-rp-brand" checked><span>底部水印</span></label>
+        <span style="flex:1"></span>
+        <button type="button" class="btn sm go" id="ix-rp-dl">下载高清 PNG</button>
+        <button type="button" class="btn sm accent" id="ix-rp-copy">复制图片</button>
+      </div>
+      <div class="ixrp-wrap"><canvas id="ix-rp-cv"></canvas></div>
+    </div>
+  </div>
+</section>
+
 <script src="/static/app/icons.js?v=0"></script>
 <script src="/static/app/core.js?v=0"></script>
 <script src="/static/app/render.js?v=0"></script>
@@ -706,6 +848,7 @@ type 有：dm 弹幕、gift 礼物、sc 醒目留言、guard 上舰、enter 进�
 <script src="/static/app/songs.js?v=0"></script>
 <script src="/static/app/guide-art.js?v=0"></script>
 <script src="/static/app/news.js?v=0"></script>
+<script src="/static/app/interact.js?v=0"></script>
 <script src="/static/app/ws.js?v=0"></script>
 <script src="/static/app/ui.js?v=0"></script>
 <script src="/static/workbench.js?v=20261113c"></script>

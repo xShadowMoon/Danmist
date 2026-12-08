@@ -196,7 +196,7 @@ if (!pwaAsked && !POP && !pwaInstalled()) setTimeout(() => {
     // 浏览器的安装提示事件有时不来（Chrome 有冷却期、已经装过、不是 Chrome/Edge）：最多等 6 秒，之后照样弹卡片，点「安装」改成教怎么手动装
     if ((!pwaPrompt && Date.now() - t0 < 6000) || !S.admin || document.body.classList.contains('viewer')) return;
     if (S.desktop?.launcher) { clearInterval(tw); return; }  // 桌面版（双击「雾幕」打开的）：本来就有桌面快捷方式，不用再装（2026-11-26）
-    if (!$('tour').hidden || document.querySelector('#guide.open, #settings.open, #card.open, #hist.open, #laydlg.open, #mask.show, dialog[open]')) return;
+    if (!$('tour').hidden || document.querySelector('#guide.open, #settings.open, #card.open, #hist.open, #laydlg.open, #interactbox.open, #mask.show, dialog[open]')) return;
     clearInterval(tw); $('pwatip').hidden = false;
   }, 1000);
 }, 4000);
@@ -414,7 +414,7 @@ document.addEventListener('click', e => { if (!$('xroommenu').hidden && !e.targe
 
 /* ---------- 半屏（2026-11-20）：顶栏一行放不下时，从后往前把按钮收进「⋯」菜单；设置、工作模式一直留在外面 ---------- */
 (() => {
-  const ORDER = ['newsbtn', 'histbtn', 'guardsbtn', 'obsbtn', 'preflightbtn', 'librarybtn', 'copylink', 'viewbtn', 'compactbtn', 'themebtn', 'layoutbtn', 'ttsbtn'];
+  const ORDER = ['newsbtn', 'histbtn', 'guardsbtn', 'interactbtn', 'obsbtn', 'preflightbtn', 'librarybtn', 'copylink', 'viewbtn', 'compactbtn', 'themebtn', 'layoutbtn', 'ttsbtn'];
   const top = document.querySelector('.top'), wrap = $('morewrap'), menu = $('moremenu'), brand = document.querySelector('.brand');
   // 每个按钮原来的位置放一个看不见的记号，收回来时放回记号后面，顺序不会乱
   const mark = new Map(ORDER.map(id => $(id)).filter(Boolean).map(el => { const c = document.createComment(el.id); el.before(c); return [el, c]; }));

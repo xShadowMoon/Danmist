@@ -194,6 +194,10 @@ COMMAND_FIELDS = {
     'plat_set': {'rooms'}, 'plat_show': {'plat', 'room', 'show', 'reload'},
     'tags_set': {'builtin', 'custom'}, 'tag_user': {'uid', 'tags', 'bot'}, 'room_set': {'plat', 'room', 'sure'},
     'open_live_set': {'enabled', 'access_key_id', 'access_key_secret', 'app_id', 'auth_code', 'restart'},
+    'raffle_cmd': {'action', 'title', 'keyword', 'exact', 'count', 'min_medal', 'guard_only', 'allow_repeat', 'clear_history'},
+    'poll_cmd': {'action', 'title', 'options', 'duration', 'allow_change'},
+    'goal_cmd': {'action', 'title', 'metric', 'target', 'unit', 'style', 'color', 'show', 'offset', 'manual_val', 'delta'},
+    'clip_cmd': {'action', 'label', 'note', 'id', 'auto_on', 'auto_threshold', 'auto_cooldown'},
 }
 
 TITLE_PRESETS_MAX = 12
@@ -372,6 +376,74 @@ def validate_command(c, clean_rules):
         if 'app_id' in c and c.get('app_id') not in ('', None):
             if isinstance(c.get('app_id'), bool) or not re.fullmatch(r'\d{1,20}', str(c.get('app_id')).strip()):
                 raise InputError('项目 ID（app_id）只能是数字')
+    elif cmd == 'raffle_cmd':  # 0.9.25 弹幕抽奖
+        if c.get('action') not in ('start', 'stop', 'draw', 'reset'):
+            raise InputError('抽奖操作不对')
+        if 'title' in c:
+            text(c.get('title'), '奖品名', 40)
+        if 'keyword' in c:
+            text(c.get('keyword'), '口令', 30)
+        for k in ('exact', 'guard_only', 'allow_repeat', 'clear_history'):
+            if k in c:
+                boolean(c.get(k), k)
+        if 'count' in c:
+            integer(c.get('count'), '中奖人数', 1, 50)
+        if 'min_medal' in c:
+            integer(c.get('min_medal'), '最低粉丝牌', 0, 40)
+    elif cmd == 'poll_cmd':  # 0.9.25 弹幕投票
+        if c.get('action') not in ('start', 'stop', 'reset'):
+            raise InputError('投票操作不对')
+        if 'title' in c:
+            text(c.get('title'), '投票主题', 40)
+        if 'options' in c:
+            opts = c.get('options')
+            if not isinstance(opts, list) or not (2 <= len(opts) <= 6) or not all(isinstance(x, str) and len(x) <= 24 for x in opts):
+                raise InputError('投票选项需要 2–6 条，每条不超过 24 字')
+        if 'duration' in c:
+            integer(c.get('duration'), '倒计时', 0, 1800)
+        if 'allow_change' in c:
+            boolean(c.get('allow_change'), '允许改票')
+    elif cmd == 'goal_cmd':  # 0.9.25 OBS 目标进度条
+        if c.get('action') not in ('set', 'step', 'reset'):
+            raise InputError('目标条操作不对')
+        if 'title' in c:
+            text(c.get('title'), '目标标题', 40)
+        if 'metric' in c and c.get('metric') not in ('guard', 'yuan', 'dm', 'follow', 'manual'):
+            raise InputError('目标指标不对')
+        if 'style' in c and c.get('style') not in ('frost', 'neon', 'minimal', 'candy'):
+            raise InputError('目标条样式不对')
+        if 'unit' in c:
+            text(c.get('unit'), '单位', 10)
+        if 'color' in c and c.get('color') not in ('', None):
+            if not isinstance(c.get('color'), str) or not re.fullmatch(r'#[0-9a-fA-F]{6}', c.get('color').strip()):
+                raise InputError('颜色格式不对')
+        if 'show' in c:
+            boolean(c.get('show'), '显示开关')
+        if 'target' in c:
+            number(c.get('target'), '目标值', 0.01, 1e8)
+        if 'offset' in c:
+            number(c.get('offset'), '偏移值', -1e7, 1e7)
+        if 'manual_val' in c:
+            number(c.get('manual_val'), '手动值', 0, 1e8)
+        if 'delta' in c:
+            number(c.get('delta'), '步进值', -1e6, 1e6)
+    elif cmd == 'clip_cmd':  # 0.9.25 高能切片打点
+        if c.get('action') not in ('mark', 'del', 'clear', 'config'):
+            raise InputError('打点操作不对')
+        if 'label' in c:
+            text(c.get('label'), '标签', 16)
+        if 'note' in c:
+            text(c.get('note'), '备注', 120)
+        if 'id' in c:
+            cid = text(c.get('id'), '打点编号', 32)
+            if cid and not re.fullmatch(r'[A-Za-z0-9_-]{1,32}', cid):
+                raise InputError('打点编号不对')
+        if 'auto_on' in c:
+            boolean(c.get('auto_on'), '自动检测')
+        if 'auto_threshold' in c:
+            integer(c.get('auto_threshold'), '触发阈值', 10, 200)
+        if 'auto_cooldown' in c:
+            integer(c.get('auto_cooldown'), '冷却秒数', 30, 600)
     elif cmd == 'tags_set':  # 身份标签（2026-11-26）
         from tags import clean_config
         try:

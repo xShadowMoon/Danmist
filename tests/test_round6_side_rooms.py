@@ -206,6 +206,7 @@ class SideWebsocketTests(RoundSixTest):
             'music_qr': {'src': '163'}, 'music_top': {'id': 'm'}, 'music_vol': {'vol': 50}, 'music_add': {'text': 'x'}, 'music_alts': {'id': 'm'}, 'music_swap': {'id': 'm', 'sid': '1'}, 'music_weblogin': {'src': '163'}, 'music_move': {'id': 'm'}, 'plat_set': {'rooms': []}, 'plat_show': {'plat': 'douyin', 'room': '1', 'show': True},
             'tags_set': {'builtin': {}, 'custom': []}, 'tag_user': {'uid': 7, 'tags': []}, 'room_set': {'plat': 'bili', 'room': 1},
             'storage_clean': {'kind': 'img'}, 'kw_set': {'rules': []}, 'emots_set': {'items': []}, 'announce_set': {'on': False, 'lines': []}, 'train_install': {'folder': 'D:/x'}, 'train_use': {'folder': 'D:/x'}, 'train_import': {'name': 'a', 'ref_audio': 'D:/a.wav'}, 'hist_merge': {'a': '20261101-1200', 'b': '20261101-1300'},
+            'raffle_cmd': {'action': 'reset'}, 'poll_cmd': {'action': 'reset'}, 'goal_cmd': {'action': 'reset'}, 'clip_cmd': {'action': 'mark'},
         }
         before = copy.deepcopy(self.state.snapshot())
         for cmd in valid.COMMAND_FIELDS:
