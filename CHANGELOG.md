@@ -5,6 +5,26 @@ Release notes for each version are taken from this file. Downloads are on the [R
 
 ---
 
+## v0.9.25.1 · 2026-12-09
+
+### 修复 · Fixes
+
+- **修复 v0.9.25 互动工具箱的 4 项问题**：修复直播中打「高能切片」因 `live_time` 为日期字符串导致的异常报错；修复实时「下播战报卡片」日期与时长显示 `NaN`/`0 秒`；修复 OBS 目标进度条选择「弹幕数」指标时恒为 `0`；修复读取历史场次时 `clips` 高能切片记录被校验层丢弃，并排除自动回复弹幕误入抽奖/投票。
+  Fixed 4 issues in the v0.9.25 interaction suite: live highlight clipping crash on string `live_time`, `NaN`/`0s` live report card duration, OBS goal bar stuck at `0` for danmaku metric, stripped `clips` on history reload, and auto-sent danmaku entering raffles/polls.
+- **稳定性、安全性与多平台修复**：
+  - 修复后台异步保存本场数据与主循环并发修改时的竞态风险，改为深快照与线程独立临时文件原子写盘。
+  - 修复 Windows 系统语音（SAPI）朗读超过约 1.1 秒时触及 64 KiB 管道上限导致断流的问题；修复斗鱼/虎牙安静直播间 50–60 秒循环断线重连，以及虎牙异常 TARS 包解析防护。
+  - 修复公开页限流自锁占满槽位、机器人答谢 `{gift}` 模板二次注入、点歌连击礼物重复发插队券、匿名访客（`uid=0`）误切主播/空闲歌，以及舰长统计异常时间戳/乱序月份导致连舰月数偏差。
+  - 修复前端 SC 懒加载头像失效（`S.sc` → `S.scs`）、小窗合并 SC 配色失效（`scColors` → `scColor`）、点歌渐出与切歌竞态、OBS 头像兜底引号转义与扫码弹窗关闭后轮询定时器残留。
+  Hardened async state persistence, Windows SAPI 64 KiB pipe limit, Douyu/Huya quiet-room heartbeats and TARS bounds checks, public rate-limiter eviction, thank-you template escaping, jukebox combo ticket deduplication and `uid=0` guard, guard streak ordering, and frontend SC avatar/color/player/timer bugs.
+
+### 性能 · Performance
+
+- **核心热路径大幅提速**：新增曲库不区分大小写 O(1) 索引、弹幕按 `uid` 倒排索引翻页、本场弹幕总数增量缓存、大直播间观众淘汰防悬崖阈值、`Hub.push` 惰性序列化与抽奖/SC 恢复/点歌黑名单/错误日志索引优化，热路径实测提速 20×–7,500×；前端同步优化高频弹幕渲染时的关键词/屏蔽词缓存与迷你曲线按需重绘。
+  Major hot-path speedups (20×–7,500× in benchmarks) across songbook lookup, per-UID danmaku paging, `dm_total`, large-room user eviction, lazy `Hub.push` serialization, raffle/SC recovery/music blacklist/error-journal indexing, plus frontend highlight/blocklist caching and decoupled sparkline redraws.
+
+---
+
 ## v0.9.25 · 2026-12-08
 
 ### 新功能 · New
