@@ -196,9 +196,16 @@ function clean(text, maxLen, full) {
 }
 const shortName = n => { const c = [...String(n ?? '')]; return c.length > 12 ? c.slice(0, 12).join('') : c.join(''); };
 const fill = (tpl, v) => String(tpl).replace(/\{(\w+)\}/g, (_, k) => v[k] ?? '');
+let _ttsBlockRaw = null, _ttsBlockWords = [];
 function blocked(text) {
-  const words = String(cfg.tts.block).split(/[\s,，、;；]+/).filter(Boolean);
-  return words.some(w => String(text).toLowerCase().includes(w.toLowerCase()));
+  const raw = String(cfg.tts.block ?? '');
+  if (raw !== _ttsBlockRaw) {
+    _ttsBlockRaw = raw;
+    _ttsBlockWords = raw.toLowerCase().split(/[\s,，、;；]+/).filter(Boolean);
+  }
+  if (!_ttsBlockWords.length) return false;
+  const low = String(text).toLowerCase();
+  return _ttsBlockWords.some(w => low.includes(w));
 }
 const hasAnyVoice = () => !!(synth || aiId() || isEdgeVoice(cfg.tts.voice) || isSysVoice(cfg.tts.voice) || AI.sysVoices.length || AI.edgeVoices.length);
 // prio：2 = SC/上舰，1 = 礼物，0 = 弹幕/进房；free：里面有观众自己写的字（弹幕、SC）

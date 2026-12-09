@@ -30,9 +30,11 @@ class PublicLimits:
         self.http_rate, self.gequ_rate = http_rate, gequ_rate
         self.obs_total, self.obs_ip, self.max_ips = obs_total, obs_ip, max_ips
         self.active = {}
+        self._kind_counts = collections.Counter()
+        self._ip_counts = collections.Counter()
         self.windows = collections.OrderedDict()
         self.rejected = collections.Counter()
-        self.last_log = 0
+        self.last_log = float('-inf')
 
     def reject(self, reason):
         self.rejected[reason] += 1
@@ -63,16 +65,16 @@ class PublicLimits:
                 return False
             row = [now, collections.deque(), 0]
             self.windows[key] = row
-        row[0] = now
-        self.windows.move_to_end(key)
         buckets = row[1]
         while buckets and now - buckets[0][0] >= 60:
             row[2] -= buckets.popleft()[1]
         if row[2] >= limit:
+            # 被限流时不刷新 row[0]，防止恶意 IP 持续刷请求把自己永久钉死在窗口里占满 max_ips。
             return False
+        row[0] = now
+        self.windows.move_to_end(key)
         # 每秒合并计数，单个 IP 最多 61 个桶，不随访问量增长。
-        if buckets and int(buckets[-1][0]) == int(now):
-            buckets[-1][0] = now
+        if buckets and int(buckets[-1][0]) == int(now) and now >= buckets[-1][0]:
             buckets[-1][1] += 1
         else:
             buckets.append([now, 1])
@@ -85,17 +87,31 @@ class PublicLimits:
         now = time.monotonic() if now is None else now
         if kind == 'public' and not self.rate(ip, 'connect', self.connect_rate, now):
             return self.reject('连接太频繁，请一分钟后再试')
-        rows = [p for p, k in self.active.values() if k == kind]
         total, per_ip = (self.obs_total, self.obs_ip) if kind == 'obs' else (self.total, self.per_ip)
-        if len(rows) >= total:
+        prev = self.active.get(ticket)
+        if prev == (ip, kind):
+            return ''
+        if self._kind_counts[kind] >= total:
             return self.reject('观看人数已满，请稍后再试' if kind == 'public' else 'OBS 连接已满，请关闭多余页面')
-        if rows.count(ip) >= per_ip:
+        if self._ip_counts[(kind, ip)] >= per_ip:
             return self.reject('这个网络打开的页面太多，请先关掉一些')
+        if prev is not None:
+            self.release(ticket)
         self.active[ticket] = (ip, kind)
+        self._kind_counts[kind] += 1
+        self._ip_counts[(kind, ip)] += 1
         return ''
 
     def release(self, ticket):
-        self.active.pop(ticket, None)
+        prev = self.active.pop(ticket, None)
+        if prev is not None:
+            ip, kind = prev
+            self._kind_counts[kind] -= 1
+            if self._kind_counts[kind] <= 0:
+                self._kind_counts.pop(kind, None)
+            self._ip_counts[(kind, ip)] -= 1
+            if self._ip_counts[(kind, ip)] <= 0:
+                self._ip_counts.pop((kind, ip), None)
 
     def http(self, ip, path, exempt=False, now=None):
         if exempt or path == '/api/ping':
@@ -107,6 +123,6 @@ class PublicLimits:
         return ''
 
     def snapshot(self):
-        return {'public': sum(kind == 'public' for _, kind in self.active.values()),
-                'obs': sum(kind == 'obs' for _, kind in self.active.values()),
+        return {'public': self._kind_counts.get('public', 0),
+                'obs': self._kind_counts.get('obs', 0),
                 'public_limit': self.total, 'obs_limit': self.obs_total}

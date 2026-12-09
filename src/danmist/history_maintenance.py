@@ -39,19 +39,29 @@ def compress_one(root, source, can_run):
     if target.exists() and not retention.safe_inside(root, target):
         raise OSError('压缩目标不是普通文件')
     if not target.exists():
-        # 用独占创建，不能跟随残留链接，也不覆盖上次留下的待检查文件。
-        with temporary.open('xb') as raw:
-            with gzip.GzipFile(filename='', mode='wb', fileobj=raw, mtime=0) as output, source.open('rb') as original:
-                shutil.copyfileobj(original, output, 1024 * 1024)
-            raw.flush()
-            os.fsync(raw.fileno())
-        if not equal_bytes(source, temporary):
-            raise OSError('压缩前后内容不一致，保留原文件')
-        with HISTORY_LOCK:
-            if not can_run() or retention.file_signature(source) != signature:
-                return 0, 0
-            os.replace(temporary, target)
-    if not equal_bytes(source, target):
+        created_tmp = False
+        try:
+            # 用独占创建，不能跟随残留链接，也不覆盖上次留下的待检查文件。
+            with temporary.open('xb') as raw:
+                created_tmp = True
+                with gzip.GzipFile(filename='', mode='wb', fileobj=raw, mtime=0) as output, source.open('rb') as original:
+                    shutil.copyfileobj(original, output, 1024 * 1024)
+                raw.flush()
+                os.fsync(raw.fileno())
+            if not equal_bytes(source, temporary):
+                raise OSError('压缩前后内容不一致，保留原文件')
+            with HISTORY_LOCK:
+                if not can_run() or retention.file_signature(source) != signature:
+                    return 0, 0
+                os.replace(temporary, target)
+                created_tmp = False
+        finally:
+            if created_tmp:
+                try:
+                    temporary.unlink(missing_ok=True)
+                except OSError:
+                    pass
+    elif not equal_bytes(source, target):
         raise OSError('压缩文件校验失败，保留原文件')
     with HISTORY_LOCK:
         if not can_run() or retention.file_signature(source) != signature or not retention.safe_inside(root, source):

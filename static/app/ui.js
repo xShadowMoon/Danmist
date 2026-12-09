@@ -882,11 +882,12 @@ const DEPS = [
   { off: () => !S.thanks?.on || !S.thanks?.follow_on, sel: ['#thbox [data-th="follow"]'], why: '先打开总开关并勾上「感谢新关注」' },
 ];
 function applyDeps() {
+  if (document.hidden) return;
   for (const d of DEPS) {
     let off = false;
     try { off = !!d.off(); } catch {}
     for (const sel of d.sel) document.querySelectorAll(sel).forEach(el => {
-      const box = el.closest('.opt, label.chip, .chips, label.mvol') || el;
+      const box = el.closest('.opt, label.chip, .chips, .mvol') || el;
       if (box.dataset.depTitle === undefined) box.dataset.depTitle = box.getAttribute('title') || '';
       box.classList.toggle('dep-off', off);
       box.setAttribute('title', off ? d.why : box.dataset.depTitle);

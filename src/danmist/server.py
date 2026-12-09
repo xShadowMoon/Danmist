@@ -9,6 +9,7 @@
 """
 import argparse
 import asyncio
+import bisect
 import collections
 import datetime
 import hmac
@@ -17,12 +18,14 @@ import http.cookies
 import json
 import logging
 import logging.handlers
+import math
 import os
 import random
 import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import zipfile
 import urllib.parse
@@ -73,7 +76,6 @@ DIR = paths.APP_DIR
 if paths.BLIVEDM_DIR not in sys.path:
     sys.path.insert(0, paths.BLIVEDM_DIR)
 import blivedm  # noqa: E402
-import blivedm.models.web as web_models  # noqa: E402
 from bili import live_ts, TrackedClient, TrackedOpenLiveClient, open_live_config, Handler, poll_room, backfill_side_room  # noqa: E402,F401  （B 站连接这一层，2026-11-26 搬到 bili.py）
 
 # 用来连直播间的 B 站账号登录信息（{"cookie": "..."}），不填用户名会打码。可在 config.json 的 login_file 改位置
@@ -95,6 +97,7 @@ GUARD_NAMES = {1: '总督', 2: '提督', 3: '舰长'}
 BJ = datetime.timezone(datetime.timedelta(hours=8))
 
 log = logging.getLogger('danmaku')
+_WRITE_LOCK = threading.RLock()
 
 
 def load_cookie():
@@ -116,17 +119,14 @@ def make_cookies(cookie):
 
 
 def uid_of(cookie):
-    m = re.search(r'DedeUserID=(\d+)', cookie or '')
+    m = re.search(r'(?:^|;\s*)DedeUserID=(\d+)', cookie or '')
     return int(m.group(1)) if m else 0
 
 
-# 点歌：「点歌 晴天」「想听稻香」「来一首xx」「可以唱xx吗」；提问：带问号，或者「吗 / 怎么 / 什么…」
+# 点歌：「点歌 晴天」「想听稻香」「来一首xx」「可以唱xx吗」
 PLAY_RE = re.compile(r'^\s*点歌\s*[:：]?\s*[《「“"]?(.{1,40}?)[》」”"]?\s*$')  # 直接放（2026-11-25）：只认「点歌 歌名」
 SONG_RE = re.compile(r'(?:点歌|点一首|点首|想听|来一首|来首|求唱|唱一首|唱首|唱一下|可以唱|能唱|能不能唱)\s*[:：]?\s*[《「“"]?(.{1,30}?)[》」”"]?'
                      r'(?:吗|嘛|吧|好吗|可以吗|好不好|谢谢|[!！~～。?？\s])*$')
-ASK_RE = re.compile(r'[?？]|(?:吗|呢|嘛)[~～!！。.]*$|怎么|什么|为啥|为什么|多少|哪里|哪个|几岁|几点|有没有|是不是|能不能|可以.{0,8}吗')
-
-MONEY_KEYS = ('flow', 'income', 'total')
 
 
 def clean_rules(c):
@@ -147,13 +147,31 @@ def sc_seconds(price):
     return 60
 
 
+def read_json(path, default):
+    if not path:
+        return default
+    try:
+        with open(path, encoding='utf-8') as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return default
+
+
 def write_json(path, data):
     if os.path.dirname(path):  # 只给了文件名（比如 --config config.json）时就是当前文件夹
         os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + '.tmp'
-    with open(tmp, 'w', encoding='utf-8') as f:
-        json.dump(data, f, ensure_ascii=False)
-    os.replace(tmp, path)
+    tmp = f'{path}.{os.getpid()}.{threading.get_ident()}.{uuid.uuid4().hex[:6]}.tmp'
+    with _WRITE_LOCK:
+        try:
+            with open(tmp, 'w', encoding='utf-8') as f:
+                json.dump(data, f, ensure_ascii=False)
+            os.replace(tmp, path)
+        except Exception:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
 
 
 def read_jsonl(path):
@@ -172,6 +190,27 @@ def read_jsonl(path):
     return out
 
 
+class _DmList(list):
+    """带按 uid 倒排索引的弹幕列表：保持 100% list 兼容，同时让按 uid 翻页从 O(N) 降到 O(log N + limit)。"""
+    __slots__ = ('_by_uid',)
+
+    def __init__(self, rows=()):
+        super().__init__(rows)
+        idx = collections.defaultdict(list)
+        for pos, d in enumerate(self):
+            u = d.get('uid')
+            if u:
+                idx[u].append(pos)
+        self._by_uid = idx
+
+    def append(self, item):
+        pos = len(self)
+        super().append(item)
+        u = item.get('uid')
+        if u:
+            self._by_uid[u].append(pos)
+
+
 def dm_page(items, before=None, limit=200, q='', uid=0):
     """从后往前翻一页弹幕。before：只要这个序号之前的；q：搜名字或内容；uid：只看某个人。
     返回的 next 是下一页接着用的 before，more 表示前面还有没有。"""
@@ -184,6 +223,23 @@ def dm_page(items, before=None, limit=200, q='', uid=0):
     except (TypeError, ValueError):
         k = len(items)
     q = (q or '').strip().lower()
+    if uid and isinstance(items, _DmList):
+        positions = items._by_uid.get(uid)
+        if not positions:
+            return {'items': [], 'more': False, 'next': 0}
+        p = bisect.bisect_left(positions, k)
+        out = []
+        last_idx = 0
+        while p > 0 and len(out) < limit:
+            p -= 1
+            last_idx = positions[p]
+            d = items[last_idx]
+            if q and q not in str(d.get('name', '')).lower() and q not in str(d.get('text', '')).lower():
+                continue
+            out.append(d)
+        out.reverse()
+        nxt = last_idx if out else 0
+        return {'items': out, 'more': p > 0, 'next': nxt}
     out = []
     while k > 0 and len(out) < limit:
         k -= 1
@@ -204,9 +260,10 @@ class DmLog:
     def __init__(self, room_id, persist=True, segment=''):
         stem = f'{room_id}-{segment}' if segment else str(room_id)
         self.file = os.path.join(DIR, 'data', 'dmlog', stem + '.jsonl') if persist else None
-        self.items = read_jsonl(self.file) if self.file else []
-        for i, d in enumerate(self.items):
+        rows = read_jsonl(self.file) if self.file else []
+        for i, d in enumerate(rows):
             d['i'] = i
+        self.items = _DmList(rows)
         self.pending = []
         try:
             self.bytes = os.path.getsize(self.file) if self.file else 0
@@ -262,15 +319,7 @@ class Notes:
 
     def __init__(self, persist=True):
         self.file = os.path.join(DIR, 'data', 'notes.json') if persist else None
-        self.data = {}
-        if self.file:
-            try:
-                with open(self.file, encoding='utf-8') as f:
-                    self.data = json.load(f)
-            except (OSError, ValueError):
-                pass
-
-        self.data = validation.mapping(self.data, validation.note_row, retention.NOTES_MAX)
+        self.data = validation.mapping(read_json(self.file, {}), validation.note_row, retention.NOTES_MAX)
 
     def set(self, uid, name, text):
         text = str(text or '').strip()[:60]
@@ -290,15 +339,7 @@ class GuardBook:
 
     def __init__(self, room_id, persist=True):
         self.file = os.path.join(DIR, 'data', f'guards-{room_id}.json') if persist else None
-        self.data = {}
-        if self.file:
-            try:
-                with open(self.file, encoding='utf-8') as f:
-                    self.data = json.load(f)
-            except (OSError, ValueError):
-                pass
-
-        self.data = validation.mapping(self.data, validation.guard_row)
+        self.data = validation.mapping(read_json(self.file, {}), validation.guard_row)
 
     def bought(self, uid, level, num, unit):
         days = {'年': 365, '周': 7, '天': 1}.get(unit, 30) * max(1, int(num or 1))
@@ -403,13 +444,14 @@ class Accounts:
 
 class History:
     """每场的总结：data/history/房间号/场次.json，index.json 是给列表用的简要信息。"""
-    ID_RE = re.compile(r'^\d{8}-\d{4}(?:-[0-9a-f]{12})?$')
+    ID_RE = re.compile(r'\d{8}-\d{4}(?:-[0-9a-f]{12})?')
 
     def __init__(self, room_id):
         self.dir = os.path.join(DIR, 'data', 'history', str(room_id))
         self.index_file = os.path.join(self.dir, 'index.json')
         self._viewers = None  # uid -> 来过的各场，用到时才从各场文件里读出来
         self._dm = (None, None)  # 最近看过的一场的整场弹幕（场次, 列表）
+        self._idx_cache = (None, None)  # ((mtime_ns, size), rows)
 
     def dm_file(self, sid):
         return os.path.join(self.dir, sid + '.dm.jsonl')
@@ -448,17 +490,24 @@ class History:
 
     def _index(self):
         try:
+            st = os.stat(self.index_file)
+            sig = (st.st_mtime_ns, st.st_size)
+            if self._idx_cache[0] == sig:
+                return list(self._idx_cache[1])
             with open(self.index_file, encoding='utf-8') as f:
                 rows = validation.clean_rows(json.load(f), validation.history_row)
-                return [r for r in rows if 'start' in r]
+                out = [r for r in rows if 'start' in r]
+            self._idx_cache = (sig, out)
+            return list(out)
         except Exception:
+            self._idx_cache = (None, None)
             return []
 
     def list(self):
         return sorted(self._index(), key=lambda b: -b['start'])
 
     def get(self, sid):
-        if not self.ID_RE.match(sid):
+        if not isinstance(sid, str) or not self.ID_RE.fullmatch(sid):
             return None
         try:
             with open(os.path.join(self.dir, sid + '.json'), encoding='utf-8') as f:
@@ -472,17 +521,19 @@ class History:
             idx = [b for b in self._index() if b['id'] != summary['id']]
             idx.append(summary['brief'])
             write_json(self.index_file, idx)
+            self._idx_cache = (None, None)
             self._viewers, self._dm = None, (None, None)
 
     def delete(self, sid):
         with history_maintenance.HISTORY_LOCK:
-            if not self.ID_RE.match(sid):
+            if not isinstance(sid, str) or not self.ID_RE.fullmatch(sid):
                 return False
             for p in (os.path.join(self.dir, sid + '.json'), self.dm_file(sid), self.dm_file(sid) + '.gz'):
                 try:
                     os.remove(p)
                 except FileNotFoundError:
                     pass
+            self._idx_cache = (None, None)
             self._viewers, self._dm = None, (None, None)
             write_json(self.index_file, [b for b in self._index() if b['id'] != sid])
             return True
@@ -499,6 +550,7 @@ class State:
         self.room = {}  # 标题、开播状态、看过人数、高能人数…
         self.bot_uids = []  # 机器人账号发的弹幕，网页上默认不朗读
         self.songs = []     # 歌单：提前写好的歌，唱完打勾；不跟着每场清零，自己管
+        self._save_gen = 0
         self.reset()
         saved = {}  # 上次存下的本场数据；没有文件就是空的
         try:
@@ -517,6 +569,8 @@ class State:
             legacy = uuid.uuid5(uuid.NAMESPACE_URL, f'xiaowu/{room_id}/{self.session_start}').hex[:12]
             self.archive_id = stamp if self.summarized else f'{stamp}-{legacy}'
             self.dm_segmented = False
+        self._dm_total_cache = None
+        self._evict_at = max(6000, len(self.users))
         self.dirty = 'archive_id' not in previous
 
     def reset(self):
@@ -544,6 +598,10 @@ class State:
         self.summarized = False
         self.settled_at = 0     # 下播存历史的时间；这之后的弹幕、进房算「下播期间」
         self.last_activity = 0
+        self._dm_total_cache = 0
+        self._evicted_dm = 0
+        self._evict_at = 6000
+        self._save_gen = getattr(self, '_save_gen', 0) + 1
         self.dirty = True
 
     def touch_user(self, uid, name, face='', **inc):
@@ -566,15 +624,28 @@ class State:
                 if v:
                     u[k] = v
             else:
+                if k == 'dm' and v and self._dm_total_cache is not None:
+                    self._dm_total_cache += v
                 u[k] = round(u.get(k, 0) + v, 2)
-        if len(self.users) > 6000:
-            # 人太多时，丢掉最早来过、没送过东西的
-            idle = sorted((x for x in self.users.values() if not x['spend']), key=lambda x: x['last'])
-            for x in idle[:1000]:
-                del self.users[str(x['uid'])]
+        if len(self.users) > self._evict_at:
+            # 人太多时，丢掉最早来过、没送过东西的；若大部分都送过礼，抬高下次淘汰水位避免每条事件都全量排序
+            idle = [x for x in self.users.values() if not x['spend']]
+            if len(idle) >= 1000:
+                idle.sort(key=lambda x: x['last'])
+                for x in idle[:1000]:
+                    self._evicted_dm += x.get('dm', 0)
+                    del self.users[str(x['uid'])]
+                self._evict_at = max(6000, len(self.users) + 500)
+            else:
+                for x in idle:
+                    self._evicted_dm += x.get('dm', 0)
+                    del self.users[str(x['uid'])]
+                self._evict_at = max(6000, len(self.users) + 1000)
 
     def dm_total(self):
-        return sum(u['dm'] for u in self.users.values())
+        if self._dm_total_cache is None:
+            self._dm_total_cache = self._evicted_dm + sum(u['dm'] for u in self.users.values())
+        return self._dm_total_cache
 
     def has_activity(self):
         return self.was_live and (any(self.flow.values()) or self.dm_total() > 0)
@@ -618,19 +689,23 @@ class State:
                 'users': recent + spenders, 'user_count': len(self.users), 'bot_uids': self.bot_uids,
                 'dm_total': self.dm_total(), 'reqs': self.reqs, 'songs': self.songs}
 
-    def prepare_save(self):
+    def prepare_save(self, deep=False):
         self.prune_sc_read()
         if not self.dirty or not self.file:
             return None
         data = {k: getattr(self, k) for k in self.KEYS}
         data['dm'] = list(self.dm[-200:])
         data['enters'] = list(self.enters[-100:])
-        data['gifts'] = list(self.gifts)
-        data['scs'] = list(self.scs)
-        data['guards'] = list(self.guards)
-        data['users'] = dict(self.users)
         data['room'] = dict(self.room)
-        data['flow'] = dict(self.flow)
+        if deep:
+            # 后台线程异步写盘前做深快照，防止主事件循环并发修改 users/gift_stats 触发 dictionary changed size during iteration
+            data = copy.deepcopy(data)
+        else:
+            data['gifts'] = list(self.gifts)
+            data['scs'] = list(self.scs)
+            data['guards'] = list(self.guards)
+            data['users'] = dict(self.users)
+            data['flow'] = dict(self.flow)
         self.dirty = False
         return self.file, data
 
@@ -639,6 +714,7 @@ class State:
         if not snap:
             return
         path, data = snap
+        self._save_gen = getattr(self, '_save_gen', 0) + 1
         try:
             write_json(path, data)
         except OSError as e:
@@ -662,14 +738,10 @@ class Hub:
         self.stopping = False
         self.guard_wake = asyncio.Event()                # 有人上舰了：马上重新查一次名单
         self.songbook_file = os.path.join(DIR, 'data', 'songbook.json') if persist else None
-        self.songbook = {}
-        if self.songbook_file:
-            try:
-                with open(self.songbook_file, encoding='utf-8') as f:
-                    self.songbook = json.load(f)
-            except (OSError, ValueError):
-                pass
-        self.songbook = validation.mapping(self.songbook, validation.library_row, SONGBOOK_MAX)
+        self.songbook = validation.mapping(read_json(self.songbook_file, {}), validation.library_row, SONGBOOK_MAX)
+        self._songbook_ci = {k.casefold(): k for k in self.songbook}
+        self._enter_seen = {}  # (kind, uid) -> (ts, item) O(1) 进房/点赞去重索引
+        self._gift_seq = 0
         for song in state.songs:
             if not song.get('done'):
                 self.link_requests(song)
@@ -691,23 +763,14 @@ class Hub:
         self.rules_file = os.path.join(DIR, 'data', 'req-rules.json') if persist else None
         # 常用标题 + 分区（2026-11-18）：开播前点一下换好，存在电脑上，各设备一样
         self.tpre_file = os.path.join(DIR, 'data', 'title-presets.json') if persist else None
-        self.title_presets = []
-        if self.tpre_file:
-            try:
-                with open(self.tpre_file, encoding='utf-8') as f:
-                    self.title_presets = validation.title_presets(json.load(f))
-            except (OSError, ValueError):
-                self.title_presets = []
+        try:
+            self.title_presets = validation.title_presets(read_json(self.tpre_file, []))
+        except ValueError:
+            self.title_presets = []
         # B 站 SC 各档（500 / 1000 / 2000）的装饰图，见过就记下（2026-11-21）
         self.sc_icons_file = os.path.join(DIR, 'data', 'sc-icons.json') if persist else None
-        self.sc_icons = {}
-        if self.sc_icons_file and os.path.exists(self.sc_icons_file):
-            try:
-                with open(self.sc_icons_file, encoding='utf-8') as f:
-                    raw = json.load(f)
-                self.sc_icons = {k: validation.safe_url(v) for k, v in raw.items() if k in ('500', '1000', '2000') and isinstance(v, str)} if isinstance(raw, dict) else {}
-            except (OSError, ValueError):
-                self.sc_icons = {}
+        raw_icons = read_json(self.sc_icons_file, {})
+        self.sc_icons = {k: validation.safe_url(v) for k, v in raw_icons.items() if k in ('500', '1000', '2000') and isinstance(v, str)} if isinstance(raw_icons, dict) else {}
         # 事件总线（2026-11-26）：每条消息记下来以后发一次，点歌、查头像这些顺便做的事都订阅它
         self.bus = Bus()
         self.bus.on('dm', self.on_dm_request)
@@ -731,29 +794,17 @@ class Hub:
         # 普通链接能切到哪些直播间（2026-11-21）：管理链接里增删、随时开关，最多 XROOMS_MAX 个
         self.xrooms_file = os.path.join(DIR, 'data', 'xrooms.json') if persist else None
         self.xrooms = {'open': True, 'rooms': []}
-        if self.xrooms_file and os.path.exists(self.xrooms_file):
-            try:
-                with open(self.xrooms_file, encoding='utf-8') as f:
-                    self.xrooms = validation.xrooms(json.load(f))
-            except (OSError, ValueError):
-                pass
+        try:
+            raw_xr = read_json(self.xrooms_file, None)
+            if raw_xr is not None:
+                self.xrooms = validation.xrooms(raw_xr)
+        except ValueError:
+            pass
         # 设置方案（配色、布局、朗读…）存在电脑上，换设备也能用（Codex 第 2 轮，2026-11-13 合并）
         self.profiles = Profiles(os.path.join(DIR, 'data', 'profiles.json') if persist else None, write_json)
-        self.req_rules = clean_rules({})
-        if self.rules_file:
-            try:
-                with open(self.rules_file, encoding='utf-8') as f:
-                    self.req_rules = clean_rules(json.load(f))
-            except (OSError, ValueError):
-                pass
+        self.req_rules = clean_rules(read_json(self.rules_file, {}))
         self.emots_file = os.path.join(DIR, 'data', 'emots.json') if persist else None
-        self.emots = {}                                  # 小表情：'[妙]' -> 图片地址
-        if self.emots_file:
-            try:
-                with open(self.emots_file, encoding='utf-8') as f:
-                    self.emots = json.load(f)
-            except (OSError, ValueError):
-                pass
+        self.emots = read_json(self.emots_file, {})                                  # 小表情：'[妙]' -> 图片地址
         emots = retention.trim_emots(self.emots) if isinstance(self.emots, dict) else {}
         if emots != self.emots:
             if self.emots_file:
@@ -817,44 +868,72 @@ class Hub:
         await asyncio.gather(*(close(ws) for ws in sockets))
 
     async def push(self, kind, data, **extra):
-        full = wsjson({'type': kind, 'data': data, **extra})
-        pub = wsjson({'type': kind, 'data': public_view(data), **extra})
-
-        slim = None
-        if self.viewers:
-            view = viewer_view(kind, data)
-            slim = False if view is None else wsjson({'type': kind, 'data': view, **extra})
-
+        ev = getattr(self, 'event_socks', None)
+        has_ev = bool(ev and kind in EVENT_KINDS)
+        if not self.sockets and not has_ev:
+            return
+        full_cache = None
+        pub_data = None
+        pub_cache = None
+        slim_cache = None
         obs_bodies = {}
+
+        def get_full():
+            nonlocal full_cache
+            if full_cache is None:
+                full_cache = wsjson({'type': kind, 'data': data, **extra})
+            return full_cache
+
+        def get_pub_data():
+            nonlocal pub_data
+            if pub_data is None:
+                pub_data = public_view(data)
+            return pub_data
+
+        def get_pub():
+            nonlocal pub_cache
+            if pub_cache is None:
+                pub_cache = wsjson({'type': kind, 'data': get_pub_data(), **extra})
+            return pub_cache
+
+        def get_slim():
+            nonlocal slim_cache
+            if slim_cache is None:
+                view = viewer_view(kind, data)
+                slim_cache = False if view is None else wsjson({'type': kind, 'data': view, **extra})
+            return slim_cache
 
         def obs_body(gm):
             if gm not in obs_bodies:
-                obs_bodies[gm] = wsjson({'type': kind, 'data': obs_view(kind, public_view(data), gm), **extra})
+                obs_bodies[gm] = wsjson({'type': kind, 'data': obs_view(kind, get_pub_data(), gm), **extra})
             return obs_bodies[gm]
 
         async def send(ws, admin):
             if not self.socket_allowed(ws):
                 return
-            body = full if admin else pub
-            o = self.obs_opts.get(ws)
-            if o and not o['price'] and kind in ('gift', 'guard', 'guards_all', 'snapshot'):
-                body = obs_body(o['gm'])
             if not admin and ws in self.viewers:
-                if not slim:
+                body = get_slim()
+                if not body:
                     return  # 这类消息不给普通链接
-                body = slim
+            else:
+                o = self.obs_opts.get(ws)
+                if o and not o['price'] and kind in ('gift', 'guard', 'guards_all', 'snapshot'):
+                    body = obs_body(o['gm'])
+                else:
+                    body = get_full() if admin else get_pub()
             try:
                 await asyncio.wait_for(ws.send_str(body), 10)
             except Exception:
                 self.drop_socket(ws)
                 await ws.close()
         # 一起发，网速慢的人不拖累别人
-        await asyncio.gather(*(send(ws, a) for ws, a in list(self.sockets.items())))
-        ev = getattr(self, 'event_socks', None)
-        if ev and kind in EVENT_KINDS:  # 事件转发接口（2026-11-28）：别的程序（弹幕助手这些）也收一份
+        if self.sockets:
+            await asyncio.gather(*(send(ws, a) for ws, a in list(self.sockets.items())))
+        if has_ev:  # 事件转发接口（2026-11-28）：别的程序（弹幕助手这些）也收一份
+            body = get_full()
             async def fwd(ws):
                 try:
-                    await asyncio.wait_for(ws.send_str(full), 10)
+                    await asyncio.wait_for(ws.send_str(body), 10)
                 except Exception:
                     ev.discard(ws)
             await asyncio.gather(*(fwd(ws) for ws in list(ev)))
@@ -919,12 +998,14 @@ class Hub:
         self.emit_admin('songbook', self.songbook_list())
         self.emit_admin('library', self.library_list())
 
-    def songbook_add(self, name, sung=False, performance=''):
+    def songbook_add(self, name, sung=False, performance='', save=True):
         name = str(name or '').strip()[:80]
         if not name:
-            return
-        old = copy.deepcopy(self.songbook)
-        if name not in self.songbook and len(self.songbook) >= SONGBOOK_MAX:
+            return False
+        existed = name in self.songbook
+        prev_entry = copy.deepcopy(self.songbook[name]) if existed else None
+        victim_pair = None
+        if not existed and len(self.songbook) >= SONGBOOK_MAX:
             # 只让无资料、也不在歌单中的记录腾位置。全是主播整理过的歌时照常排歌，不扩张曲库。
             queued = {song['name'] for song in self.state.songs}
             spare = [
@@ -933,11 +1014,13 @@ class Hub:
                 and v.get('level', '待整理') == '待整理' and v.get('available') is not False
             ]
             if not spare:
-                return
+                return False
             victim = min(spare, key=lambda k: (self.songbook[k].get('last', 0), self.songbook[k].get('n', 0)))
             log.info('曲库已满，移除一首无资料且不在歌单中的歌曲')
-            del self.songbook[victim]
+            victim_pair = (victim, self.songbook.pop(victim))
+            self._songbook_ci.pop(victim.casefold(), None)
         b = self.songbook.setdefault(name, {'n': 0, 'last': 0})
+        self._songbook_ci[name.casefold()] = name
         played = b.setdefault('played', [])
         if sung and (not performance or performance not in played):
             b['n'] = b.get('n', 0) + 1
@@ -948,11 +1031,20 @@ class Hub:
         active = {song['id'] for song in self.state.songs if song['name'] == name}
         keep = active.union(played[-50:])
         played[:] = [item for item in played if item in keep]
-        try:
-            self.save_songbook()
-        except OSError:
-            self.songbook = old
-            raise
+        if save:
+            try:
+                self.save_songbook()
+            except OSError:
+                if existed:
+                    self.songbook[name] = prev_entry
+                else:
+                    self.songbook.pop(name, None)
+                    self._songbook_ci.pop(name.casefold(), None)
+                if victim_pair is not None:
+                    self.songbook[victim_pair[0]] = victim_pair[1]
+                    self._songbook_ci[victim_pair[0].casefold()] = victim_pair[0]
+                raise
+        return True
 
     def songbook_list(self):
         return [[k, v.get('n', 0), v.get('last', 0)] for k, v in self.songbook.items()]
@@ -969,6 +1061,7 @@ class Hub:
                 if any(x['name'] == name and not x['done'] for x in self.state.songs):
                     raise ValueError('这首歌还在待唱歌单中，请先从歌单移除')
                 self.songbook.pop(name, None)
+                self._songbook_ci.pop(name.casefold(), None)
                 result = '已从曲库删除；历史场次不受影响'
             else:
                 rows = c.get('rows') if cmd == 'library_import' else [c.get('song')]
@@ -981,11 +1074,13 @@ class Hub:
                         raise ValueError('曲库已达到 10000 首上限，请先整理')
                     b = self.songbook.setdefault(name, {'n': 0, 'last': 0})
                     b.update(row)  # 唱过次数由歌单完成事件维护，不信任导入文件里的计数
+                    self._songbook_ci[name.casefold()] = name
                 result = f'已保存 {len(cleaned)} 首歌曲资料'
             self.save_songbook()
             self.emit('songs', self.songs_view())
         except (OSError, ValueError):
             self.songbook = old
+            self._songbook_ci = {k.casefold(): k for k in self.songbook}
             raise
         return result
 
@@ -1128,6 +1223,7 @@ class Hub:
             raise OSError('旧分段弹幕未写入磁盘')
         old = {key: getattr(s, key) for key in s.KEYS}
         s.reset()
+        self._enter_seen.clear()
         self.interact.on_session_reset()
         if reason == '自动结算':
             # 下播期间送的礼物、开的舰长留到这一场，标着「下播」（2026-11-18 用户要求；钱不算进这一场的流水）
@@ -1366,8 +1462,8 @@ class Hub:
         s.reqs.append(item)
         if len(s.reqs) > 300:
             removed = s.reqs.pop(0)
-            for song in s.songs:
-                ids = song.get('req_ids') or []
+            for queued_song in s.songs:
+                ids = queued_song.get('req_ids') or []
                 if removed['id'] in ids:
                     ids.remove(removed['id'])
         s.dirty = True
@@ -1450,10 +1546,10 @@ class Hub:
                     nxt['now'] = True
         try:
             if cmd == 'song_add':
-                added, blocked = 0, []
+                added, blocked, sb_dirty = 0, [], False
+                rid = str(options.get('req_id', ''))
                 for name in [x.strip()[:80] for x in re.split(r'[\r\n]+', text) if x.strip()][:50]:
                     # 「暂停点歌」阻止观众请求入队，主播仍可手动安排。
-                    rid = str(options.get('req_id', ''))
                     if rid and self.songbook.get(name, {}).get('available') is False:
                         blocked.append(name)
                         continue
@@ -1464,9 +1560,12 @@ class Hub:
                         x = {'id': uuid.uuid4().hex, 'name': name, 'done': False, 'req_ids': []}
                         s.songs.append(x)
                         added += 1
-                        self.songbook_add(name)
+                        if self.songbook_add(name, save=False):
+                            sb_dirty = True
                     # 同名未完成请求关联到本次演唱；重复点击＋不会重复排歌。
                     self.link_requests(x)
+                if sb_dirty:
+                    self.save_songbook()
                 result = f'新增 {added} 首，重复歌曲已合并'
                 if blocked:
                     result += '；暂停点歌：' + '、'.join(blocked)
@@ -1525,7 +1624,7 @@ class Hub:
                     rest.insert(at, moving)
                     s.songs = rest
                     direction = 0
-                elif i < 0 or direction not in (-1, 1):
+                elif i < 0 or direction not in (-1, 1) or s.songs[i]['done'] or s.songs[i].get('now'):
                     raise ValueError('无效的排序操作')
                 indexes = [j for j, x in enumerate(s.songs) if not x['done'] and not x.get('now')]
                 if direction and i in indexes:
@@ -1537,8 +1636,9 @@ class Hub:
                 s.songs = [x for x in s.songs if x['id'] != sid]
             elif cmd == 'song_clear':
                 s.songs = [] if sid == 'all' else [x for x in s.songs if not x['done']]
+            song_ids = {x['id'] for x in s.songs}
             for r in s.reqs:
-                if r.get('queued_id') and not any(x['id'] == r['queued_id'] for x in s.songs):
+                if r.get('queued_id') and r['queued_id'] not in song_ids:
                     r.pop('queued_id', None)
             s.dirty = True
             if s.file and s.save() is False:
@@ -1557,28 +1657,35 @@ class Hub:
         if not self.valid_event('enter', {'uid': uid, 'name': name, 'face': face, 'kind': kind, 'guard': guard}):
             return
         s = self.state
+        now = time.time()
         if kind == 'like':  # 点赞（2026-11-19）：同一个人 5 分钟内只记一次，免得连点刷屏
-            if any(e['uid'] == uid and e['kind'] == 'like' and time.time() - e['t'] < 300 for e in s.enters[-100:]):
+            prev = self._enter_seen.get(('like', uid))
+            if prev and now - prev[0] < 300:
                 return
         if kind == 'enter':
             # 机器人账号的进房不计入普通观众
             if uid in s.bot_uids:
                 return
             # 同一个人 10 分钟内重复进房（掉线重连、刷新页面）只记一次；舰长两条消息（普通进房 + 进场特效）也在这里合成一条
-            for e in reversed(s.enters[-100:]):
-                if e['uid'] == uid and e['kind'] == 'enter' and time.time() - e['t'] < 600:
-                    if guard and not e.get('guard'):
-                        e['guard'] = guard
-                        s.touch_user(uid, name, face, guard=guard)
-                        self.emit('enter_update', e)
-                    return
+            prev = self._enter_seen.get(('enter', uid))
+            if prev and now - prev[0] < 600:
+                e = prev[1]
+                if guard and not e.get('guard'):
+                    e['guard'] = guard
+                    s.touch_user(uid, name, face, guard=guard)
+                    self.emit('enter_update', e)
+                return
         if kind == 'follow':
             s.stats['follows'] = s.stats.get('follows', 0) + 1
-        item = {'t': int(time.time()), 'uid': uid, 'name': name, 'face': face, 'kind': kind, 'guard': guard}
+        item = {'t': int(now), 'uid': uid, 'name': name, 'face': face, 'kind': kind, 'guard': guard}
         if plat in PLAT_NAMES:
             item['plat'] = plat
         s.enters.append(item)
         del s.enters[:-200]
+        if kind in ('enter', 'like'):
+            self._enter_seen[(kind, uid)] = (now, item)
+            if len(self._enter_seen) > 4000:
+                self._enter_seen = {k: v for k, v in self._enter_seen.items() if now - v[0] < 600}
         s.touch_user(uid, name, face, enter=1 if kind == 'enter' else 0, guard=guard)
         self.bus.publish('enter', item)
         self.emit('enter', item, uc=len(s.users))
@@ -1599,27 +1706,32 @@ class Hub:
                                          'img': img, 'guard': guard, 'blind': blind}):
             return
         s = self.state
-        # 连击的同一个礼物合并成一条
+        now = time.time()
+        norm_plat = plat if plat in PLAT_NAMES else ''
+        cur_src = '下播' if self.offline_now() else ''
+        # 连击的同一个礼物合并成一条（同平台、同开播状态、未点过已感谢才合并）
         last = s.gifts[-1] if s.gifts else None
         if last and last['uid'] == uid and last['gift'] == gift_name and last.get('blind', '') == blind \
-                and time.time() - last['t'] < 8:
+                and last.get('plat', '') == norm_plat and last.get('source', '') == cur_src \
+                and not last.get('thanked') and now - last['t'] < 8:
             last['num'] += num
             last['yuan'] = round(last['yuan'] + yuan, 2)
-            last['t'] = int(time.time())
+            last['t'] = int(now)
             item = last
         else:
-            item = {'id': f'{uid}-{time.time():.3f}', 't': int(time.time()), 'uid': uid, 'name': name,
+            self._gift_seq += 1
+            item = {'id': f'{uid}-{now:.3f}-{self._gift_seq}', 't': int(now), 'uid': uid, 'name': name,
                     'face': face, 'gift': gift_name, 'num': num, 'yuan': round(yuan, 2), 'img': img, 'guard': guard,
                     'blind': blind}
             if anim:
                 item['anim'] = anim
-            if plat in PLAT_NAMES:
-                item['plat'] = plat
+            if norm_plat:
+                item['plat'] = norm_plat
             fx, fxj = gift_fx(gift_id, gift_name)
             if fx:
                 item['fx'], item['fxj'] = fx, fxj  # 官方满屏特效（大礼物特效用）
-            if self.offline_now():
-                item['source'] = '下播'  # 下播期间送的：页面上标出来，开播清零时留下
+            if cur_src:
+                item['source'] = cur_src  # 下播期间送的：页面上标出来，开播清零时留下
             s.gifts.append(item)
             del s.gifts[:-1000]
         st = s.gift_stats.setdefault(blind + '爆出' + gift_name if blind else gift_name, {'num': 0, 'yuan': 0.0})
@@ -2853,20 +2965,21 @@ async def list_offline(request, state, hub, links, port):
     # 2026-11-21 修：本场还留着的那份放最前面——同一条两边都有时，以本场那份（最新的已感谢状态）为准
     sources.insert(0, {k: [x for x in getattr(s, k) if x.get('source') == '下播' or (s.summarized and x.get('t', 0) > since)]
                        for k in ('gifts', 'scs', 'guards')})
+    seen = {}
     for src in sources:
         for k in out:
             for x in src.get(k) or []:
                 if not isinstance(x, dict):
                     continue
                 key = (k, x.get('id') or (x.get('uid'), x.get('t')))
-                if key in seen:
+                prev = seen.get(key)
+                if prev is not None:
                     if x.get('thanked'):  # 哪一份标过已感谢都算（旧数据两份可能不一样）
-                        for y in out[k]:
-                            if (k, y.get('id') or (y.get('uid'), y.get('t'))) == key:
-                                y['thanked'] = True
+                        prev['thanked'] = True
                     continue
-                seen.add(key)
-                out[k].append(dict(x, source='下播'))
+                row = dict(x, source='下播')
+                seen[key] = row
+                out[k].append(row)
     for k in out:
         out[k].sort(key=lambda x: -x.get('t', 0))
     complete_guard_days(hub, out['guards'])
@@ -3072,9 +3185,9 @@ async def main():
             reply_busy[0] = False
     hub.music.say = auto_say
     # 送礼 / SC / 上舰满额自动赋予点歌插队券（2026-11-29 阶段 3）
-    hub.bus.on('gift', lambda it: hub.music.grant_priority(it.get('uid'), it.get('yuan')))
-    hub.bus.on('sc', lambda it: hub.music.grant_priority(it.get('uid'), it.get('price')))
-    hub.bus.on('guard', lambda it: hub.music.grant_priority(it.get('uid'), it.get('yuan')))
+    hub.bus.on('gift', lambda it: hub.music.grant_priority(it.get('uid'), it.get('yuan'), event_id=it.get('id')))
+    hub.bus.on('sc', lambda it: hub.music.grant_priority(it.get('uid'), it.get('price'), event_id=it.get('id')))
+    hub.bus.on('guard', lambda it: hub.music.grant_priority(it.get('uid'), it.get('yuan'), event_id=it.get('id')))
     # 关键词回应（2026-11-28）：弹幕里有某个词就自动回一句 / 念出来
     hub.keywords = keywords.Keywords('' if args.demo else os.path.join(DIR, 'data', 'keywords.json'), write_json)
     # 自定义表情与定时公告（2026-11-29 阶段 3）
@@ -3589,7 +3702,8 @@ async def main():
                             pass
                     hub.emit_admin('obs_seen', True)
                 try:
-                    gm = max(0.0, min(100000.0, float(request.query.get('gm', '0') or 0)))
+                    raw_gm = float(request.query.get('gm', '0') or 0)
+                    gm = max(0.0, min(100000.0, raw_gm)) if math.isfinite(raw_gm) else 0.0
                 except ValueError:
                     gm = 0.0
                 h.obs_opts[ws] = {'price': request.query.get('price') == '1', 'gm': gm}
@@ -4445,11 +4559,9 @@ async def main():
 
     async def hist_list(request):
         validation.validate_http('hist_list', request.query, request.match_info)
-        admin = is_admin(request, links, args.port)
-        if not admin:
+        if not is_admin(request, links, args.port):
             raise web.HTTPForbidden()  # 历史场次只给管理身份（2026-11-14）
-        items = history.list()
-        return web.json_response({'items': items if admin else [public_view(b) for b in items], 'admin': admin})
+        return web.json_response({'items': history.list(), 'admin': True}, headers={'Cache-Control': 'no-store'})
 
     async def hist_get(request):
         validation.validate_http('hist_get', request.query, request.match_info)
@@ -4559,7 +4671,7 @@ async def main():
         events = guard_stats.collect_guard_events(state, history, data_dir)
         payload = guard_stats.build_guard_stats(events, month=opts['month'], query=opts['q'], guardlist=hub.guardlist)
         payload['room_id'] = state.room_id
-        payload['anchor'] = state.room.get('anchor') or BRAND.get('short') or ''
+        payload['anchor'] = state.room.get('anchor_name') or state.room.get('anchor') or BRAND.get('short') or ''
         return web.json_response(payload, headers={'Cache-Control': 'no-store'})
 
     async def guards_export_api(request):
@@ -4853,7 +4965,8 @@ async def main():
         if not cur:
             return web.json_response({}, headers={'Cache-Control': 'no-store'})
         name = cur.get('name', '')
-        row = hub.songbook.get(name) or next((v for k, v in hub.songbook.items() if k.casefold() == name.casefold()), None) or {}
+        ci_key = hub._songbook_ci.get(name.casefold()) if hasattr(hub, '_songbook_ci') else None
+        row = hub.songbook.get(name) or (hub.songbook.get(ci_key) if ci_key else None) or {}
         return web.json_response({'name': name, 'artist': row.get('artist', ''), 'lyrics': str(row.get('lyrics') or '')[:20000]},
                                  headers={'Cache-Control': 'no-store'})
 
@@ -5381,12 +5494,18 @@ async def main():
         q = request.query
         try:
             speed = float(q.get('speed') or 1)
+            if not math.isfinite(speed):
+                speed = 1.0
         except ValueError:
             speed = 1.0
+        speed = max(0.25, min(4.0, speed))
         try:
             pitch = float(q.get('pitch') or 1)
+            if not math.isfinite(pitch):
+                pitch = 1.0
         except ValueError:
             pitch = 1.0
+        pitch = max(0.25, min(4.0, pitch))
         voice = q.get('voice', '')
         text = q.get('text', '')
         if voice.startswith('edge:'):
@@ -5617,11 +5736,17 @@ async def main():
                 hub.rotate_large_segment()
             if save_tick >= 3:  # 每 15 秒后台线程落盘一次（降低 3 倍写盘频率且不阻塞事件循环）
                 save_tick = 0
-                snap = state.prepare_save()
+                gen = getattr(state, '_save_gen', 0)
+                snap = state.prepare_save(deep=True)
                 if snap:
                     path, data = snap
+                    def _write_if_current(p=path, d=data, g=gen):
+                        with _WRITE_LOCK:
+                            if getattr(state, '_save_gen', 0) != g:
+                                return
+                            write_json(p, d)
                     try:
-                        await asyncio.to_thread(write_json, path, data)
+                        await asyncio.to_thread(_write_if_current)
                     except OSError as e:
                         state.dirty = True
                         log.warning('本场保存失败，将重试：%s', e)

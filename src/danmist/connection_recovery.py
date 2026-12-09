@@ -90,6 +90,7 @@ def apply_recovery(hub, data, gap):
     if not isinstance(rows, list):
         raise ValueError('SC 恢复信息格式不对')
     added = 0
+    seen_ids = {str(item['id']) for item in s.scs}
     for row in rows[:5000]:
         try:
             user = row['user_info']
@@ -103,13 +104,15 @@ def apply_recovery(hub, data, gap):
                 raise ValueError('SC 条目无效')
             if not max(s.session_start, s.live_start, gap['down_at']) <= sent <= gap['up_at']:
                 continue
-            if any(str(item['id']) == str(sid) for item in s.scs):
+            sid_str = str(sid)
+            if sid_str in seen_ids:
                 continue
             guard = user.get('guard_level', 0)
             if type(guard) is not int or not 0 <= guard <= 3:
                 raise ValueError('SC 舰长等级无效')
             if hub.super_chat(sid, uid, user['uname'], user.get('face', ''), price, row['message'], guard, end,
                               recovered=True, start=int(sent)):
+                seen_ids.add(sid_str)
                 added += 1
         except (KeyError, TypeError, ValueError):
             log.warning('跳过格式不对的 SC 补录条目')

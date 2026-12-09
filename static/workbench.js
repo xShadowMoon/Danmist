@@ -76,7 +76,8 @@
   function renderLibrary() {
     const q=$('lib-search').value.trim().toLowerCase(), level=$('lib-level').value, avail=$('lib-available').value;
     const rows=(S.library || []).filter(r=>(!q || [r.name,r.artist,...r.tags,r.note].join(' ').toLowerCase().includes(q)) && (!level || r.level===level) && (!avail || r.available===(avail==='yes')));
-    rows.sort((a,b)=>$('lib-sort').value==='name' ? a.name.localeCompare(b.name,'zh') : $('lib-sort').value==='count' ? b.n-a.n || a.name.localeCompare(b.name,'zh') : b.last-a.last || a.name.localeCompare(b.name,'zh'));
+    const sortBy = $('lib-sort').value;
+    rows.sort((a,b)=>sortBy==='name' ? a.name.localeCompare(b.name,'zh') : sortBy==='count' ? b.n-a.n || a.name.localeCompare(b.name,'zh') : b.last-a.last || a.name.localeCompare(b.name,'zh'));
     const pages=Math.max(1,Math.ceil(rows.length/40)); libPage=Math.min(libPage,pages-1);
     $('lib-count').textContent=`${rows.length} / ${(S.library||[]).length} 首`;
     $('lib-page').textContent=`${libPage+1} / ${pages}`; $('lib-prev').disabled=libPage===0; $('lib-next').disabled=libPage>=pages-1;

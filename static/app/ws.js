@@ -237,7 +237,7 @@ function connect() {
       const f = data.face, uid = data.uid;
       const u = userOf(uid); if (u && !u.face) u.face = f;
       let hit = false;
-      for (const list of [S.dm, S.gifts, S.guards, S.sc, S.enters]) for (const x of list || []) if (x.uid === uid && !x.face) { x.face = f; hit = true; }
+      for (const list of [S.dm, S.gifts, S.guards, S.scs, S.enters]) for (const x of list || []) if (x.uid === uid && !x.face) { x.face = f; hit = true; }
       if (hit) { soon(renderGifts, 'g'); soon(renderDm, 'd'); soon(renderSc, 's'); soon(renderEnters, 'e'); }
     } else if (type === 'lan') {  // 手机打开（局域网）开关变了
       S.lan = data; drawLinks();

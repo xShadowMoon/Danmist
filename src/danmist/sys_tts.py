@@ -109,6 +109,7 @@ class SysTTS:
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.DEVNULL,
+                limit=16 * 1024 * 1024,
                 creationflags=NO_WINDOW,
             )
             raw = await asyncio.wait_for(proc.stdout.readline(), timeout=15)
@@ -156,7 +157,7 @@ class SysTTS:
                 self.proc.stdin.write(req.encode('utf-8'))
                 await self.proc.stdin.drain()
                 raw = await asyncio.wait_for(self.proc.stdout.readline(), timeout=15)
-            except (OSError, asyncio.TimeoutError) as e:
+            except (OSError, asyncio.TimeoutError, ValueError) as e:
                 self.close()
                 raise ValueError(f'内置系统语音超时或断开：{e}')
             if not raw:

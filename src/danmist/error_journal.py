@@ -16,12 +16,20 @@ DAY = 86400
 MAX_ERRORS = 2000
 
 
+_RE_URL = re.compile(r'https?://[^\s<>\"\']+', re.I)
+_RE_HDR = re.compile(r'(?:set-cookie|cookie|authorization)\s*[=:：]\s*[^\r\n]+', re.I | re.M)
+_RE_BEARER = re.compile(r'\bBearer\s+\S+', re.I)
+_RE_SECRET = re.compile(r"(?:[\"']?)(?:[a-z_]*token|[a-z_]*secret|password|passwd|api[_-]?key|sessdata|bili_jct|dedeuserid|cookie|authorization)(?:[\"']?)\s*(?:[=:：]|\s)\s*(?:\"[^\"]*\"|'[^']*'|[^\s,;}]+)", re.I)
+_RE_DAY = re.compile(r'\d{4}-\d{2}-\d{2}')
+_RE_RETRY = re.compile(r'((?:total_)?retry_count)=\d+')
+
+
 def redact(value):
     text = redact_admin(value)
-    text = re.sub(r'https?://[^\s<>\"\']+', '[网址已隐藏]', text, flags=re.I)
-    text = re.sub(r'(?im)(?:set-cookie|cookie|authorization)\s*[=:：]\s*[^\r\n]+', '[凭据已隐藏]', text)
-    text = re.sub(r'(?i)\bBearer\s+\S+', 'Bearer [隐藏]', text)
-    text = re.sub(r"(?i)(?:[\"']?)(?:[a-z_]*token|[a-z_]*secret|password|passwd|api[_-]?key|sessdata|bili_jct|dedeuserid|cookie|authorization)(?:[\"']?)\s*(?:[=:：]|\s)\s*(?:\"[^\"]*\"|'[^']*'|[^\s,;}]+)", '[凭据已隐藏]', text)
+    text = _RE_URL.sub('[网址已隐藏]', text)
+    text = _RE_HDR.sub('[凭据已隐藏]', text)
+    text = _RE_BEARER.sub('Bearer [隐藏]', text)
+    text = _RE_SECRET.sub('[凭据已隐藏]', text)
     return ' '.join(text.split())[:500]
 
 
@@ -34,6 +42,8 @@ class ErrorJournal(logging.Handler):
         super().__init__(logging.WARNING)
         self.path, self.marker, self.writer, self.hour = path, marker, writer, hour
         self.rows, self.last_day = [], ''
+        self._index = {}  # (key, hour) -> row dict
+        self._last_prune = float('-inf')
         self.dirty = self.marker_dirty = False
         self.guard = threading.RLock()
         self.sending = False
@@ -50,8 +60,9 @@ class ErrorJournal(logging.Handler):
                                 and r.get('level') in ('WARNING', 'ERROR', 'CRITICAL')
                                 and 0 < r['count'] <= 10**12 and all(isinstance(r.get(k), str) for k in ('message', 'source', 'level'))):
                             message, source = redact(r['message']), redact(r['source'])[:120]
-                            self.rows.append({**r, 'message': message, 'source': source, 'key': self.key(r['level'], message, source)})
-                elif kind == 'marker' and isinstance(data, dict) and re.fullmatch(r'\d{4}-\d{2}-\d{2}', str(data.get('day', ''))):
+                            row = {**r, 'message': message, 'source': source, 'key': self.key(r['level'], message, source)}
+                            self.rows.append(row)
+                elif kind == 'marker' and isinstance(data, dict) and _RE_DAY.fullmatch(str(data.get('day', ''))):
                     self.last_day = data['day']
             except (OSError, ValueError, TypeError):
                 pass
@@ -61,27 +72,39 @@ class ErrorJournal(logging.Handler):
     def key(level, message, source):
         return hashlib.sha256((level + '\n' + source + '\n' + message).encode('utf-8', errors='replace')).hexdigest()
 
+    def _rebuild_index(self):
+        self._index = {(r['key'], r['hour']): r for r in self.rows}
+
     def prune(self, now):
         with self.guard:
             kept = sorted((r for r in self.rows if now - 7 * DAY <= r['last'] <= now + DAY), key=lambda r: r['last'])[-MAX_ERRORS:]
             if kept != self.rows:
                 self.rows = kept
                 self.dirty = True
+            self._rebuild_index()
+            self._last_prune = now
 
     def add(self, level, message, source, now=None, count=1):
         now = time.time() if now is None else now
         message, source = redact(message), redact(source)[:120]
         key, hour = self.key(level, message, source), hour_start(now)
         with self.guard:
-            self.prune(now)
-            found = next((r for r in reversed(self.rows) if r['key'] == key and r['hour'] == hour), None)
-            if found:
+            # 只有时间跨度超过 60 秒或超过上限时才全量排序裁剪，避免每条日志都 O(N log N)
+            if len(self.rows) >= MAX_ERRORS or abs(now - self._last_prune) >= 60:
+                self.prune(now)
+            elif len(self._index) != len(self.rows):
+                self._rebuild_index()
+            found = self._index.get((key, hour))
+            if found is not None and now - 7 * DAY <= found['last'] <= now + DAY:
                 found['count'] = min(10**12, found['count'] + count)
                 found['last'] = now
             else:
-                self.rows.append({'key': key, 'hour': hour, 'first': now, 'last': now, 'count': min(10**12, count),
-                                  'level': level, 'message': message, 'source': source})
-            self.prune(now)
+                row = {'key': key, 'hour': hour, 'first': now, 'last': now, 'count': min(10**12, count),
+                       'level': level, 'message': message, 'source': source}
+                self.rows.append(row)
+                self._index[(key, hour)] = row
+                if len(self.rows) > MAX_ERRORS:
+                    self.prune(now)
             self.dirty = True
 
     def emit(self, record):
@@ -89,7 +112,7 @@ class ErrorJournal(logging.Handler):
             # 审查时加：网页或 OBS 那头自己关掉连接（Windows 上是 WinError 10054 这类），不是后台出错，不记也不进日报
             if record.exc_info and isinstance(record.exc_info[1], (ConnectionResetError, ConnectionAbortedError, BrokenPipeError)):
                 return
-            message = re.sub(r'((?:total_)?retry_count)=\d+', r'\1=…', record.getMessage())
+            message = _RE_RETRY.sub(r'\1=…', record.getMessage())
             if record.exc_info and record.exc_info[1]:
                 message += '：' + str(record.exc_info[1])
             self.add(record.levelname, message, f'{record.name}:{record.filename}:{record.lineno}',
@@ -114,12 +137,11 @@ class ErrorJournal(logging.Handler):
     def summary(self, cutoff):
         merged = {}
         with self.guard:
-            rows = copy.deepcopy(self.rows)
+            rows = [dict(r) for r in self.rows if cutoff - DAY <= r['hour'] < cutoff]
         for row in rows:
-            if cutoff - DAY <= row['hour'] < cutoff:
-                group = merged.setdefault(row['key'], {**row, 'count': 0})
-                group['count'] += row['count']
-                group['last'] = max(group['last'], row['last'])
+            group = merged.setdefault(row['key'], {**row, 'count': 0})
+            group['count'] += row['count']
+            group['last'] = max(group['last'], row['last'])
         if not merged:
             return ''
         lines = [f"雾幕错误汇总（截至 {dt.datetime.fromtimestamp(cutoff):%m-%d %H:%M}，过去 24 小时）",

@@ -4,14 +4,21 @@
 
 
 
+_PRIVATE_KEYS = frozenset({
+    'flow', 'income', 'total', 'spend', 'brief', 'rank', 'gift_stats', 'viewers',
+    'notes', 'songbook', 'library', 'responses', 'backing', 'req_ids', 'note',
+    'profiles', 'profile', 'sc_read', 'mutes', 'title_presets',
+})
+
+
 def public_view(data):
     """公开单次礼物/SC金额用于上屏；隐藏收入汇总、个人消费和管理资料。递归处理嵌套事件。"""
-    private = {'flow', 'income', 'total', 'spend', 'brief', 'rank', 'gift_stats', 'viewers',
-               'notes', 'songbook', 'library', 'responses', 'backing', 'req_ids', 'note', 'profiles', 'profile', 'sc_read', 'mutes', 'title_presets'}
-    if isinstance(data, dict):
-        return {k: public_view(v) for k, v in data.items() if k not in private}
-    if isinstance(data, list):
-        return [public_view(v) for v in data]
+    t = type(data)
+    if t is dict:
+        return {k: (public_view(v) if type(v) in (dict, list) else v)
+                for k, v in data.items() if k not in _PRIVATE_KEYS}
+    if t is list:
+        return [(public_view(v) if type(v) in (dict, list) else v) for v in data]
     return data
 
 
@@ -23,33 +30,20 @@ def public_view(data):
 # 这里是按「只挑要给的」来写的：以后本场数据里加了新东西，默认不会漏给普通链接。
 VIEWER_ROOM = ('title', 'live', 'room_real', 'bili_ok', 'online', 'watched', 'watched_text', 'live_time', 'likes', 'area', 'area_id',
                'area_rank', 'area_rank_name', 'pop_rank', 'top', 'uid', 'face', 'anchor_face', 'cover', 'guard', 'up_at', 'down_at')
-
-
 VIEWER_ENTER = ('t', 'uid', 'name', 'face', 'kind', 'guard', 'plat')
-
-
 VIEWER_GUARD = ('id', 't', 'uid', 'name', 'face', 'level', 'level_name', 'num', 'unit', 'op', 'days', 'fx', 'fxj')
-
-
 VIEWER_USER = ('uid', 'name', 'face', 'first', 'last', 'dm', 'enter', 'guard', 'medal')
-
-
 VIEWER_REQ = ('id', 't', 'uid', 'name', 'face', 'guard', 'kind', 'text', 'song', 'done', 'over', 'queued_id')
-
-
 VIEWER_GUARDLIST = ('uid', 'name', 'face', 'level', 'days', 't')
-
-
 VIEWER_DM = ('t', 'uid', 'name', 'face', 'text', 'medal', 'medal_level', 'medal_room', 'medal_dim', 'wealth', 'reply', 'guard', 'admin', 'emoticon', 'emots', 'i', 'kind', 'link', 'plat')
-
-
 VIEWER_SC = ('id', 't', 'uid', 'name', 'face', 'price', 'text', 'guard', 'end', 'icon')
-
-
 VIEWER_GIFT = ('id', 't', 'uid', 'name', 'face', 'gift', 'num', 'img', 'guard', 'blind', 'source', 'plat')
-
-
 VIEWER_SONG = ('id', 'name', 'done', 'now', 'done_at', 'artist', 'tags')
+
+_VIEWER_PICK = {'dm': VIEWER_DM, 'room': VIEWER_ROOM, 'enter': VIEWER_ENTER, 'enter_update': VIEWER_ENTER,
+                'face': ('uid', 'face'), 'req': VIEWER_REQ}
+_VIEWER_LIST = {'songs': VIEWER_SONG, 'guards_all': VIEWER_GUARD, 'guardlist': VIEWER_GUARDLIST, 'reqs': VIEWER_REQ}
+_VIEWER_PASS = frozenset(('music', 'emots', 'ver', 'tags'))
 
 
 def pick(row, keys):
@@ -77,43 +71,27 @@ def viewer_snapshot(snap):
 
 def viewer_view(kind, data):
     """一条推送给普通链接时长什么样；返回 None 就是不发。"""
-    if kind == 'dm':
-        return pick(data, VIEWER_DM)
+    if kind in _VIEWER_PICK:
+        return pick(data, _VIEWER_PICK[kind])
+    if kind in _VIEWER_LIST:
+        return [pick(x, _VIEWER_LIST[kind]) for x in data]
+    if kind in _VIEWER_PASS:
+        return data
     if kind == 'sc':
-        return {'item': pick(data['item'], VIEWER_SC)}
+        return {'item': pick(data['item'], VIEWER_SC)} if isinstance(data, dict) and isinstance(data.get('item'), dict) else None
     if kind == 'gift':
-        return {'item': viewer_gift(data['item'])}
-    if kind == 'songs':
-        return [pick(x, VIEWER_SONG) for x in data]
-    if kind == 'room':
-        return pick(data, VIEWER_ROOM)
-    if kind in ('enter', 'enter_update'):
-        return pick(data, VIEWER_ENTER)
+        return {'item': viewer_gift(data['item'])} if isinstance(data, dict) and isinstance(data.get('item'), dict) else None
     if kind == 'guard':
-        if not isinstance(data.get('item'), dict):
+        if not isinstance(data, dict) or not isinstance(data.get('item'), dict):
             return None
         out = {'item': pick(data['item'], VIEWER_GUARD)}
         if isinstance(data.get('user'), dict):
             out['user'] = pick(data['user'], VIEWER_USER)
         return out
-    if kind == 'guards_all':
-        return [pick(x, VIEWER_GUARD) for x in data]
-    if kind == 'face':
-        return pick(data, ('uid', 'face'))
-    if kind == 'music':
-        return data
-    if kind == 'guardlist':
-        return [pick(x, VIEWER_GUARDLIST) for x in data]
-    if kind == 'req':
-        return pick(data, VIEWER_REQ)
-    if kind == 'reqs':
-        return [pick(x, VIEWER_REQ) for x in data]
     if kind == 'xrooms':
         return {'open': True, 'rooms': data.get('rooms') or []} if data.get('open') else {'open': False, 'rooms': []}
     if kind == 'snapshot':
         return viewer_snapshot(data)
-    if kind in ('emots', 'ver'):
-        return data
     return None
 
 

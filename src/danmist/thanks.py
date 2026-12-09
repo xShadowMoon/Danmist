@@ -6,8 +6,12 @@
 """
 import asyncio
 import json
+import math
 import os
+import re
 import time
+
+_PLACEHOLDER_RE = re.compile(r'\{([a-z]+)\}')
 
 DEFAULTS = {
     'on': False, 'gift_on': True, 'guard_on': True, 'sc_on': True,
@@ -31,12 +35,15 @@ def clean(conf, old=None):
             out[k] = bool(conf[k])
     try:
         if 'gift_min' in conf:
-            out['gift_min'] = max(0.0, min(100000.0, round(float(conf['gift_min']), 2)))
+            gm = float(conf['gift_min'])
+            if not math.isfinite(gm):
+                raise ValueError('数字填得不对')
+            out['gift_min'] = max(0.0, min(100000.0, round(gm, 2)))
         if 'gap' in conf:
             out['gap'] = max(3, min(120, int(conf['gap'])))
         if 'maxlen' in conf:
             out['maxlen'] = 40 if int(conf['maxlen']) >= 40 else 30 if int(conf['maxlen']) >= 30 else 20
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         raise ValueError('数字填得不对')
     for k in ('gift', 'guard', 'sc', 'enter', 'follow'):
         if k in conf:
@@ -48,10 +55,8 @@ def clean(conf, old=None):
 
 
 def fill(tpl, **kw):
-    text = tpl
-    for k, v in kw.items():
-        text = text.replace('{' + k + '}', str(v))
-    return text
+    """单遍替换占位符，防止观众名字里含 {gift}/{num} 等触发二次替换注入。"""
+    return _PLACEHOLDER_RE.sub(lambda m: str(kw[m.group(1)]) if m.group(1) in kw else m.group(0), str(tpl or ''))
 
 
 class Thanks:
@@ -72,7 +77,7 @@ class Thanks:
     def set(self, conf):
         self.conf = clean(conf, self.conf)
         if self.path:
-            os.makedirs(os.path.dirname(self.path), exist_ok=True)
+            os.makedirs(os.path.dirname(self.path) or '.', exist_ok=True)
             self.write_json(self.path, self.conf)
         if not self.conf['on']:
             self.queue.clear()
@@ -99,6 +104,8 @@ class Thanks:
         if not self.ready('gift') or item.get('source') == '下播' or item.get('plat'):
             return
         key = item.get('id')
+        if key is None:
+            key = f"anon-{item.get('uid', 0)}-{item.get('gift', '')}"
         old = self.timers.pop(key, None)
         if old:
             old.cancel()
@@ -112,7 +119,7 @@ class Thanks:
         self.timers[key] = asyncio.get_event_loop().call_later(COMBO_WAIT, fire)
 
     def on_guard(self, item):
-        if not self.ready('guard') or item.get('source') == '下播':
+        if not self.ready('guard') or item.get('source') == '下播' or item.get('plat'):
             return
         self.push('guard', item.get('name', ''), fill(self.conf['guard'], name=item.get('name', ''), level=item.get('level_name', '舰长'),
                                                        num=item.get('num', 1), unit=item.get('unit', '月')))
@@ -163,6 +170,8 @@ class Thanks:
             used.append(q)
         for q in used:
             self.queue.remove(q)
+        if len(names) == 1 and used:
+            return used[0][3]
         return self.short(prefix + '、'.join(names) + suffix)
 
     def next_text(self):

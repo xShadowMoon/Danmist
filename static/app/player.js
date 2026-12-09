@@ -89,21 +89,24 @@ class MusicPlayer {
   setVolume(v) { this.vol = Math.max(0, Math.min(1, v)); this.apply(); }
   ramp(to, ms) {
     clearInterval(this.fadeT);
+    if (this._fadeDone) { const d = this._fadeDone; this._fadeDone = null; d(); }
     const from = this.fade, t0 = performance.now();
     return new Promise(done => {
+      this._fadeDone = done;
       this.fadeT = setInterval(() => {
-        const k = Math.min(1, (performance.now() - t0) / ms);
+        const k = Math.min(1, (performance.now() - t0) / Math.max(1, ms));
         this.fade = from + (to - from) * k; this.apply();
-        if (k >= 1) { clearInterval(this.fadeT); done(); }
+        if (k >= 1) { clearInterval(this.fadeT); this._fadeDone = null; done(); }
       }, 40);
     });
   }
   async stop() {
-    this.seq++;
+    const seq = ++this.seq;
     this.clearPending();
     this.needResume = false;
     this.fadingOut = false;
     if (!this.audio.paused) await this.ramp(0, 500);
+    if (seq !== this.seq) return;
     this.audio.pause(); this.audio.removeAttribute('src'); this.audio.load(); this.cur = '';
   }
   async update(m) {

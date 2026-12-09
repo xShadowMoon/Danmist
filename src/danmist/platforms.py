@@ -113,7 +113,9 @@ def _t_head(b, i):
     return tag, t, i
 
 
-def _t_val(b, i, t):
+def _t_val(b, i, t, depth=0):
+    if depth > 32:
+        raise ValueError('tars nesting too deep')
     if t == 0:
         return struct.unpack_from('>b', b, i)[0], i + 1
     if t == 1:
@@ -128,39 +130,51 @@ def _t_val(b, i, t):
         return struct.unpack_from('>d', b, i)[0], i + 8
     if t in (6, 7):
         n, i = (b[i], i + 1) if t == 6 else (struct.unpack_from('>I', b, i)[0], i + 4)
+        if n > len(b) - i:
+            raise ValueError('tars string length out of range')
         return b[i:i + n].decode('utf-8', 'replace'), i + n
     if t == 8:
-        _, lt, i = _t_head(b, i); n, i = _t_val(b, i, lt)
+        _, lt, i = _t_head(b, i); n, i = _t_val(b, i, lt, depth + 1)
+        if not isinstance(n, int) or n < 0 or n > len(b) - i:
+            raise ValueError('tars map length out of range')
         m = {}
         for _ in range(n):
-            _, kt, i = _t_head(b, i); k, i = _t_val(b, i, kt)
-            _, vt, i = _t_head(b, i); v, i = _t_val(b, i, vt)
+            _, kt, i = _t_head(b, i); k, i = _t_val(b, i, kt, depth + 1)
+            _, vt, i = _t_head(b, i); v, i = _t_val(b, i, vt, depth + 1)
+            if not isinstance(k, (int, float, str, bytes)):
+                raise ValueError('unhashable tars map key')
             m[k] = v
         return m, i
     if t == 9:
-        _, lt, i = _t_head(b, i); n, i = _t_val(b, i, lt)
+        _, lt, i = _t_head(b, i); n, i = _t_val(b, i, lt, depth + 1)
+        if not isinstance(n, int) or n < 0 or n > len(b) - i:
+            raise ValueError('tars list length out of range')
         out = []
         for _ in range(n):
-            _, et, i = _t_head(b, i); v, i = _t_val(b, i, et); out.append(v)
+            _, et, i = _t_head(b, i); v, i = _t_val(b, i, et, depth + 1); out.append(v)
         return out, i
     if t == 10:
-        return tars_read(b, i)
+        return tars_read(b, i, depth + 1)
     if t == 12:
         return 0, i
     if t == 13:
         _, _, i = _t_head(b, i)
-        _, lt, i = _t_head(b, i); n, i = _t_val(b, i, lt)
+        _, lt, i = _t_head(b, i); n, i = _t_val(b, i, lt, depth + 1)
+        if not isinstance(n, int) or n < 0 or n > len(b) - i:
+            raise ValueError('tars bytes length out of range')
         return bytes(b[i:i + n]), i + n
     raise ValueError(f'tars type {t}')
 
 
-def tars_read(b, i=0):
+def tars_read(b, i=0, depth=0):
+    if depth > 32:
+        raise ValueError('tars nesting too deep')
     out = {}
     while i < len(b):
         tag, t, i = _t_head(b, i)
         if t == 11:
             return out, i
-        v, i = _t_val(b, i, t)
+        v, i = _t_val(b, i, t, depth)
         out[tag] = v
     return out, i
 
@@ -264,12 +278,19 @@ class Douyu(Source):
             self.state = '已连接'
             if show_status is None:
                 self.set_live(True)
-            buf, last = b'', time.time()
+            buf, last = b'', time.monotonic()
             while True:
-                if time.time() - last > 40:
+                wait = 40.0 - (time.monotonic() - last)
+                if wait <= 0:
                     await ws.send_bytes(_dy_pack('type@=mrkl/'))
-                    last = time.time()
-                m = await ws.receive(timeout=50)
+                    last = time.monotonic()
+                    wait = 40.0
+                try:
+                    m = await ws.receive(timeout=wait)
+                except asyncio.TimeoutError:
+                    await ws.send_bytes(_dy_pack('type@=mrkl/'))
+                    last = time.monotonic()
+                    continue
                 if m.type != aiohttp.WSMsgType.BINARY:
                     raise ConnectionError(f'斗鱼关了连接（{m.type}）')
                 buf += m.data
@@ -280,7 +301,10 @@ class Douyu(Source):
                     if len(buf) < n + 4:
                         break
                     body, buf = buf[12:n + 4].rstrip(b'\0').decode('utf-8', 'replace'), buf[n + 4:]
-                    self.handle(_dy_parse(body))
+                    try:
+                        self.handle(_dy_parse(body))
+                    except (ValueError, TypeError, KeyError):
+                        continue
 
     def handle(self, d):
         t, ic = d.get('type'), d.get('ic', '')
@@ -313,12 +337,19 @@ class Huya(Source):
             await ws.send_bytes(bytes(_TW().int(0, 16).bytes(1, bytes(req.b)).b))
             self.state = '已连接'
             self.set_live(True if not is_on else is_on.group(1) == 'true', intro.group(1) if intro else '')
-            last = time.time()
+            last = time.monotonic()
             while True:
-                if time.time() - last > 50:  # 心跳：空的 WebSocketCommand（类型 1）
+                wait = 50.0 - (time.monotonic() - last)
+                if wait <= 0:  # 心跳：空的 WebSocketCommand（类型 1）
                     await ws.send_bytes(bytes(_TW().int(0, 1).b))
-                    last = time.time()
-                m = await ws.receive(timeout=60)
+                    last = time.monotonic()
+                    wait = 50.0
+                try:
+                    m = await ws.receive(timeout=wait)
+                except asyncio.TimeoutError:
+                    await ws.send_bytes(bytes(_TW().int(0, 1).b))
+                    last = time.monotonic()
+                    continue
                 if m.type != aiohttp.WSMsgType.BINARY:
                     raise ConnectionError(f'虎牙关了连接（{m.type}）')
                 try:
@@ -330,7 +361,7 @@ class Huya(Source):
                         p, _ = tars_read(d.get(1, b''))
                         for it in p.get(1) or []:
                             self.handle(it.get(0), it.get(1, b''))
-                except (ValueError, IndexError, struct.error, AttributeError):
+                except (ValueError, IndexError, struct.error, AttributeError, RecursionError, TypeError):
                     continue
 
     def handle(self, uri, data):

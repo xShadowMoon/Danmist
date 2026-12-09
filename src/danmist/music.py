@@ -8,8 +8,10 @@
 """
 import asyncio
 import base64
+import collections
 import io
 import json
+import math
 import os
 import random
 import re
@@ -184,7 +186,7 @@ class NetEase:
             raise ValueError(f'网易云搜歌没成功（{(j or {}).get("code") if isinstance(j, dict) else "?"}）')
         out = []
         for s in ((j or {}).get('result') or {}).get('songs') or []:
-            out.append({'src': '163', 'sid': str(s.get('id')), 'title': str(s.get('name') or ''),
+            out.append({'src': '163', 'sid': str(s.get('id') or ''), 'title': str(s.get('name') or ''),
                         'artist': ' / '.join(str(a.get('name') or '') for a in s.get('artists') or []),
                         'dur': int((s.get('duration') or 0) / 1000), 'cover': ''})
         return out
@@ -210,7 +212,7 @@ class NetEase:
         pl = (j or {}).get('result') or (j or {}).get('playlist') or {}
         out = []
         for s in pl.get('tracks') or []:
-            out.append({'src': '163', 'sid': str(s.get('id')), 'title': str(s.get('name') or ''),
+            out.append({'src': '163', 'sid': str(s.get('id') or ''), 'title': str(s.get('name') or ''),
                         'artist': ' / '.join(str(a.get('name') or '') for a in (s.get('artists') or s.get('ar') or [])),
                         'dur': int((s.get('duration') or s.get('dt') or 0) / 1000), 'cover': ''})
         return [s for s in out if s['sid'] and s['dur']]
@@ -516,7 +518,10 @@ class MusicService:
         self.app_tipped = False  # 「把客户端放到副屏」每次打开雾幕后第一次用客户端放歌时提醒一次
         self.bg_tasks = set()
         self.skip_voters = set() # 当前这首歌的投票切歌 UID 集合（切歌或放完清空）
-        self.pri_tickets = {}    # uid -> 剩余打赏插队次数
+        self.pri_tickets = collections.OrderedDict()  # uid -> 剩余打赏插队次数（LRU 淘汰避免误清所有已付券）
+        self._pri_events = collections.deque(maxlen=2000)
+        self._pri_events_set = set()
+        self._ban_cache = None   # (raw_songs, raw_artists, raw_users, songs_pairs, artists_pairs, banned_uids)
         try:
             with open(self.file, encoding='utf-8') as f:
                 j = json.load(f)
@@ -608,41 +613,67 @@ class MusicService:
         """推一条点歌状态轻提示给 OBS 放歌源（/obs-music）"""
         self.emit('music_toast', {'kind': kind, 'title': str(title or '')[:60], 'sub': str(sub or '')[:80], 't': int(time.time())})
 
-    def grant_priority(self, uid, yuan):
+    def _bans(self):
+        R = self.rules
+        key = (R.get('ban_songs') or '', R.get('ban_artists') or '', R.get('ban_users') or '')
+        c = self._ban_cache
+        if c is None or c[0] != key:
+            songs = tuple((w, w.lower()) for w in split_terms(key[0]))
+            artists = tuple((w, w.lower()) for w in split_terms(key[1]))
+            uids = frozenset(split_uids(key[2]))
+            c = (key, songs, artists, uids)
+            self._ban_cache = c
+        return c[1], c[2], c[3]
+
+    def grant_priority(self, uid, yuan, event_id=None):
         """单次送礼 / SC / 上舰满 pri_yuan 元时，给这位观众记一张插队券"""
         need = int(self.rules.get('pri_yuan') or 0)
         if not self.rules.get('on') or need <= 0 or not uid:
             return False
         try:
             amt = float(yuan or 0)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return False
-        if amt < need:
+        if not math.isfinite(amt) or amt < need:
             return False
-        if len(self.pri_tickets) > 2000:
-            self.pri_tickets.clear()
-        self.pri_tickets[int(uid)] = min(10, self.pri_tickets.get(int(uid), 0) + 1)
+        if event_id is not None:
+            eid = str(event_id)
+            if eid in self._pri_events_set:
+                return False
+            if len(self._pri_events) == self._pri_events.maxlen:
+                self._pri_events_set.discard(self._pri_events[0])
+            self._pri_events.append(eid)
+            self._pri_events_set.add(eid)
+        uid_i = int(uid)
+        self.pri_tickets[uid_i] = min(10, self.pri_tickets.get(uid_i, 0) + 1)
+        self.pri_tickets.move_to_end(uid_i)
+        while len(self.pri_tickets) > 2000:
+            self.pri_tickets.popitem(last=False)
         return True
 
     def current(self):
         return next((x for x in self.queue if x['state'] == 'play'), None)
 
     def _banned_text(self, text, artist=''):
-        low_t = str(text or '').lower()
-        for w in split_terms(self.rules.get('ban_songs')):
-            if w.lower() in low_t:
-                return f'这首歌在禁点名单里（{w}）'
-        low_a = str(artist or '').lower()
-        if low_a:
-            for w in split_terms(self.rules.get('ban_artists')):
-                if w.lower() in low_a:
-                    return f'这位歌手在禁点名单里（{w}）'
+        ban_songs, ban_artists, _ = self._bans()
+        if ban_songs:
+            low_t = str(text or '').lower()
+            for orig, low_w in ban_songs:
+                if low_w in low_t:
+                    return f'这首歌在禁点名单里（{orig}）'
+        if ban_artists and artist:
+            low_a = str(artist).lower()
+            for orig, low_w in ban_artists:
+                if low_w in low_a:
+                    return f'这位歌手在禁点名单里（{orig}）'
         return ''
 
     # ---------- 弹幕来的 ----------
     def check(self, d, own_room, followed, text=''):
         R = self.rules
-        if d.get('uid') in split_uids(R.get('ban_users')):
+        _, _, ban_uids = self._bans()
+        uid = d.get('uid')
+        if uid in ban_uids:
             return '你暂时不能点歌'
         banned = self._banned_text(text)
         if banned:
@@ -657,9 +688,9 @@ class MusicService:
             return f'荣耀等级不到 {R["wealth"]}'
         if R['follow'] and not g and not own_medal and not followed:
             return '要先关注主播'
-        if R['max'] and sum(1 for x in self.queue if x['uid'] == d['uid'] and x['state'] in ('wait', 'ok', 'play')) >= R['max']:
+        if uid and R['max'] and sum(1 for x in self.queue if x['uid'] == uid and not x.get('idle') and x['state'] in ('wait', 'ok', 'play')) >= R['max']:
             return f'每人最多排 {R["max"]} 首'
-        left = int(self.last_req.get(d['uid'], 0) + R['cd_user'] - time.time()) if R['cd_user'] else 0
+        left = int(self.last_req.get(uid, 0) + R['cd_user'] - time.time()) if (uid and R['cd_user']) else 0
         if left > 0:
             return f'点太快了，{left} 秒后再点'
         return ''
@@ -760,7 +791,8 @@ class MusicService:
 
     def cancel_by(self, d):
         """弹幕「取消点歌」：撤掉这个人最后点的、还没开始放的那首"""
-        it = next((x for x in reversed(self.queue) if x['uid'] == d['uid'] and x['state'] in ('ok', 'wait')), None)
+        uid = d.get('uid')
+        it = next((x for x in reversed(self.queue) if uid and x['uid'] == uid and not x.get('idle') and x['state'] in ('ok', 'wait')), None)
         if not it:
             self.reply(d, '你没有排着的歌')
             return False
@@ -914,13 +946,13 @@ class MusicService:
         if not cur:
             return False
         R = self.rules
-        ok = (R['skip'] == 'req' and cur['uid'] == d['uid']) or (R['skip'] == 'guard' and (d.get('guard') or 0) > 0)
+        uid = d.get('uid')
+        ok = (R['skip'] == 'req' and bool(uid) and cur['uid'] == uid) or (R['skip'] == 'guard' and (d.get('guard') or 0) > 0)
         if ok:
             self.toast('skip', f'{d.get("name") or "观众"} 切掉了《{cur.get("title") or ""}》')
             self.next('skip')
             return True
         need = int(R.get('skip_votes') or 0)
-        uid = d.get('uid')
         if need >= 2 and uid:
             if uid not in self.skip_voters:
                 self.skip_voters.add(uid)
@@ -939,7 +971,11 @@ class MusicService:
     def command(self, c):
         cmd = c['cmd']
         if cmd == 'music_vol':
-            self.rules['vol'] = max(0, min(100, int(c.get('vol') or 0)))
+            try:
+                vol = int(c.get('vol') or 0)
+            except (TypeError, ValueError, OverflowError):
+                raise ValueError('音量数字不对')
+            self.rules['vol'] = max(0, min(100, vol))
             self.push()
             return f'音量 {self.rules["vol"]}%'
         if cmd == 'music_rules':
@@ -957,13 +993,17 @@ class MusicService:
         if cmd == 'music_ok' and it['state'] in ('wait', 'deny') and it.get('sid'):
             it['state'] = 'ok'
             it.pop('why', None)
+            cur = self.current()
+            if cur and cur.get('idle'):
+                cur['state'] = 'done'
         elif cmd == 'music_del':
             if it['state'] == 'play':
                 self.next('skip')
             it['state'] = 'skip'
         elif cmd == 'music_top' and it['state'] in ('ok', 'wait'):
             self.queue.remove(it)
-            i = next((k + 1 for k, x in enumerate(self.queue) if x['state'] == 'play'), len([x for x in self.queue if x['state'] in ('done', 'skip')]))
+            i = next((k + 1 for k, x in enumerate(self.queue) if x['state'] == 'play'),
+                     next((k for k, x in enumerate(self.queue) if x['state'] in ('ok', 'wait')), len(self.queue)))
             self.queue.insert(i, it)
         self.push()
         self.wake.set()
@@ -1012,13 +1052,25 @@ class MusicService:
             return ''
         return await self.providers[it['src']].url(it['sid'])
 
+    def _finish_song(self, cur):
+        cur['state'] = 'done'
+        self.played[cur.get('sid', '')] = time.time()
+        self.skip_voters.clear()
+        self.push()
+
+    def _sweep_flows(self):
+        for k in [k for k, f in self.qq_flows.items() if time.time() - f['t'] > 300]:
+            self.drop_flow(k)
+
     async def run(self, session):
         self.session = session
         while True:
+            self._sweep_flows()
             try:
                 cur = self.current()
                 if not self.rules['on']:
                     self.client_stop()
+                    self.skip_voters.clear()
                     if cur:
                         cur['state'] = 'ok'
                         cur.pop('start', None)
@@ -1060,10 +1112,7 @@ class MusicService:
                     cur = nxt
                 left = cur['start'] + cur['dur'] + 1 - time.time()
                 if left <= 0:
-                    cur['state'] = 'done'
-                    self.played[cur.get('sid', '')] = time.time()
-                    self.skip_voters.clear()
-                    self.push()
+                    self._finish_song(cur)
                     continue
                 self.wake.clear()
                 try:
@@ -1072,10 +1121,7 @@ class MusicService:
                     pass
                 c2 = self.current()
                 if c2 is cur and time.time() >= cur['start'] + cur['dur'] + 1:
-                    cur['state'] = 'done'
-                    self.played[cur.get('sid', '')] = time.time()
-                    self.skip_voters.clear()
-                    self.push()
+                    self._finish_song(cur)
                 elif c2 is not cur:
                     self.push()
             except asyncio.CancelledError:
@@ -1083,5 +1129,3 @@ class MusicService:
             except Exception as e:  # 别让一首歌的问题把整个点歌停了
                 self.log.warning('放歌出错：%s', e)
                 await asyncio.sleep(3)
-            for k in [k for k, f in self.qq_flows.items() if time.time() - f['t'] > 300]:
-                self.drop_flow(k)

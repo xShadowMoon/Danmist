@@ -1,6 +1,4 @@
-"""歌曲资料和待回应任务。与直播间数据分开保存，清零本场不会清空曲库或待办。"""
-import copy
-import time
+"""歌曲资料。与直播间数据分开保存，清零本场不会清空曲库。"""
 from urllib.parse import urlsplit
 
 
@@ -46,67 +44,3 @@ def clean_song(row):
     if 'lyrics' in row:
         out['lyrics'] = str(row.get('lyrics') or '').strip()[:8000]
     return out
-
-
-class ResponseQueue:
-    def __init__(self, path, read_json, write_json):
-        self.path, self.write_json = path, write_json
-        self.data = read_json(path) if path else {}
-        if not isinstance(self.data, dict):
-            self.data = {}
-        self.dirty = False
-
-    def save(self):
-        if self.path and self.dirty:
-            self.write_json(self.path, self.data)
-            self.dirty = False
-
-    def upsert(self, kind, item, session):
-        key = f"{session}:{kind}:{item.get('id') or str(item.get('uid')) + '-' + str(item.get('t'))}"
-        prev = self.data.get(key, {})
-        text = (item.get('text', '') if kind == 'sc' else
-                f"{item.get('gift', '')} ×{item.get('num', 1)}" if kind == 'gift' else
-                f"开通{item.get('level_name', '大航海')} ×{item.get('num', 1)}")
-        row = {**prev, 'id': key, 'kind': kind, 'source_id': str(item.get('id', '')),
-               'session': session, 'name': item.get('name', ''), 'uid': item.get('uid', 0),
-               'text': text, 'amount': item.get('price', item.get('yuan', 0)),
-               't': item.get('t', int(time.time())), 'done': prev.get('done', False),
-               'read': prev.get('read', False)}
-        if prev and prev.get('text') != text and prev.get('done'):
-            row['done'] = False  # 已答谢后又有连击，重新提示
-        if prev != row:
-            self.data[key] = row
-            self.dirty = True
-        return row
-
-    def rows(self):
-        return sorted(self.data.values(), key=lambda x: (x['done'], -x['t']))
-
-    def command(self, cmd, ids, value):
-        if not isinstance(ids, list) or len(ids) > 3000 or not isinstance(value, bool):
-            raise ValueError('无效的回应操作')
-        if not all(isinstance(key, str) for key in ids):
-            raise ValueError('无效的回应编号')
-        old = {key: copy.copy(self.data[key]) for key in ids if key in self.data}
-        old_dirty = self.dirty
-        field = 'read' if cmd == 'response_read' else 'done'
-        for key in ids:
-            if key in self.data:
-                self.data[key][field] = value
-                self.data[key]['updated'] = int(time.time())
-                self.dirty = True
-        try:
-            self.save()
-        except OSError:
-            self.data.update(old)
-            self.dirty = old_dirty
-            raise
-
-
-def read_object(path):
-    import json
-    try:
-        with open(path, encoding='utf-8') as f:
-            return json.load(f)
-    except (OSError, ValueError, TypeError):
-        return {}

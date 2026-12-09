@@ -51,28 +51,25 @@ def open_live_config(conf):
     return {'access_key_id': ak, 'access_key_secret': sk, 'app_id': app_id, 'auth_code': code}
 
 
-class TrackedClient(blivedm.BLiveClient):
+class _TrackedCloseMixin:
+    async def _on_ws_close(self):
+        await super()._on_ws_close()
+        if not self.hub.stopping:
+            connection_recovery.connection_state(self.hub, False)
+
+
+class TrackedClient(_TrackedCloseMixin, blivedm.BLiveClient):
     """使用现有库的关闭回调记录短断线，不必总等到 75 秒心跳超时。"""
     def __init__(self, hub, room_id, session):
         super().__init__(room_id, session=session)
         self.hub = hub
 
-    async def _on_ws_close(self):
-        await super()._on_ws_close()
-        if not self.hub.stopping:
-            connection_recovery.connection_state(self.hub, False)
 
-
-class TrackedOpenLiveClient(blivedm.OpenLiveClient):
+class TrackedOpenLiveClient(_TrackedCloseMixin, blivedm.OpenLiveClient):
     """B 站直播开放平台（主播身份码）客户端：免小号 Cookie 登录、官方合规、用户名不打码。"""
     def __init__(self, hub, access_key_id, access_key_secret, app_id, auth_code, session):
         super().__init__(access_key_id, access_key_secret, app_id, auth_code, session=session)
         self.hub = hub
-
-    async def _on_ws_close(self):
-        await super()._on_ws_close()
-        if not self.hub.stopping:
-            connection_recovery.connection_state(self.hub, False)
 
 
 class Handler(blivedm.BaseHandler):
@@ -83,6 +80,19 @@ class Handler(blivedm.BaseHandler):
     def __init__(self, hub):
         self.hub = hub
         self.seen = collections.deque(maxlen=500)  # 同一个礼物新旧两种协议可能各来一条，按 tid 去重
+        self._seen_set = set()
+        self._checked_cmds = set()
+
+    def _is_dup(self, key):
+        if not key:
+            return False
+        if key in self._seen_set:
+            return True
+        if len(self.seen) == self.seen.maxlen:
+            self._seen_set.discard(self.seen[0])
+        self.seen.append(key)
+        self._seen_set.add(key)
+        return False
 
     def handle(self, client, command):
         self.hub.bili_message_seen = True
@@ -94,7 +104,9 @@ class Handler(blivedm.BaseHandler):
                 raise ValueError('消息不是对象')
             cmd = str(command.get('cmd', '')).split(':')[0]
             # 没处理的 cmd 里带「活动 / 横幅」字样的，每种记一次原文到日志（2026-11-23：确认活动横幅是哪个 cmd，以后要加别的也好查）
-            if cmd not in self._CMD_CALLBACK_DICT and cmd not in Handler.notice_logged and len(Handler.notice_logged) < 50:
+            if cmd not in self._CMD_CALLBACK_DICT and cmd not in Handler.notice_logged and cmd not in self._checked_cmds and len(Handler.notice_logged) < 50:
+                if len(self._checked_cmds) < 200:
+                    self._checked_cmds.add(cmd)
                 raw = json.dumps(command, ensure_ascii=False)
                 if any(w in raw for w in ('查看活动', '活动', 'content_segments')):
                     Handler.notice_logged.add(cmd)
@@ -221,10 +233,8 @@ class Handler(blivedm.BaseHandler):
     def _on_gift(self, client, m: web_models.GiftMessage):
         if m.coin_type != 'gold':
             return  # 免费的银瓜子礼物不算收益
-        if m.tid:
-            if m.tid in self.seen:
-                return
-            self.seen.append(m.tid)
+        if self._is_dup(m.tid):
+            return
         # 盲盒按爆出来的礼物算流水，普通礼物按实付
         yuan = m.price * m.num / 1000 if m.blind_gift_name else m.total_coin / 1000
         self.hub.gift(m.uid, m.uname, m.face, m.gift_name, m.num, yuan,
@@ -258,12 +268,8 @@ class Handler(blivedm.BaseHandler):
                          int(m.glory_level or 0), m.reply_uname or '', m.msg_id or '')
 
     def _on_open_live_gift(self, client, m: open_models.GiftMessage):
-        if not m.paid:
+        if not m.paid or self._is_dup(m.msg_id):
             return  # 免费礼物不算收益
-        if m.msg_id:
-            if m.msg_id in self.seen:
-                return
-            self.seen.append(m.msg_id)
         uid = open_uid(m.open_id or m.union_id)
         blind = '盲盒' if (m.blind_gift and m.blind_gift.status) else ''
         unit_price = m.price if blind else (m.r_price or m.price)
@@ -272,10 +278,8 @@ class Handler(blivedm.BaseHandler):
                       m.gift_icon, m.guard_level, blind, m.gift_id)
 
     def _on_open_live_buy_guard(self, client, m: open_models.GuardBuyMessage):
-        if m.msg_id:
-            if m.msg_id in self.seen:
-                return
-            self.seen.append(m.msg_id)
+        if self._is_dup(m.msg_id):
+            return
         u = m.user_info
         uid = open_uid(u.open_id or u.union_id)
         self.hub.guard_buy(uid, u.uname, m.guard_level, max(1, int(m.guard_num or 1)),

@@ -35,8 +35,12 @@ def _color(v):
     return v.lower()
 
 
+UID_RE = re.compile(r'[0-9]{1,20}')
+TID_RE = re.compile(r'c[0-9a-z]{1,12}')
+
+
 def _uid(v):
-    if isinstance(v, bool) or not isinstance(v, (int, str)) or not re.fullmatch(r'\d{1,20}', str(v)):
+    if isinstance(v, bool) or not isinstance(v, (int, str)) or not UID_RE.fullmatch(str(v)):
         raise ValueError('观众 uid 不对')
     return int(v)
 
@@ -45,8 +49,13 @@ def clean_config(c):
     """设置里改的那部分：自带标签的名字 / 简称 / 颜色，自己的标签列表"""
     if not isinstance(c, dict):
         raise ValueError('标签设置格式不对')
+    raw_builtin = c.get('builtin')
+    if raw_builtin is None:
+        raw_builtin = {}
+    if not isinstance(raw_builtin, dict):
+        raise ValueError('自带标签格式不对')
     builtin = {}
-    for k, row in (c.get('builtin') or {}).items():
+    for k, row in raw_builtin.items():
         if k not in BUILTIN or not isinstance(row, dict) or set(row) - {'name', 'short', 'color'}:
             raise ValueError('自带标签格式不对')
         builtin[k] = {'name': _text(row.get('name', ''), '标签名字', 6), 'short': _text(row.get('short', ''), '标签简称', 4),
@@ -59,7 +68,7 @@ def clean_config(c):
         if not isinstance(row, dict) or set(row) - {'id', 'name', 'color'}:
             raise ValueError('标签格式不对')
         tid = str(row.get('id') or '')
-        if not re.fullmatch(r'c[0-9a-z]{1,12}', tid) or tid in seen:
+        if not TID_RE.fullmatch(tid) or tid in seen:
             raise ValueError('标签编号不对')
         name = _text(row.get('name', ''), '标签名字', 6)
         if not name:
@@ -82,9 +91,19 @@ class Tags:
                 ids = {t['id'] for t in self.custom}
                 for uid, tl in list((d.get('users') or {}).items())[:USERS_MAX]:
                     tl = [t for t in (tl or []) if t in ids]
-                    if tl and re.fullmatch(r'\d{1,20}', str(uid)):
-                        self.users[str(uid)] = tl
-                self.bots = [_uid(u) for u in (d.get('bots') or [])][:BOTS_MAX]
+                    if tl and UID_RE.fullmatch(str(uid)):
+                        self.users[str(int(uid))] = tl
+                seen_bots = set()
+                for u in (d.get('bots') or []):
+                    try:
+                        bu = _uid(u)
+                    except ValueError:
+                        continue
+                    if bu not in seen_bots:
+                        seen_bots.add(bu)
+                        self.bots.append(bu)
+                        if len(self.bots) >= BOTS_MAX:
+                            break
             except (OSError, ValueError, TypeError, AttributeError):
                 pass
 

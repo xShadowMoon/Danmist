@@ -41,19 +41,27 @@ def walk_size(root, only=None):
     total = files = 0
     if not plain(root, directory=True):
         return 0, 0
-    for base, dirs, names in os.walk(root):
-        dirs[:] = [d for d in dirs if plain(os.path.join(base, d), directory=True)]
-        rel = os.path.relpath(base, root).split(os.sep)
-        if only and not only(rel):
-            continue
-        for n in names:
-            p = os.path.join(base, n)
-            try:
-                if plain(p):
-                    total += os.path.getsize(p)
-                    files += 1
-            except OSError:
-                pass
+    stack = [(root, ['.'])]
+    while stack:
+        base, rel = stack.pop()
+        include = (only is None) or only(rel)
+        try:
+            with os.scandir(base) as it:
+                for entry in it:
+                    try:
+                        info = entry.stat(follow_symlinks=False)
+                    except OSError:
+                        continue
+                    if getattr(info, 'st_file_attributes', 0) & getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0x400):
+                        continue
+                    if stat.S_ISDIR(info.st_mode):
+                        sub_rel = [entry.name] if rel == ['.'] else rel + [entry.name]
+                        stack.append((entry.path, sub_rel))
+                    elif include and stat.S_ISREG(info.st_mode):
+                        total += info.st_size
+                        files += 1
+        except OSError:
+            pass
     return total, files
 
 
@@ -130,11 +138,13 @@ def sid_time(sid):
 
 
 def remove_tree_files(root, only):
-    """删 root 下 only(相对路径各段) 为真的文件夹里的文件；正在用（锁着）的跳过。返回 (腾出字节, 删掉几个, 跳过几个)"""
+    """删 root 下 only(相对路径各段) 为真的文件夹里的文件；自顶向下剪枝符号链接与 Windows 联接点，正在用的跳过。"""
     freed = n = skipped = 0
     if not plain(root, directory=True):
         return 0, 0, 0
-    for base, dirs, names in os.walk(root, topdown=False):
+    dirs_to_rmdir = []
+    for base, dirs, names in os.walk(root, topdown=True, followlinks=False):
+        dirs[:] = [d for d in dirs if plain(os.path.join(base, d), directory=True)]
         rel = os.path.relpath(base, root).split(os.sep)
         if not only(rel):
             continue
@@ -150,10 +160,12 @@ def remove_tree_files(root, only):
             except OSError:
                 skipped += 1
         if base != root:
-            try:
-                os.rmdir(base)  # 空了的文件夹顺手删掉（不空就算了）
-            except OSError:
-                pass
+            dirs_to_rmdir.append(base)
+    for base in reversed(dirs_to_rmdir):
+        try:
+            os.rmdir(base)  # 空了的文件夹顺手删掉（不空就算了）
+        except OSError:
+            pass
     return freed, n, skipped
 
 
@@ -257,29 +269,58 @@ def merge_summaries(a, b):
     flow = {k: round((a.get('flow') or {}).get(k, 0) + (b.get('flow') or {}).get(k, 0), 2)
             for k in set(a.get('flow') or {}) | set(b.get('flow') or {})}
     total = round(sum(flow.values()), 2)
-    va = {v[0]: _viewer_row(v) for v in a.get('viewers') or [] if isinstance(v, list) and v}
-    vb = {v[0]: _viewer_row(v) for v in b.get('viewers') or [] if isinstance(v, list) and v}
-    viewers = []
-    for uid in list(va) + [u for u in vb if u not in va]:
-        x, y = va.get(uid), vb.get(uid)
-        if x and y:
-            viewers.append([uid, y[1] or x[1], (x[2] or 0) + (y[2] or 0), round((x[3] or 0) + (y[3] or 0), 2), (x[4] or 0) + (y[4] or 0)])
-        else:
-            viewers.append(list(x or y))
-    overlap = len(set(va) & set(vb))
+    vm = {}
+    for v in a.get('viewers') or ():
+        if type(v) is list and v:
+            vm[v[0]] = _viewer_row(v) if len(v) < 5 else [v[0], v[1], v[2], v[3], v[4]]
+    overlap = 0
+    seen_b = set()
+    for v in b.get('viewers') or ():
+        if type(v) is list and v:
+            uid = v[0]
+            y = _viewer_row(v) if len(v) < 5 else v
+            x = vm.get(uid)
+            if x is not None:
+                if uid not in seen_b:
+                    overlap += 1
+                    seen_b.add(uid)
+                if y[1]:
+                    x[1] = y[1]
+                x[2] = (x[2] or 0) + (y[2] or 0)
+                x[3] = round((x[3] or 0) + (y[3] or 0), 2)
+                x[4] = (x[4] or 0) + (y[4] or 0)
+            else:
+                vm[uid] = [y[0], y[1], y[2], y[3], y[4]]
+                seen_b.add(uid)
+    viewers = list(vm.values())
     rank = _merge_by(a.get('rank'), b.get('rank'), 'uid', ('spend', 'dm'), keep_last=('name', 'face'))
+    best_guard = {}
+    for x in (a.get('rank') or []) + (b.get('rank') or []):
+        if isinstance(x, dict) and x.get('uid') is not None:
+            g = x.get('guard') or 0
+            if g:
+                uid = x['uid']
+                prev = best_guard.get(uid)
+                best_guard[uid] = g if prev is None else min(prev, g)
     for r in rank:
-        g = [x.get('guard') or 0 for x in (a.get('rank') or []) + (b.get('rank') or []) if isinstance(x, dict) and x.get('uid') == r['uid']]
-        r['guard'] = min([x for x in g if x] or [0])
+        r['guard'] = best_guard.get(r['uid'], 0)
     rank = sorted(rank, key=lambda r: -(r.get('spend') or 0))[:100]
     gifts = sorted(_merge_by(a.get('gift_stats'), b.get('gift_stats'), 'name', ('num', 'yuan', 'count')),
                    key=lambda g: -(g.get('yuan') or 0))
     scs = _dedupe_events(a.get('scs'), b.get('scs'))
     guards = _dedupe_events(a.get('guards'), b.get('guards'))
     big_gifts = _dedupe_events(a.get('big_gifts'), b.get('big_gifts'))
+    clips = _dedupe_events(a.get('clips'), b.get('clips'))
     sa, sb = a.get('stats') or {}, b.get('stats') or {}
-    stats = {k: max(sa.get(k) or 0, sb.get(k) or 0) if isinstance(sa.get(k, sb.get(k)), (int, float)) else (sb.get(k) or sa.get(k))
-             for k in set(sa) | set(sb)}
+    stats = {}
+    for k in set(sa) | set(sb):
+        va_s, vb_s = sa.get(k), sb.get(k)
+        if isinstance(va_s, (int, float)) and not isinstance(va_s, bool) and (vb_s is None or (isinstance(vb_s, (int, float)) and not isinstance(vb_s, bool))):
+            stats[k] = max(va_s or 0, vb_s or 0)
+        elif isinstance(vb_s, (int, float)) and not isinstance(vb_s, bool) and va_s is None:
+            stats[k] = vb_s
+        else:
+            stats[k] = vb_s if vb_s not in (None, '') else va_s
     brief = {'id': a['id'], 'title': a.get('title') or b.get('title') or '', 'start': a['start'], 'end': max(a.get('end', 0), b.get('end', 0)),
              'total': total, 'income': round(total / 2, 2), 'flow': flow,
              'dm_total': (a.get('dm_total') or 0) + (b.get('dm_total') or 0),
@@ -292,6 +333,8 @@ def merge_summaries(a, b):
            'rank': rank, 'scs': scs, 'guards': guards,
            'gift_stats': gifts, 'big_gifts': big_gifts, 'viewers': viewers,
            'merged': sorted(set((a.get('merged') or []) + (b.get('merged') or []) + [b['id']]))}
+    if clips:
+        out['clips'] = clips
     if 'dm_log_count' in a or 'dm_log_count' in b:
         out['dm_log_count'] = (a.get('dm_log_count') or 0) + (b.get('dm_log_count') or 0)
     return out
@@ -418,6 +461,11 @@ class DataService:
         self.hub.emit('obs_css', {'css': css})
         return True, ('已保存，开着的 OBS 页面马上换上' if css.strip() else '已清空自定义样式')
 
+    async def _close_event_socks(self):
+        for ws in list(self.hub.event_socks):
+            await ws.close()
+        self.hub.event_socks.clear()
+
     async def handle_cmd(self, c, local=True):
         """返回 (ok, 说明, 额外数据)"""
         import asyncio
@@ -425,19 +473,22 @@ class DataService:
         cmd = c['cmd']
         if cmd == 'storage_get':
             return True, '', self.storage_extra(await asyncio.to_thread(report, self.app_dir))
-        if cmd == 'storage_clean':
+        if cmd in ('storage_clean', 'storage_set', 'hist_merge'):
             if not local:
                 return False, '只能在运行雾幕的这台电脑上操作', {}
             if self.demo:
-                return False, '演示模式不清理', {}
+                return False, {'storage_clean': '演示模式不清理', 'storage_set': '演示模式不改设置', 'hist_merge': '演示模式不改历史'}[cmd], {}
+        if cmd == 'storage_clean':
             protect = (self.hub.state.archive_id,) if getattr(self.hub.state, 'archive_id', '') else ()
             kind = c['kind']
+            keep = int(3 if c.get('keep') is None else c['keep'])
+            days = int(90 if c.get('days') is None else c['days'])
 
             def run_clean():
                 if kind == 'dm':
                     with self.history_lock:
-                        return clean(self.app_dir, kind, int(c.get('keep') or 3), int(c.get('days') or 90), protect)
-                return clean(self.app_dir, kind, int(c.get('keep') or 3), int(c.get('days') or 90), protect)
+                        return clean(self.app_dir, kind, keep, days, protect)
+                return clean(self.app_dir, kind, keep, days, protect)
             try:
                 freed, note = await asyncio.to_thread(run_clean)
             except (OSError, ValueError) as e:
@@ -447,26 +498,17 @@ class DataService:
             self.log.info('数据清理（%s）：%s，腾出 %.1f MB', kind, note, freed / 1048576)
             return True, f'{note}，腾出 {freed / 1048576:.1f} MB', self.storage_extra(await asyncio.to_thread(report, self.app_dir))
         if cmd == 'storage_set':
-            if not local:
-                return False, '只能在运行雾幕的这台电脑上操作', {}
-            if self.demo:
-                return False, '演示模式不改设置', {}
             keep, warn_gb = self.get_limits()
-            if 'backup_keep' in c:
-                keep = int(c['backup_keep'])
-            if 'warn_gb' in c:
-                warn_gb = float(c['warn_gb'])
             try:
+                if 'backup_keep' in c:
+                    keep = int(c['backup_keep'])
+                if 'warn_gb' in c:
+                    warn_gb = float(c['warn_gb'])
                 self.set_limits(keep, warn_gb)
-            except (OSError, SystemExit, ValueError) as e:
+            except (OSError, SystemExit, ValueError, TypeError) as e:
                 return False, f'没存上：{e}', {}
             return True, f'备份留最近 {keep} 份；' + (f'超过 {warn_gb:g} GB 提醒' if warn_gb else '不提醒占用'), {}
         if cmd == 'hist_merge':
-            if not local:
-                return False, '只能在运行雾幕的这台电脑上操作', {}
-            if self.demo:
-                return False, '演示模式不改历史', {}
-
             def merge():
                 with self.history_lock:
                     return merge_sessions(self.history.dir, c['a'], c['b'], self.write_json)
@@ -488,15 +530,11 @@ class DataService:
                 return True, '', {'event_api': self.event_view(include_url=False)}
             if c.get('reset') or not self.event_cfg.get('token'):
                 self.event_cfg['token'] = secrets.token_urlsafe(18)
-                for ws in list(self.hub.event_socks):  # 换了口令：旧的连接断掉
-                    await ws.close()
-                self.hub.event_socks.clear()
+                await self._close_event_socks()  # 换了口令：旧的连接断掉
             if 'on' in c:
                 self.event_cfg['on'] = bool(c['on'])
                 if not self.event_cfg['on']:
-                    for ws in list(self.hub.event_socks):
-                        await ws.close()
-                    self.hub.event_socks.clear()
+                    await self._close_event_socks()
             if mutating:
                 try:
                     self.write_json(self.event_file, self.event_cfg)

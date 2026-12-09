@@ -297,7 +297,7 @@ const openSettings = page => {
   }
   $('settings').classList.add('open'); $('mask').classList.add('show', 'clear');
 };  // 调设置时不压暗页面，改了马上看得到
-const closeAll = () => { ['settings', 'card', 'hist', 'obsbox', 'guardsbox', 'laydlg', 'guide', 'interactbox'].forEach(id => $(id)?.classList.remove('open')); $('layoutbtn').classList.remove('on'); $('mask').classList.remove('show', 'clear'); if ($('obsframe').src) $('obsframe').removeAttribute('src'); if ($('guardsframe')?.src) $('guardsframe').removeAttribute('src'); };
+const closeAll = () => { if (typeof qrTimer !== 'undefined') clearInterval(qrTimer); ['settings', 'card', 'hist', 'obsbox', 'guardsbox', 'laydlg', 'guide', 'interactbox'].forEach(id => $(id)?.classList.remove('open')); $('layoutbtn').classList.remove('on'); $('mask').classList.remove('show', 'clear'); if ($('obsframe').src) $('obsframe').removeAttribute('src'); if ($('guardsframe')?.src) $('guardsframe').removeAttribute('src'); };
 $('setbtn').onclick = () => openSettings();
 $('stabs').onclick = e => {
   const b = e.target.closest('[data-st]');

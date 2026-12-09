@@ -252,7 +252,13 @@ function ixDownloadBlob(name, blob) {
 /* ---------- 5. 下播战报卡片（纯 Canvas 2x 高清出图） ---------- */
 function ixBuildLiveReport() {
   const r = S.room || {}, f = S.flow || {}, st = S.stats || {};
-  const start = (r.live === 1 && r.live_time) ? r.live_time : (S.session_start || Math.floor(Date.now() / 1000));
+  let start = S.session_start || Math.floor(Date.now() / 1000);
+  if (r.live === 1 && r.live_time && r.live_time !== '0000-00-00 00:00:00') {
+    const parsed = typeof r.live_time === 'number'
+      ? r.live_time
+      : Math.floor(Date.parse(String(r.live_time).replace(' ', 'T') + '+08:00') / 1000);
+    if (Number.isFinite(parsed) && parsed > 0) start = parsed;
+  }
   const end = Math.floor(Date.now() / 1000);
   const total = Math.round(((f.gift || 0) + (f.sc || 0) + (f.guard || 0)) * 100) / 100;
   const users = [...(S.users || [])].sort((a, b) => (b.spend || 0) - (a.spend || 0));

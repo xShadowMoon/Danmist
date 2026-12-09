@@ -27,7 +27,7 @@ function dmMergedHtml(d) {
     return `<div class="dm dm-merge dm-guard g${lv}" data-uid="${d.uid || 0}">${avatar(d.face, d.name, lv, 24)}<div class="body"><div class="who"><span class="tag g${lv}">${GS[lv]}</span><span class="n guard n${lv}">${esc(d.name)}</span><span class="mact">开通了</span><b class="mgift">${esc(d.level_name || GN[lv])}</b><span class="mnum">×${d.num || 1}${esc(d.unit || '月')}</span>${price}</div></div><span class="time">${hhmm(d.t)}</span></div>`;
   }
   if (d._kind === 'sc') {
-    const [c1, c2] = typeof scColors === 'function' ? scColors(d.price) : ['#2a60b2', '#427d9e'];
+    const [c1, c2] = typeof scColor === 'function' ? scColor(d.price) : ['#2a60b2', '#427d9e'];
     return `<div class="dm dm-merge dm-sc" style="--msc1:${c1};--msc2:${c2}" data-uid="${d.uid || 0}">${avatar(d.face, d.name, d.guard, 24)}<div class="body"><div class="who"><span class="tag mtag-sc">SC</span><span class="n">${esc(d.name)}</span><span class="msc-p">¥${d.price}</span></div><div class="txt">${esc(d.text)}</div></div><span class="time">${hhmm(d.t)}</span></div>`;
   }
   return '';
@@ -187,7 +187,12 @@ dmList.addEventListener('pointerdown', e => { if (e.offsetX > dmList.clientWidth
 dmList.addEventListener('load', e => { if (stick && !e.target.classList?.contains('avf')) toBottom(); }, true);  // 头像框图大小固定，加载完不用再滚
 $('newbar').onclick = () => followNow();
 // 高亮关键词（设置里改），弹幕筛选（弹幕面板右上角选）
-const hlWords = () => String(cfg.hlWords || '').toLowerCase().split(/[\s,，、;；]+/).filter(Boolean);
+let _hlWordsRaw = null, _hlWordsList = [];
+const hlWords = () => {
+  const s = String(cfg.hlWords || '');
+  if (s !== _hlWordsRaw) { _hlWordsRaw = s; _hlWordsList = s.toLowerCase().split(/[\s,，、;；]+/).filter(Boolean); }
+  return _hlWordsList;
+};
 function dmPass(d) {
   if (d._kind) return cfg.dmFilter !== 'hl';
   const f = cfg.dmFilter;
@@ -522,11 +527,12 @@ async function vapPlay(cv, src, conf, srcImg, cut) {  // cut = [上, 下]：这�
     if (img) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
   };
   const U = n => gl.getUniformLocation(pg, n);
+  const uOn = U('on'), uRect = U('rect'), uMrect = U('mrect');
   // 特效里有可替换的图、而且我们给了图：记下每一帧它在哪
   const slot = srcImg && Array.isArray(meta.src) && meta.src[0] && Array.isArray(meta.frame) ? new Map() : null;
   if (slot) for (const f of meta.frame) for (const o of f.obj || []) if (String(o.srcId) === String(meta.src[0].srcId)) slot.set(f.i, o);
   tex(1, slot ? srcImg : null); tex(0, null);
-  gl.uniform1i(U('t'), 0); gl.uniform1i(U('s'), 1); gl.uniform1f(U('on'), 0); gl.uniform2f(U('cut'), cut ? cut[0] : 2, cut ? cut[1] : 2);
+  gl.uniform1i(U('t'), 0); gl.uniform1i(U('s'), 1); gl.uniform1f(uOn, 0); gl.uniform2f(U('cut'), cut ? cut[0] : 2, cut ? cut[1] : 2);
   gl.clearColor(0, 0, 0, 0);
   let alive = true;
   const draw = (now, md) => {
@@ -534,8 +540,8 @@ async function vapPlay(cv, src, conf, srcImg, cut) {  // cut = [上, 下]：这�
     if (v.readyState >= 2) {
       if (slot) {
         const o = slot.get(Math.floor(((md && md.mediaTime) ?? v.currentTime) * (info.fps || 30) + 0.001));
-        gl.uniform1f(U('on'), o ? 1 : 0);
-        if (o) { const [x, y, w, h] = o.frame, [mx, my, mw, mh] = o.mFrame; gl.uniform4f(U('rect'), x / OW, y / OH, w / OW, h / OH); gl.uniform4f(U('mrect'), mx / W, my / H, mw / W, mh / H); }
+        gl.uniform1f(uOn, o ? 1 : 0);
+        if (o) { const [x, y, w, h] = o.frame, [mx, my, mw, mh] = o.mFrame; gl.uniform4f(uRect, x / OW, y / OH, w / OW, h / OH); gl.uniform4f(uMrect, mx / W, my / H, mw / W, mh / H); }
       }
       gl.activeTexture(gl.TEXTURE0);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, v); gl.clear(gl.COLOR_BUFFER_BIT); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -884,7 +890,6 @@ ${$('flowdetail').textContent}`;  // 明细不占地方，鼠标停上去看
   setText($('likes'), '点赞 ' + num(S.room.likes));
   setText($('title'), S.room.title || ((S.room.anchor_name || '主播') + ' 的直播间'));
   drawRoomBtns();
-  drawSparks();
   const live = $('live');
   setText(live, S.room.live ? '直播中' : '未开播');
   live.classList.toggle('on', !!S.room.live);
@@ -929,7 +934,7 @@ function tick() {
 }
 setInterval(tick, 10000);
 
-function renderAll() { renderStats(); renderDm(); renderSc(); renderGifts(); renderEnters(); renderUsers(); renderReqs(); renderExtra(); tick(); }
+function renderAll() { renderStats(); drawSparks(); renderDm(); renderSc(); renderGifts(); renderEnters(); renderUsers(); renderReqs(); renderExtra(); tick(); }
 // 可选模块：只画已经加到布局里的
 const shownMod = id => !POP && cfg.layout.cols.some(c => c.items.some(it => it.id === id));
 function renderExtra() {

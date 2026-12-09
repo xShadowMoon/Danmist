@@ -8,6 +8,7 @@ import json
 import os
 import re
 import time
+from urllib.parse import urlsplit
 
 MAX_EMOTS = 60
 MAX_ANNOUNCE_LINES = 20
@@ -29,7 +30,7 @@ def normalize_emot_key(raw):
 
 def clean_emot_url(raw):
     u = str(raw or '').strip()
-    if not u or len(u) > 400:
+    if not u or len(u) > 400 or '\x00' in u:
         return ''
     if LOCAL_EMOT_RE.fullmatch(u):
         return u
@@ -38,7 +39,12 @@ def clean_emot_url(raw):
     if EMOT_FILE_RE.fullmatch(u):
         return '/emots/' + u
     if u.startswith('https://') and not any(c in u for c in ' \t\r\n"\'<>'):
-        return u
+        try:
+            parsed = urlsplit(u)
+            if parsed.scheme == 'https' and parsed.hostname and not parsed.username and not parsed.password:
+                return u
+        except ValueError:
+            pass
     return ''
 
 
@@ -84,7 +90,7 @@ class CustomEmots:
     def set(self, items):
         self.items = clean_emots(items)
         if self.path:
-            os.makedirs(os.path.dirname(self.path), exist_ok=True)
+            os.makedirs(os.path.dirname(self.path) or '.', exist_ok=True)
             self.write_json(self.path, {'items': self.items})
         return self.items
 
@@ -104,11 +110,11 @@ def clean_announce(cfg):
     on = bool(cfg.get('on', False))
     try:
         interval = int(cfg.get('interval', 20))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         interval = 20
     try:
         min_dm = int(cfg.get('min_dm', 5))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         min_dm = 5
     only_live = bool(cfg.get('only_live', True))
     raw_lines = cfg.get('lines', [])
@@ -116,7 +122,7 @@ def clean_announce(cfg):
         raw_lines = raw_lines.splitlines()
     if not isinstance(raw_lines, list):
         raise ValueError('公告内容格式不对')
-    lines = [str(x).strip()[:40] for x in raw_lines if str(x).strip()][:MAX_ANNOUNCE_LINES]
+    lines = [str(x).strip()[:40] for x in raw_lines if x is not None and str(x).strip()][:MAX_ANNOUNCE_LINES]
     if on and not lines:
         raise ValueError('开启定时公告前请先写至少一条公告文案')
     return {
@@ -146,7 +152,7 @@ class Announcer:
     def set(self, cfg):
         self.cfg = clean_announce(cfg)
         if self.path:
-            os.makedirs(os.path.dirname(self.path), exist_ok=True)
+            os.makedirs(os.path.dirname(self.path) or '.', exist_ok=True)
             self.write_json(self.path, self.cfg)
         return dict(self.cfg)
 

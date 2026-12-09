@@ -17,10 +17,11 @@ MAX_LEGACY = 64
 log = logging.getLogger('xiaowu')
 
 
-def redact_admin(text):
-    return re.sub(r"(?i)(?:[\"']?)(?:admin(?:[_-]key)?|xwadmin)(?:[\"']?)\s*[=:]\s*(?:\"[^\"]*\"|'[^']*'|[^\s&;,}\"']+)",
-                  'admin=[隐藏]', str(text))
+_REDACT_ADMIN_RE = re.compile(r"(?i)(?:[\"']?)(?:admin(?:[_-]key)?|xwadmin)(?:[\"']?)\s*[=:]\s*(?:\"[^\"]*\"|'[^']*'|[^\s&;,}\"']+)")
 
+
+def redact_admin(text):
+    return _REDACT_ADMIN_RE.sub('admin=[隐藏]', str(text))
 
 class AdminSafeFormatter(logging.Formatter):
     def format(self, record):
@@ -162,12 +163,15 @@ class AdminLinks:
         row = next((r for r in data['links'] if r['id'] == link_id and r.get('host')), None)
         if row is None:
             raise ValueError('主播专属链接不存在')
-        log_ = [x for x in (row.get('open_log') or []) if int(x) != int(t)]
-        src = [o for o in (row.get('open_src') or []) if int(o.get('t', 0)) != int(t)]
-        if len(log_) == len(row.get('open_log') or []) and len(src) == len(row.get('open_src') or []):
+        orig_log = row.get('open_log') or []
+        orig_src = row.get('open_src') or []
+        log_ = [x for x in orig_log if int(x) != int(t)]
+        src = [o for o in orig_src if int(o.get('t', 0)) != int(t)]
+        removed = max(len(orig_log) - len(log_), len(orig_src) - len(src))
+        if removed == 0:
             raise ValueError('这条记录已经没有了')
         row['open_log'], row['open_src'] = log_, src
-        row['opens'] = max(0, int(row.get('opens', 0)) - 1)
+        row['opens'] = max(0, int(row.get('opens', 0)) - removed)
         if not log_:
             row['opens'], row['last_used_at'], row['seen_at'] = 0, 0, 0
         self.commit(data)
@@ -208,9 +212,13 @@ class AdminLinks:
         if cmd == 'admin_link_list':
             return {'links': self.listing(current)}
         if cmd == 'admin_link_revoke':
+            if not command.get('id'):
+                raise ValueError('管理链接不存在')
             self.revoke(command['id'])
             return {'links': self.listing(current)}
         if cmd == 'admin_link_open_del':
+            if not command.get('id') or 't' not in command:
+                raise ValueError('缺少链接或记录时间')
             self.open_delete(command['id'], command['t'])
             return {'links': self.listing(current)}
         link_id, token = self.create(command.get('name', ''), command.get('days', 30), cmd == 'admin_link_rotate',

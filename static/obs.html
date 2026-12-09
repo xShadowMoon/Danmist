@@ -860,8 +860,10 @@ const obsTags = t => { for (const n of [1, 2, 3]) GN[n] = t?.builtin?.['g' + n]?
 const COLORS = ['#7fb3dd', '#9cc4e4', '#f2a7bf', '#a7c8a1', '#c3a6e0', '#e8b77a', '#88b9c9'];
 let botUids = [], realRoom = 0;
 function avatar(face, name) {
-  const ch = esc([...String(name || '?')][0]);
-  if (face) return `<img class="av" src="img?u=${encodeURIComponent(face)}" onerror="this.outerHTML='<span class=&quot;av&quot;>${ch.replace(/'/g, '')}</span>'">`;
+  const raw = [...String(name || '?')][0] || '?';
+  const ch = esc(raw);
+  const safeAttrCh = esc(raw.replace(/['"\\]/g, '') || '?');
+  if (face) return `<img class="av" src="img?u=${encodeURIComponent(face)}" onerror="this.outerHTML='<span class=&quot;av&quot;>${safeAttrCh}</span>'">`;
   const c = COLORS[[...String(name)].reduce((a, x) => a + x.charCodeAt(0), 0) % COLORS.length];
   return `<span class="av" style="background:${c}">${ch}</span>`;
 }

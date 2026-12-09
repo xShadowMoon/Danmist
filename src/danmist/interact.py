@@ -5,6 +5,9 @@
 - 直播高能切片打点（Clips）：一键手动打点 + 15 秒弹幕飙升自动高能标记，记录开播相对时间轴
 """
 import collections
+import datetime
+import itertools
+import math
 import os
 import re
 import secrets
@@ -12,6 +15,7 @@ import time
 import uuid
 
 _RNG = secrets.SystemRandom()
+_BJ = datetime.timezone(datetime.timedelta(hours=8))
 
 GOAL_METRICS = ('guard', 'yuan', 'dm', 'follow', 'manual')
 GOAL_STYLES = ('frost', 'neon', 'minimal', 'candy')
@@ -25,8 +29,31 @@ MAX_CLIPS = 300
 AUTO_WINDOW_SEC = 15
 
 
+def _safe_int(val, default):
+    if isinstance(val, bool) or val is None:
+        return default
+    try:
+        return int(val)
+    except (TypeError, ValueError, OverflowError):
+        return default
+
+
+def _parse_live_time(val):
+    if isinstance(val, bool) or not val:
+        return 0
+    if isinstance(val, (int, float)):
+        return int(val) if math.isfinite(val) and val > 0 else 0
+    s = str(val).strip()
+    if s.isascii() and s.isdigit():
+        return int(s)
+    try:
+        return int(datetime.datetime.strptime(s, '%Y-%m-%d %H:%M:%S').replace(tzinfo=_BJ).timestamp())
+    except ValueError:
+        return 0
+
+
 def fmt_offset(sec):
-    sec = max(0, int(sec or 0))
+    sec = max(0, _safe_int(sec, 0))
     h, rem = divmod(sec, 3600)
     m, s = divmod(rem, 60)
     return f'{h:02d}:{m:02d}:{s:02d}'
@@ -115,23 +142,23 @@ class InteractSuite:
         cc = raw.get('clips_cfg')
         if isinstance(cc, dict):
             self.clips_cfg['auto_on'] = bool(cc.get('auto_on', True))
-            self.clips_cfg['auto_threshold'] = max(10, min(200, int(cc.get('auto_threshold') or 25)))
-            self.clips_cfg['auto_cooldown'] = max(30, min(600, int(cc.get('auto_cooldown') or 90)))
+            self.clips_cfg['auto_threshold'] = max(10, min(200, _safe_int(cc.get('auto_threshold'), 25)))
+            self.clips_cfg['auto_cooldown'] = max(30, min(600, _safe_int(cc.get('auto_cooldown'), 90)))
         if isinstance(raw.get('clips'), list):
             self.clips = [c for c in raw['clips'] if isinstance(c, dict) and c.get('id')][-MAX_CLIPS:]
         if isinstance(raw.get('raffle_history'), list):
-            self.raffle['history'] = [h for h in raw['raffle_history'] if isinstance(h, dict)][-MAX_RAFFLE_HISTORY:]
+            self.raffle['history'] = [h for h in raw['raffle_history'] if isinstance(h, dict)][:MAX_RAFFLE_HISTORY]
 
     def _save(self):
         if not self.path or not self.write_json:
             return
         try:
-            os.makedirs(os.path.dirname(self.path), exist_ok=True)
+            os.makedirs(os.path.dirname(self.path) or '.', exist_ok=True)
             self.write_json(self.path, {
                 'goal': self.goal,
                 'clips_cfg': self.clips_cfg,
                 'clips': self.clips[-MAX_CLIPS:],
-                'raffle_history': self.raffle['history'][-MAX_RAFFLE_HISTORY:],
+                'raffle_history': self.raffle['history'][:MAX_RAFFLE_HISTORY],
             })
         except OSError:
             pass
@@ -156,9 +183,9 @@ class InteractSuite:
         if 'target' in data:
             try:
                 tv = float(data['target'])
-                if tv > 0:
+                if math.isfinite(tv) and tv > 0:
                     self.goal['target'] = round(min(1e8, tv), 2)
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 pass
         if 'unit' in data:
             self.goal['unit'] = str(data.get('unit') or '').strip()[:10]
@@ -172,13 +199,17 @@ class InteractSuite:
             self.goal['show'] = bool(data['show'])
         if 'offset' in data:
             try:
-                self.goal['offset'] = round(max(-1e7, min(1e7, float(data['offset']))), 2)
-            except (TypeError, ValueError):
+                ov = float(data['offset'])
+                if math.isfinite(ov):
+                    self.goal['offset'] = round(max(-1e7, min(1e7, ov)), 2)
+            except (TypeError, ValueError, OverflowError):
                 pass
         if 'manual_val' in data:
             try:
-                self.goal['manual_val'] = round(max(0.0, min(1e8, float(data['manual_val']))), 2)
-            except (TypeError, ValueError):
+                mv = float(data['manual_val'])
+                if math.isfinite(mv):
+                    self.goal['manual_val'] = round(max(0.0, min(1e8, mv)), 2)
+            except (TypeError, ValueError, OverflowError):
                 pass
 
     def _session_origin(self):
@@ -186,9 +217,14 @@ class InteractSuite:
         if not st:
             return 0
         room = getattr(st, 'room', None) or {}
-        if room.get('live') == 1 and room.get('live_time'):
-            return int(room['live_time'])
-        return int(getattr(st, 'session_start', 0) or 0)
+        if room.get('live') == 1:
+            ls = _parse_live_time(getattr(st, 'live_start', 0))
+            if ls > 0:
+                return ls
+            lt = _parse_live_time(room.get('live_time'))
+            if lt > 0:
+                return lt
+        return _safe_int(getattr(st, 'session_start', 0), 0)
 
     def _goal_raw_metric(self):
         st = self.get_state() if self.get_state else None
@@ -198,13 +234,16 @@ class InteractSuite:
         if not st:
             return 0.0
         if m == 'guard':
-            return float(sum(max(1, int(g.get('num') or 1)) for g in (getattr(st, 'guards', None) or [])))
+            return float(sum(max(1, _safe_int(g.get('num'), 1)) for g in (getattr(st, 'guards', None) or [])))
         if m == 'yuan':
             flow = getattr(st, 'flow', None) or {}
             return round(float(flow.get('gift', 0)) + float(flow.get('sc', 0)) + float(flow.get('guard', 0)), 2)
         if m == 'dm':
             stats = getattr(st, 'stats', None) or {}
-            return float(stats.get('dm', 0) or 0)
+            if 'dm' in stats:
+                return float(stats.get('dm', 0) or 0)
+            dm_total_fn = getattr(st, 'dm_total', None)
+            return float(dm_total_fn()) if callable(dm_total_fn) else 0.0
         if m == 'follow':
             stats = getattr(st, 'stats', None) or {}
             return float(stats.get('follows', 0) or 0)
@@ -245,8 +284,9 @@ class InteractSuite:
 
     def raffle_view(self):
         r = self.raffle
-        pool_list = list(r['pool'].values())
-        pool_list.sort(key=lambda x: x.get('t', 0), reverse=True)
+        pool = r['pool']
+        # dict 保序按入池时间单调递增，O(1) 取最近 40 条替代 O(N log N) 全量排序
+        recent = list(itertools.islice(reversed(pool.values()), 40))
         return {
             'status': r['status'],
             'title': r['title'],
@@ -257,8 +297,8 @@ class InteractSuite:
             'guard_only': r['guard_only'],
             'allow_repeat': r['allow_repeat'],
             'started_at': r['started_at'],
-            'pool_count': len(pool_list),
-            'recent_pool': pool_list[:40],
+            'pool_count': len(pool),
+            'recent_pool': recent,
             'winners': list(r['winners']),
             'history': list(r['history']),
         }
@@ -302,7 +342,7 @@ class InteractSuite:
     # ---------- 实时事件响应（挂载到 hub.bus） ----------
 
     def on_dm(self, item, now=None):
-        if not isinstance(item, dict):
+        if not isinstance(item, dict) or item.get('auto'):
             return
         now = time.time() if now is None else float(now)
         st = self.get_state() if self.get_state else None
@@ -463,8 +503,8 @@ class InteractSuite:
             r['title'] = str(c.get('title') or '直播间抽奖').strip()[:40] or '直播间抽奖'
             r['keyword'] = str(c.get('keyword') or '').strip()[:30]
             r['exact'] = bool(c.get('exact', False))
-            r['count'] = max(1, min(50, int(c.get('count') or 1)))
-            r['min_medal'] = max(0, min(40, int(c.get('min_medal') or 0)))
+            r['count'] = max(1, min(50, _safe_int(c.get('count'), 1)))
+            r['min_medal'] = max(0, min(40, _safe_int(c.get('min_medal'), 0)))
             r['guard_only'] = bool(c.get('guard_only', False))
             r['allow_repeat'] = bool(c.get('allow_repeat', False))
             r['pool'] = {}
@@ -483,7 +523,7 @@ class InteractSuite:
             return True, '当前未在收集抽奖名单'
 
         if action == 'draw':
-            count = max(1, min(50, int(c.get('count') or r['count'] or 1)))
+            count = max(1, min(50, _safe_int(c.get('count'), r['count'] or 1)))
             r['count'] = count
             prev_uids = {w['uid'] for w in r['winners']} if not r['allow_repeat'] else set()
             candidates = [u for uid, u in r['pool'].items() if uid not in prev_uids]
@@ -531,7 +571,9 @@ class InteractSuite:
         p = self.poll
         if action == 'start':
             title = str(c.get('title') or '').strip()[:40]
-            raw_opts = c.get('options') or []
+            raw_opts = c.get('options')
+            if not isinstance(raw_opts, list):
+                return False, '请至少填写 2 个不同的投票选项'
             clean_opts = []
             seen = set()
             for x in raw_opts:
@@ -542,7 +584,7 @@ class InteractSuite:
             if len(clean_opts) < 2:
                 return False, '请至少填写 2 个不同的投票选项'
             clean_opts = clean_opts[:6]
-            duration = max(0, min(1800, int(c.get('duration') or 0)))
+            duration = max(0, min(1800, _safe_int(c.get('duration'), 0)))
             now_i = int(time.time())
             p['title'] = title or '弹幕投票'
             p['options'] = [{'id': i + 1, 'text': txt, 'votes': 0} for i, txt in enumerate(clean_opts)]
@@ -584,13 +626,15 @@ class InteractSuite:
         if action == 'step':
             try:
                 delta = float(c.get('delta') or 0)
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
+                return False, '调整数值无效'
+            if not math.isfinite(delta):
                 return False, '调整数值无效'
             delta = max(-1e6, min(1e6, delta))
             if self.goal['metric'] == 'manual':
-                self.goal['manual_val'] = round(max(0.0, float(self.goal['manual_val']) + delta), 2)
+                self.goal['manual_val'] = round(max(0.0, min(1e8, float(self.goal['manual_val']) + delta)), 2)
             else:
-                self.goal['offset'] = round(float(self.goal['offset']) + delta, 2)
+                self.goal['offset'] = round(max(-1e7, min(1e7, float(self.goal['offset']) + delta)), 2)
             self._save()
             self._push(force=True)
             return True, '目标进度已更新'
@@ -626,9 +670,9 @@ class InteractSuite:
             if 'auto_on' in c:
                 self.clips_cfg['auto_on'] = bool(c['auto_on'])
             if 'auto_threshold' in c:
-                self.clips_cfg['auto_threshold'] = max(10, min(200, int(c['auto_threshold'])))
+                self.clips_cfg['auto_threshold'] = max(10, min(200, _safe_int(c['auto_threshold'], self.clips_cfg['auto_threshold'])))
             if 'auto_cooldown' in c:
-                self.clips_cfg['auto_cooldown'] = max(30, min(600, int(c['auto_cooldown'])))
+                self.clips_cfg['auto_cooldown'] = max(30, min(600, _safe_int(c['auto_cooldown'], self.clips_cfg['auto_cooldown'])))
             self._save()
             self._push(force=True)
             return True, '高能自动检测设置已保存'

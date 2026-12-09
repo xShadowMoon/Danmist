@@ -1077,8 +1077,8 @@ $('lptest').onclick = async () => {
   lp.url = $('lpurl').value.trim(); lp.pw = $('lppw').value; lpSave();
   lpMsg('正在连 OBS…');
   try {
-    const [v, s] = await obsCall(lp.url, lp.pw, [['GetVersion'], ['GetStreamStatus']]);
-    lpMsg(obsOk(v) ? `连上了 OBS ✓${s && s.result ? '' : ''}` : 'OBS 回话了，但没认出来', obsOk(v));
+    const [v] = await obsCall(lp.url, lp.pw, [['GetVersion'], ['GetStreamStatus']]);
+    lpMsg(obsOk(v) ? '连上了 OBS ✓' : 'OBS 回话了，但没认出来', obsOk(v));
   } catch (err) { lpMsg(esc(err.message), false); }
 };
 // 一键开播

@@ -47,6 +47,30 @@ def normalize_months(num=None, unit='月'):
     return n
 
 
+_FILE_GUARDS_CACHE = {}  # path -> (mtime_ns, size, list[dict])
+
+
+def _cached_file_guards(path):
+    try:
+        st = os.stat(path)
+        sig = (st.st_mtime_ns, st.st_size)
+    except OSError:
+        return []
+    hit = _FILE_GUARDS_CACHE.get(path)
+    if hit and hit[0] == sig:
+        return hit[1]
+    try:
+        with open(path, encoding='utf-8') as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return []
+    guards = list(data.get('guards') or []) if isinstance(data, dict) else []
+    if len(_FILE_GUARDS_CACHE) > 2048:
+        _FILE_GUARDS_CACHE.clear()
+    _FILE_GUARDS_CACHE[path] = (sig, guards)
+    return guards
+
+
 def normalize_guard_event(raw, default_source='直播'):
     """把单条原始上舰 dict 清洗成只含公开字段的标准结构；无效条目返回 None。"""
     if not isinstance(raw, dict):
@@ -55,31 +79,34 @@ def normalize_guard_event(raw, default_source='直播'):
     if isinstance(raw_uid, bool):
         return None
     uid_str = str(raw_uid or '').strip()
-    if not uid_str.isdigit() or int(uid_str) <= 0:
+    if not (uid_str.isascii() and uid_str.isdigit()) or int(uid_str) <= 0:
         return None
     raw_t = raw.get('t')
     if isinstance(raw_t, bool):
         return None
     try:
         ts = int(float(raw_t))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
-    if ts <= 0:
+    if ts <= 0 or ts > 4102444800:
         return None
 
-    dt = datetime.datetime.fromtimestamp(ts, BJ)
+    try:
+        dt = datetime.datetime.fromtimestamp(ts, BJ)
+    except (OverflowError, OSError, ValueError):
+        return None
     paid_at = dt.strftime('%Y-%m-%d %H:%M:%S')
     month = dt.strftime('%Y-%m')
 
     code, level_cn = normalize_level(raw.get('level'), raw.get('level_name', ''))
-    months = normalize_months(raw.get('num', raw.get('months', 1)), raw.get('unit', '月'))
+    months = min(1200, normalize_months(raw.get('num', raw.get('months', 1)), raw.get('unit', '月')))
     username = str(raw.get('name', raw.get('username', '')) or '').strip()
     op = str(raw.get('op') or '').strip()
     if op not in ('开通', '续费'):
         op = ''
     try:
         days = int(raw.get('days') or 0)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         days = 0
     source = '下播' if raw.get('source') == '下播' else default_source
     ev_id = str(raw.get('id') or '').strip()
@@ -153,15 +180,20 @@ def deduplicate_events(raw_events):
 def collect_guard_events(state, history, data_dir):
     """从当前场次、下播记录目录、历史场次汇总并去重所有公开上舰事件。"""
     raw = []
-    # 1. 历史场次
+    # 1. 历史场次（按文件 mtime/size 缓存已解析的 guards，避免每次刷新都重读全部历史场次）
     if history is not None:
+        hdir = getattr(history, 'dir', None)
         for brief in history.list():
             sid = brief.get('id') if isinstance(brief, dict) else None
             if not sid:
                 continue
-            row = history.get(sid) or {}
-            for g in row.get('guards') or []:
-                raw.append((g, '直播'))
+            if hdir:
+                for g in _cached_file_guards(os.path.join(hdir, sid + '.json')):
+                    raw.append((g, '直播'))
+            else:
+                row = history.get(sid) or {}
+                for g in row.get('guards') or []:
+                    raw.append((g, '直播'))
 
     # 2. 下播期间记录
     room_id = getattr(state, 'room_id', '')
@@ -174,14 +206,8 @@ def collect_guard_events(state, history, data_dir):
         for n in names:
             if not n.endswith('.json'):
                 continue
-            try:
-                with open(os.path.join(off_dir, n), encoding='utf-8') as f:
-                    off = json.load(f)
-            except (OSError, ValueError):
-                continue
-            if isinstance(off, dict):
-                for g in off.get('guards') or []:
-                    raw.append((g, '下播'))
+            for g in _cached_file_guards(os.path.join(off_dir, n)):
+                raw.append((g, '下播'))
 
     # 3. 当前场次（含尚未结算或留存的下播上舰）
     for g in getattr(state, 'guards', None) or []:
@@ -196,35 +222,30 @@ def _month_index(ym):
 
 
 def calc_max_streak_months(user_events):
-    """计算单个 UID 的最长连续上舰月数。
+    """计算单个 UID 的最长连续上舰月数（O(K log K) 区间合并，避免大 months 导致 O(months) 内存爆炸）。
 
     每次在月份 m 开通 k 个月时，按日历月覆盖连续 k 个月；
     若上次覆盖尚未结束即续费（如同月连开或提前续费），从上次覆盖末月的下一个月顺延。
     """
     if not user_events:
         return 0
-    ordered = sorted(user_events, key=lambda x: x['t'])
-    covered = set()
-    cover_end = None  # 已连续覆盖到的最后一个月索引（含）
+    ordered = sorted(user_events, key=lambda x: (_month_index(x['month']), x.get('t', 0)))
+    intervals = []  # [(start, end)] 闭区间，按合并后的连续段存储
     for ev in ordered:
+        m = int(ev.get('months') or 0)
+        if m <= 0:
+            continue
         m_idx = _month_index(ev['month'])
-        start = m_idx if (cover_end is None or m_idx > cover_end + 1) else (cover_end + 1)
-        for offset in range(ev['months']):
-            covered.add(start + offset)
-        cover_end = start + ev['months'] - 1
-
-    if not covered:
-        return 0
-    sorted_m = sorted(covered)
-    best = cur = 1
-    for i in range(1, len(sorted_m)):
-        if sorted_m[i] == sorted_m[i - 1] + 1:
-            cur += 1
-            if cur > best:
-                best = cur
+        if not intervals:
+            intervals.append([m_idx, m_idx + m - 1])
+            continue
+        cover_end = intervals[-1][1]
+        if m_idx > cover_end + 1:
+            intervals.append([m_idx, m_idx + m - 1])
         else:
-            cur = 1
-    return best
+            # 紧接上次覆盖末月的下一个月顺延，合并进同一连续区间
+            intervals[-1][1] = cover_end + m
+    return max((end - start + 1 for start, end in intervals), default=0)
 
 
 def _bj_day(ts):
@@ -239,11 +260,11 @@ def _build_guardlist_days(guardlist):
         if not isinstance(row, dict):
             continue
         uid_s = str(row.get('uid') or '').strip()
-        if not uid_s.isdigit():
+        if not (uid_s.isascii() and uid_s.isdigit()):
             continue
         try:
             d = int(row.get('days') or 0)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             d = 0
         if 0 < d < 100000:
             out[uid_s] = max(out.get(uid_s, 0), d)
@@ -332,7 +353,7 @@ def build_guard_stats(events, month='', query='', now=None, guardlist=None):
         recorded_months = sum(ev['months'] for ev in u_sorted)
         earliest_days, _ = _event_accompany_days(u_sorted[0], now_ts, guardlist_days)
         prior_months = _estimate_prior_months(earliest_days)
-        accompany_days = guardlist_days.get(uid, 0) or max((ev['days'] for ev in u_sorted), default=0)
+        accompany_days = max(guardlist_days.get(uid, 0), max((ev['days'] for ev in u_sorted), default=0))
         profile[uid] = {
             'latest_name': latest_name,
             'recorded_months': recorded_months,

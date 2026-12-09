@@ -1,13 +1,28 @@
 """集中校验网页、HTTP 与直播事件输入；不把错误类型悄悄转成可保存的字符串。"""
+import datetime as _dt
+import logging as _logging
 import math
 import re
 import time
 from urllib.parse import urlsplit
 
+import retention as _retention
 from profiles import validate_profile
 from workbench import clean_song
 
 SID = re.compile(r'\d{8}-\d{4}(?:-[0-9a-f]{12})?')
+_ASCII_DIGITS_20 = re.compile(r'[0-9]{1,20}')
+_HEX32_RE = re.compile(r'[0-9a-f]{32}')
+_HEXCOLOR_RE = re.compile(r'#[0-9a-fA-F]{6}')
+_ALNUM_ID_RE = re.compile(r'[0-9a-zA-Z]{1,64}')
+_CLIP_ID_RE = re.compile(r'[A-Za-z0-9_-]{1,32}')
+_ACCT_RE = re.compile(r'[A-Za-z0-9_-]{20,128}')
+_KEY_RE = re.compile(r'[A-Za-z0-9_-]{1,128}')
+_MUTE_ID_RE = re.compile(r'[1-9][0-9]{0,18}')
+_BACKUP_NAME_RE = re.compile(r'data-[0-9]{8}(?:-[0-9]{6}-[A-Za-z0-9_-]{1,12})?\.zip')
+_MONTH_RE = re.compile(r'[0-9]{4}-(0[1-9]|1[0-2])')
+_SURROGATE_RE = re.compile(r'[\ud800-\udfff]')
+_BJ_TZ = _dt.timezone(_dt.timedelta(hours=8))
 MAX_UID = 2**63 - 1
 MAX_TIME = 4102444800
 
@@ -19,7 +34,7 @@ class InputError(ValueError):
 def text(value, name, limit, required=False):
     if not isinstance(value, str) or len(value) > limit or (required and not value.strip()):
         raise InputError(f'{name}格式不对，最多 {limit} 字')
-    if any(0xD800 <= ord(c) <= 0xDFFF for c in value) or '\x00' in value:
+    if '\x00' in value or (not value.isascii() and _SURROGATE_RE.search(value) is not None):
         raise InputError(f'{name}含无效字符')
     return value
 
@@ -280,7 +295,7 @@ def validate_command(c, clean_rules):
     elif cmd == 'tpre_set':
         title_presets(c.get('list'))
     elif cmd == 'plat_show':
-        if c.get('plat') != 'douyin' or not re.fullmatch(r'\d{1,20}', str(c.get('room') or '')):
+        if c.get('plat') != 'douyin' or not _ASCII_DIGITS_20.fullmatch(str(c.get('room') or '')):
             raise InputError('只有抖音的直播间能显示窗口')
         if 'reload' in c:
             boolean(c.get('reload'), '刷新页面')
@@ -300,7 +315,7 @@ def validate_command(c, clean_rules):
             number(c.get('warn_gb'), '提醒的大小', 0, 1000)
     elif cmd == 'hist_merge':
         for k in ('a', 'b'):
-            if not re.fullmatch(r'\d{8}-\d{4}(?:-[0-9a-f]{12})?', str(c.get(k) or '')):
+            if not SID.fullmatch(str(c.get(k) or '')):
                 raise InputError('场次编号不对')
         if c['a'] == c['b']:
             raise InputError('要选两场不一样的')
@@ -322,29 +337,30 @@ def validate_command(c, clean_rules):
             text(c.get(k, ''), k, 400)
         if c.get('ref_lang', 'zh') not in ('zh', 'ja', 'en', 'ko', 'yue'):
             raise InputError('语言不对')
-    elif cmd == 'thanks_set':  # 机器人答谢（2026-12-02）
-        import thanks
+    elif cmd in ('thanks_set', 'kw_set', 'emots_set', 'announce_set', 'tags_set', 'plat_set', 'music_rules'):
         try:
-            thanks.clean({k: v for k, v in c.items() if k not in ('cmd', 'rid')})
-        except ValueError as e:
-            raise InputError(str(e))
-    elif cmd == 'kw_set':
-        import keywords
-        try:
-            keywords.clean_rules(c.get('rules'))
-        except ValueError as e:
-            raise InputError(str(e))
-    elif cmd == 'emots_set':
-        import live_extras
-        try:
-            live_extras.clean_emots(c.get('items'))
-        except ValueError as e:
-            raise InputError(str(e))
-    elif cmd == 'announce_set':
-        import live_extras
-        try:
-            live_extras.clean_announce(c)
-        except ValueError as e:
+            if cmd == 'thanks_set':
+                import thanks
+                thanks.clean({k: v for k, v in c.items() if k not in ('cmd', 'rid')})
+            elif cmd == 'kw_set':
+                import keywords
+                keywords.clean_rules(c.get('rules'))
+            elif cmd == 'emots_set':
+                import live_extras
+                live_extras.clean_emots(c.get('items'))
+            elif cmd == 'announce_set':
+                import live_extras
+                live_extras.clean_announce(c)
+            elif cmd == 'tags_set':
+                from tags import clean_config
+                clean_config({'builtin': c.get('builtin') or {}, 'custom': c.get('custom') or []})
+            elif cmd == 'plat_set':
+                from platforms import clean_rooms
+                clean_rooms(c.get('rooms'))
+            else:
+                from music import clean_rules as music_rules, DEFAULTS as music_defaults
+                music_rules(c, music_defaults)
+        except (ValueError, AttributeError) as e:
             raise InputError(str(e))
     elif cmd == 'obs_css_set':
         text(c.get('css', ''), 'OBS 自定义样式', 20000)
@@ -355,26 +371,28 @@ def validate_command(c, clean_rules):
     elif cmd == 'open_mode':
         if c.get('mode') not in ('app', 'web'):
             raise InputError('打开方式只能是软件窗口或浏览器')
+    elif cmd == 'close_mode':
+        if 'mode' in c and c.get('mode') not in ('ask', 'tray', 'quit', ''):
+            raise InputError('关闭方式不对')
+    elif cmd == 'autostart':
+        if 'on' in c:
+            boolean(c.get('on'), '开机自启')
     elif cmd == 'room_set':  # 换主直播间（2026-11-26）
         if c.get('plat') not in ('bili', 'douyu', 'huya', 'douyin'):
             raise InputError('平台不对')
-        if not re.fullmatch(r'\d{1,20}', str(c.get('room') or '')) or int(c.get('room')) <= 0:
+        if isinstance(c.get('room'), bool) or not _ASCII_DIGITS_20.fullmatch(str(c.get('room') or '')) or int(c.get('room')) <= 0:
             raise InputError('房间号只能是数字')
         if 'sure' in c:
             boolean(c.get('sure'), '确认')
     elif cmd == 'open_live_set':  # B 站直播开放平台（身份码）配置
-        if 'enabled' in c:
-            boolean(c.get('enabled'), '开关')
-        if 'restart' in c:
-            boolean(c.get('restart'), '重启')
-        if 'access_key_id' in c:
-            text(c.get('access_key_id'), 'Access Key ID', 128)
-        if 'access_key_secret' in c:
-            text(c.get('access_key_secret'), 'Access Key Secret', 128)
-        if 'auth_code' in c:
-            text(c.get('auth_code'), '主播身份码', 64)
+        for k, nm in (('enabled', '开关'), ('restart', '重启')):
+            if k in c:
+                boolean(c.get(k), nm)
+        for k, nm, lim in (('access_key_id', 'Access Key ID', 128), ('access_key_secret', 'Access Key Secret', 128), ('auth_code', '主播身份码', 64)):
+            if k in c:
+                text(c.get(k), nm, lim)
         if 'app_id' in c and c.get('app_id') not in ('', None):
-            if isinstance(c.get('app_id'), bool) or not re.fullmatch(r'\d{1,20}', str(c.get('app_id')).strip()):
+            if isinstance(c.get('app_id'), bool) or not _ASCII_DIGITS_20.fullmatch(str(c.get('app_id')).strip()):
                 raise InputError('项目 ID（app_id）只能是数字')
     elif cmd == 'raffle_cmd':  # 0.9.25 弹幕抽奖
         if c.get('action') not in ('start', 'stop', 'draw', 'reset'):
@@ -397,8 +415,10 @@ def validate_command(c, clean_rules):
             text(c.get('title'), '投票主题', 40)
         if 'options' in c:
             opts = c.get('options')
-            if not isinstance(opts, list) or not (2 <= len(opts) <= 6) or not all(isinstance(x, str) and len(x) <= 24 for x in opts):
+            if not isinstance(opts, list) or not (2 <= len(opts) <= 6):
                 raise InputError('投票选项需要 2–6 条，每条不超过 24 字')
+            for x in opts:
+                text(x, '投票选项', 24)
         if 'duration' in c:
             integer(c.get('duration'), '倒计时', 0, 1800)
         if 'allow_change' in c:
@@ -415,18 +435,14 @@ def validate_command(c, clean_rules):
         if 'unit' in c:
             text(c.get('unit'), '单位', 10)
         if 'color' in c and c.get('color') not in ('', None):
-            if not isinstance(c.get('color'), str) or not re.fullmatch(r'#[0-9a-fA-F]{6}', c.get('color').strip()):
+            if not isinstance(c.get('color'), str) or not _HEXCOLOR_RE.fullmatch(c.get('color').strip()):
                 raise InputError('颜色格式不对')
         if 'show' in c:
             boolean(c.get('show'), '显示开关')
-        if 'target' in c:
-            number(c.get('target'), '目标值', 0.01, 1e8)
-        if 'offset' in c:
-            number(c.get('offset'), '偏移值', -1e7, 1e7)
-        if 'manual_val' in c:
-            number(c.get('manual_val'), '手动值', 0, 1e8)
-        if 'delta' in c:
-            number(c.get('delta'), '步进值', -1e6, 1e6)
+        for k, nm, lo, hi in (('target', '目标值', 0.01, 1e8), ('offset', '偏移值', -1e7, 1e7),
+                              ('manual_val', '手动值', 0, 1e8), ('delta', '步进值', -1e6, 1e6)):
+            if k in c:
+                number(c.get(k), nm, lo, hi)
     elif cmd == 'clip_cmd':  # 0.9.25 高能切片打点
         if c.get('action') not in ('mark', 'del', 'clear', 'config'):
             raise InputError('打点操作不对')
@@ -436,7 +452,7 @@ def validate_command(c, clean_rules):
             text(c.get('note'), '备注', 120)
         if 'id' in c:
             cid = text(c.get('id'), '打点编号', 32)
-            if cid and not re.fullmatch(r'[A-Za-z0-9_-]{1,32}', cid):
+            if cid and not _CLIP_ID_RE.fullmatch(cid):
                 raise InputError('打点编号不对')
         if 'auto_on' in c:
             boolean(c.get('auto_on'), '自动检测')
@@ -444,30 +460,15 @@ def validate_command(c, clean_rules):
             integer(c.get('auto_threshold'), '触发阈值', 10, 200)
         if 'auto_cooldown' in c:
             integer(c.get('auto_cooldown'), '冷却秒数', 30, 600)
-    elif cmd == 'tags_set':  # 身份标签（2026-11-26）
-        from tags import clean_config
-        try:
-            clean_config({'builtin': c.get('builtin') or {}, 'custom': c.get('custom') or []})
-        except (ValueError, AttributeError) as e:
-            raise InputError(str(e))
     elif cmd == 'tag_user':
         integer(c.get('uid'), '观众 uid', 1, MAX_UID)
-        if 'tags' in c and (not isinstance(c['tags'], list) or len(c['tags']) > 20 or not all(isinstance(t, str) and len(t) <= 13 for t in c['tags'])):
-            raise InputError('标签不对')
+        if 'tags' in c:
+            if not isinstance(c['tags'], list) or len(c['tags']) > 20:
+                raise InputError('标签不对')
+            for t in c['tags']:
+                text(t, '标签', 13)
         if 'bot' in c:
             boolean(c['bot'], '机器人')
-    elif cmd == 'plat_set':  # 其他平台的直播间名单（2026-11-26 起在这里先查一遍，以前到了后台才查）
-        from platforms import clean_rooms
-        try:
-            clean_rooms(c.get('rooms'))
-        except ValueError as e:
-            raise InputError(str(e))
-    elif cmd == 'music_rules':
-        from music import clean_rules as music_rules, DEFAULTS as music_defaults
-        try:
-            music_rules(c, music_defaults)
-        except ValueError as e:
-            raise InputError(str(e))
     elif cmd == 'lan_set':
         boolean(c.get('on'), '手机打开')
     elif cmd == 'music_vol':
@@ -476,11 +477,11 @@ def validate_command(c, clean_rules):
         text(c.get('text'), '歌名', 60, True)
     elif cmd == 'music_move':
         text(c.get('id'), '点歌编号', 32, True)
-        if c.get('before'):
-            text(c.get('before'), '点歌编号', 32, True)
+        if 'before' in c and c['before'] != '':
+            text(c['before'], '点歌编号', 32, True)
     elif cmd == 'music_swap':
         text(c.get('id'), '点歌编号', 40, True)
-        if not re.fullmatch(r'\w{1,40}', str(c.get('sid') or '')):
+        if not re.fullmatch(r'[A-Za-z0-9_]{1,40}', str(c.get('sid') or '')):
             raise InputError('歌的编号不对')
     elif cmd in ('music_ok', 'music_del', 'music_top', 'music_alts'):
         text(c.get('id'), '点歌编号', 32, True)
@@ -725,10 +726,10 @@ def event_row(kind, row):
         defaults.update(img='', blind='')
     if kind == 'guard':
         defaults.update(unit='月')
-    aliases = {'gift_name': 'gift', 'sc_id': 'id', 'price': 'price', 'text': 'text'}
+    aliases = {'gift_name': 'gift', 'sc_id': 'id'}
     fields = {'t', 'uid', 'name', 'face', 'guard', 'id', 'i', 'thanked', 'medal', 'medal_level', 'medal_room', 'admin', 'emoticon', 'emots',
               'gift', 'num', 'yuan', 'img', 'blind', 'price', 'text', 'end', 'level', 'level_name', 'unit', 'kind', 'recovered', 'source', 'op', 'days', 'days_est', 'dmid', 'link', 'plat',
-              'wealth', 'medal_dim', 'reply'}  # 2026-11-28：以前漏了这三个，重启后读回来的弹幕没有荣耀等级、灰牌子、回复谁
+              'wealth', 'medal_dim', 'reply', 'auto', 'icon', 'anim', 'fx', 'fxj'}
     result = {**defaults, **{k: v for k, v in row.items() if k in fields}}
     values = {**result, **{key: result.get(value) for key, value in aliases.items() if value in result}}
     event(kind, values)
@@ -745,8 +746,15 @@ def event_row(kind, row):
         result.pop('plat')
     if 'recovered' in result:
         boolean(result['recovered'], '补录状态')
+    if 'thanked' in result and not isinstance(result['thanked'], bool):
+        result.pop('thanked')
+    if 'auto' in result and not isinstance(result['auto'], bool):
+        result.pop('auto')
+    for key in ('icon', 'anim', 'fx', 'fxj'):
+        if key in result and not (isinstance(result[key], str) and len(result[key]) <= 2048):
+            result.pop(key)
     # 2026-11-21 补漏洞：存档里的弹幕编号、「陪伴天数是推出来的」标记坏了就只丢这个字段，这一条记录照样留着
-    if 'dmid' in result and not (isinstance(result['dmid'], str) and re.fullmatch(r'[0-9a-zA-Z]{1,64}', result['dmid'])):
+    if 'dmid' in result and not (isinstance(result['dmid'], str) and _ALNUM_ID_RE.fullmatch(result['dmid'])):
         result.pop('dmid')
     if 'days_est' in result and not isinstance(result['days_est'], bool):
         result.pop('days_est')
@@ -754,14 +762,16 @@ def event_row(kind, row):
     for key, hi in (('wealth', 999), ('medal_dim', 1)):
         if key in result and not (type(result[key]) is int and 0 <= result[key] <= hi):
             result.pop(key)
-    if 'reply' in result and not (isinstance(result['reply'], str) and len(result['reply']) <= 64):
-        result.pop('reply')
+    if 'reply' in result:
+        try:
+            text(result['reply'], 'reply', 64)
+        except InputError:
+            result.pop('reply')
     for key in ('level_name', 'source'):
         if key in result:
             text(result[key], key, 64)
     if 'emots' in result:
-        import retention
-        result['emots'] = retention.trim_emots(result['emots']) if isinstance(result['emots'], dict) else {}
+        result['emots'] = _retention.trim_emots(result['emots']) if isinstance(result['emots'], dict) else {}
     return result
 
 
@@ -890,6 +900,22 @@ def history_row(row):
                 raise InputError('观众历史格式不对')
             return [integer(r[0], 'uid', 1), text(r[1], '名字', 64), number(r[2], '弹幕数'), number(r[3], '金额'), number(r[4], '进房数')]
         out['viewers'] = clean_rows(row['viewers'], viewer)
+    if 'clips' in row:
+        def clip_row(c):
+            if not isinstance(c, dict):
+                raise InputError('切片打点不是对象')
+            return {
+                'id': text(c.get('id'), '打点编号', 32, True),
+                't': number(c.get('t', 0), '时间', 0, MAX_TIME),
+                'offset_sec': integer(c.get('offset_sec', 0), '偏移秒数', 0, 10**7),
+                'offset': text(c.get('offset', ''), '偏移时间', 16),
+                'label': text(c.get('label', ''), '标签', 32),
+                'note': text(c.get('note', ''), '备注', 160),
+                'auto': boolean(c.get('auto', False), '自动标记'),
+                'dm_rate': integer(c.get('dm_rate', 0), '弹幕速率', 0, 10**6),
+                'sample': text(c.get('sample', ''), '摘要', 200),
+            }
+        out['clips'] = clean_rows(row['clips'], clip_row, 300)
     if 'brief' in row and isinstance(row['brief'], dict) and 'brief' not in row['brief']:
         out['brief'] = history_row(row['brief'])
     return out
