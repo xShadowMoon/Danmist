@@ -5,6 +5,20 @@ Release notes for each version are taken from this file. Downloads are on the [R
 
 ---
 
+## v0.9.25.2 · 2026-12-10
+
+### 修复 · Fixes
+
+- **修复切换朗读音色后始终回退为默认声音的问题**：
+  - 集成官方 `edge-tts>=7.4.0`（支持微软最新 v2 `Sec-MS-GEC` 鉴权与完整 SSML 音色名），并自动适配系统 HTTP/HTTPS 代理，彻底修复 Edge 神经语音 403 失败后静默退回浏览器默认音色的问题。
+  - 修复前端切换声音/语速/音调时未清零失败冷却与未作废预合成队列的问题；在「声音」下拉框下方新增失败原因提示，不再静默降级；修复浏览器语音异步加载期间下拉框被重置为默认的问题。
+  - 修复 Windows 内置系统语音（SAPI）通过 PowerShell 传递中文音色名时的编码兼容问题，并改进不区分大小写匹配与明确报错。
+  Fixed voice selection always falling back to the default voice by upgrading Edge neural TTS to the v2 `Sec-MS-GEC` protocol via `edge-tts>=7.4.0` with full SSML voice names and system proxy support, clearing failure cooldowns & stale prefetched audio on voice switch, surfacing inline error tips instead of silent fallback, and fixing Windows SAPI stdin ASCII-escaped JSON encoding.
+- **B 站视频点歌支持不区分大小写的 `av` / `AV` / `bv` / `BV` 与分 `P`**：观众发 `点歌 AV170001`、`点歌 av170001 P2`、`点歌 bv...` 或 `b23.tv` 短链均可正常识别播放，并补齐设置页提示文案。
+  Made Bilibili video song-request parsing case-insensitive for `av`/`AV`, `bv`/`BV`, `b23.tv`, and multi-part `p`/`P`.
+
+---
+
 ## v0.9.25.1 · 2026-12-09
 
 ### 修复 · Fixes
