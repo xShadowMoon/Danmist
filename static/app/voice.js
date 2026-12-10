@@ -18,7 +18,12 @@ function fillVoices() {
   const syss = AI.sysVoices.map(v => [v.id, v.name]);
   if (isSysVoice(cur) && !syss.some(([id]) => 'sys:' + id === cur)) syss.push([cur.slice(4), cur.slice(4) + '（暂时用不了）']);
   const zhLabel = v => `${v.name}${/Xiaoxiao|晓晓|Natural/i.test(v.name) ? '（推荐）' : v.localService ? '' : '（联网）'}`;
+  const hasOpt = cur && (
+    isAiVoice(cur) || isEdgeVoice(cur) || isSysVoice(cur) ||
+    zh.some(v => v.name === cur) || rest.some(v => v.name === cur)
+  );
   sel.innerHTML = '<option value="">自动（推荐，优先自然中文）</option>' +
+    (cur && !hasOpt ? `<option value="${esc(cur)}">${esc(cur)}（正在加载或不可用）</option>` : '') +
     (edges.length ? '<optgroup label="Edge 神经语音（联网 · 自然推荐）">' + edges.map(([id, n]) => `<option value="edge:${esc(id)}">${esc(n)}</option>`).join('') + '</optgroup>' : '') +
     (ais.length ? '<optgroup label="AI 音色">' + ais.map(([id, n]) => `<option value="ai:${esc(id)}">${esc(n)}</option>`).join('') + '</optgroup>' : '') +
     (syss.length ? '<optgroup label="内置系统语音（离线免浏览器）">' + syss.map(([id, n]) => `<option value="sys:${esc(id)}">${esc(n)}</option>`).join('') + '</optgroup>' : '') +
@@ -27,6 +32,12 @@ function fillVoices() {
   sel.value = cur;
   if (sel.value !== cur) sel.value = '';
   drawAiRows();
+}
+function setVoiceTip(msg) {
+  const el = $('voicetip');
+  if (!el) return;
+  el.textContent = msg || '';
+  el.style.display = msg ? '' : 'none';
 }
 /* AI 音色 / Edge 神经语音 / 内置系统语音：网页把要念的字发给服务器（/api/tts），拿到音频用 <audio> 播放。
    正在念这一句时就把后面两句先合成好；合成失败、太慢（AI_WAIT）就这一句改用备用语音，不会卡住。 */
@@ -81,20 +92,44 @@ function aiFetch(it) {
   const qs = new URLSearchParams({ voice: targetVoice, text: it.text, speed: aiSpeed() });
   if (isEdgeVoice(targetVoice)) qs.set('pitch', String(cfg.tts.pitch ?? 1));
   it.ai = fetch('api/tts?' + qs, { signal: ctl.signal })
-    .then(r => { if (!r.ok) throw new Error(r.status); return r.blob(); })
-    .then(b => it.dropped ? null : (it.url = URL.createObjectURL(b)))
+    .then(async r => {
+      if (!r.ok) {
+        let msg = '';
+        try { msg = (await r.json()).msg || ''; } catch {}
+        const err = new Error(msg || String(r.status));
+        err.status = r.status;
+        throw err;
+      }
+      return r.blob();
+    })
+    .then(b => {
+      if (it.dropped) return null;
+      setVoiceTip('');
+      return (it.url = URL.createObjectURL(b));
+    })
     .catch(e => {
       if (e.name !== 'AbortError') {
         if (isEdgeVoice(targetVoice)) AI.edgeFailAt = Date.now();
         else if (isSysVoice(targetVoice)) AI.sysFailAt = Date.now();
         else AI.failAt = Date.now();
-        if (String(e.message) === '403') { AI.voices = []; AI.sysVoices = []; AI.edgeVoices = []; }
+        if (e.status === 403 || String(e.message) === '403') { AI.voices = []; AI.sysVoices = []; AI.edgeVoices = []; }
+        const label = isEdgeVoice(targetVoice) ? 'Edge 神经语音' : isSysVoice(targetVoice) ? '内置系统语音' : 'AI 音色';
+        setVoiceTip(`${label}合成失败（${e.message || '网络异常'}），已临时改用浏览器语音`);
       }
       return null;
     });
 }
 const prefetch = () => tts.queue.slice(0, 2).forEach(aiFetch);
 function dropItem(it) { it.dropped = true; it.abort?.(); if (it.url) URL.revokeObjectURL(it.url); it.url = null; }
+function resetPrefetch() {
+  AI.edgeFailAt = 0; AI.sysFailAt = 0; AI.failAt = 0;
+  setVoiceTip('');
+  tts.queue.forEach(it => {
+    it.abort?.(); it.abort = null;
+    if (it.url) URL.revokeObjectURL(it.url);
+    it.url = null; it.ai = undefined; it.dropped = false;
+  });
+}
 // 选了 AI 音色才显示「AI 声音念哪些」；音调对 AI 声音不起作用，Edge 神经语音支持语速与音调
 function drawAiRows() {
   const on = isAiVoice(cfg.tts.voice);
@@ -104,9 +139,14 @@ function drawAiRows() {
     : cfg.tts.aiScope === 'all' ? '弹幕和 SC 也用 AI 声音念。观众写什么就会念什么，屏蔽词照样有用。'
     : '弹幕和 SC 是观众自己写的字，照常用浏览器的声音念；礼物、上舰、关注、进房的感谢用 AI 声音。';
 }
-document.addEventListener('change', e => { if (e.target.id === 'voicesel' || e.target.dataset?.k === 'tts.aiScope') drawAiRows(); });
+document.addEventListener('change', e => {
+  const k = e.target.dataset?.k;
+  if (e.target.id === 'voicesel' || k === 'tts.aiScope') { resetPrefetch(); drawAiRows(); }
+  else if (k === 'tts.rate' || k === 'tts.pitch') resetPrefetch();
+});
 if (synth) { loadVoices(); synth.onvoiceschanged = loadVoices; }
 function pickVoice() {
+  if (!voices.length && synth) voices = synth.getVoices() || [];
   if (cfg.tts.voice && !isAiVoice(cfg.tts.voice) && !isEdgeVoice(cfg.tts.voice) && !isSysVoice(cfg.tts.voice)) { const v = voices.find(x => x.name === cfg.tts.voice); if (v) return v; }
   const zh = voices.filter(v => /^zh[-_]CN|cmn/i.test(v.lang));
   return zh.find(v => /Xiaoxiao|晓晓/.test(v.name)) || zh.find(v => /Natural/.test(v.name)) || zh.find(v => /Huihui|慧慧|Yaoyao|瑶瑶/.test(v.name))

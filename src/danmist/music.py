@@ -59,7 +59,7 @@ DEFAULTS = {
 }
 OTHER = {'163': 'qq', 'qq': '163'}
 SRC_WORDS = {'qq': 'qq', 'QQ': 'qq', 'qq音乐': 'qq', 'QQ音乐': 'qq', '网易': '163', '网易云': '163', 'wy': '163', '163': '163'}
-BV_RE = re.compile(r'(BV[0-9A-Za-z]{10})|(?<![0-9A-Za-z])av(\d{1,12})|(b23\.tv/[0-9A-Za-z]{4,12})')
+BV_RE = re.compile(r'(BV[0-9A-Za-z]{10})|(?<![0-9A-Za-z])av(\d{1,12})|(b23\.tv/[0-9A-Za-z]{4,12})', re.I)
 IDLE_NAME = '空闲时'
 TITLE_SHORT = 10   # 自动回的那句话里歌名最多几个字（B 站弹幕 20 个字以内最稳）
 
@@ -448,8 +448,10 @@ class Bili:
             if not m2 or m2.group(3):
                 return None
             bvid, aid = m2.group(1), m2.group(2)
+        if bvid:
+            bvid = 'BV' + bvid[2:]
         params = {'bvid': bvid} if bvid else {'aid': aid}
-        p = re.search(r'(?:[?&]p=|\bp)(\d{1,3})', text)
+        p = re.search(r'(?:[?&]p=|\bp)(\d{1,3})', text, re.I)
         async with self.svc.session.get('https://api.bilibili.com/x/web-interface/view', params=params, headers=self.head(),
                                         timeout=aiohttp.ClientTimeout(total=10)) as r:
             j = await r.json(content_type=None)

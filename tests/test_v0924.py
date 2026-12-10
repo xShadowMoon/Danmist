@@ -51,8 +51,17 @@ class EdgeTTSTests(unittest.TestCase):
         self.assertEqual(edge_tts_client.pitch_to_hz_str(0.2), '-25Hz')
         self.assertEqual(edge_tts_client.pitch_to_hz_str(5.0), '+30Hz')
 
+        self.assertEqual(
+            edge_tts_client.format_voice_name('zh-CN-XiaoxiaoNeural'),
+            'Microsoft Server Speech Text to Speech Voice (zh-CN, XiaoxiaoNeural)',
+        )
+        self.assertEqual(
+            edge_tts_client.format_voice_name('zh-CN-liaoning-XiaobeiNeural'),
+            'Microsoft Server Speech Text to Speech Voice (zh-CN-liaoning, XiaobeiNeural)',
+        )
+
         ssml = edge_tts_client.build_ssml('zh-CN-XiaoxiaoNeural', 'A < B & C > D', '+10%', '-5Hz')
-        self.assertIn("name='zh-CN-XiaoxiaoNeural'", ssml)
+        self.assertIn("name='Microsoft Server Speech Text to Speech Voice (zh-CN, XiaoxiaoNeural)'", ssml)
         self.assertIn("rate='+10%'", ssml)
         self.assertIn("pitch='-5Hz'", ssml)
         self.assertIn('A &lt; B &amp; C &gt; D', ssml)

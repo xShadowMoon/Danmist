@@ -39,7 +39,18 @@ while (($line = [Console]::In.ReadLine()) -ne $null) {
   try {
     $req = $line | ConvertFrom-Json
     if ($req.voice) {
-      try { $synth.SelectVoice([string]$req.voice) } catch {}
+      $target = [string]$req.voice
+      try {
+        $synth.SelectVoice($target)
+      } catch {
+        $matched = $null
+        foreach ($iv in $synth.GetInstalledVoices()) {
+          if ($iv.Enabled -and $iv.VoiceInfo.Name.Equals($target, [System.StringComparison]::OrdinalIgnoreCase)) {
+            $matched = $iv.VoiceInfo.Name; break
+          }
+        }
+        if ($matched) { $synth.SelectVoice($matched) } else { throw "找不到系统语音：$target" }
+      }
     }
     $r = [int]$req.rate
     if ($r -lt -10) { $r = -10 } elseif ($r -gt 10) { $r = 10 }
@@ -152,7 +163,7 @@ class SysTTS:
                 return self.cache[key]
             if not await self._ensure_started():
                 raise ValueError('内置系统语音启动失败')
-            req = json.dumps({'voice': voice, 'text': text, 'rate': rate}, ensure_ascii=False) + '\n'
+            req = json.dumps({'voice': voice, 'text': text, 'rate': rate}, ensure_ascii=True) + '\n'
             try:
                 self.proc.stdin.write(req.encode('utf-8'))
                 await self.proc.stdin.drain()

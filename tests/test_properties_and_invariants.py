@@ -506,6 +506,43 @@ class NewBugPropertyTests(unittest.TestCase):
         al.open_delete(lid, 1100)
         self.assertEqual(al.data['links'][0]['opens'], 3)
 
+    def test_music_bili_av_bv_case_insensitive(self):
+        """music.BV_RE matches av/AV/Av, BV/bv, and b23.tv case-insensitively."""
+        m_av = music.BV_RE.search('点歌 AV170001 P2')
+        self.assertIsNotNone(m_av)
+        self.assertEqual(m_av.group(2), '170001')
+        m_bv = music.BV_RE.search('点歌 bv1xx411c7mD')
+        self.assertIsNotNone(m_bv)
+        self.assertEqual('BV' + m_bv.group(1)[2:], 'BV1xx411c7mD')
+        m_short = music.BV_RE.search('点歌 B23.TV/abc1234')
+        self.assertIsNotNone(m_short)
+
+    def test_edge_tts_pkg_delegation_and_full_voice_format(self):
+        """edge_tts_client delegates production synthesis to edge-tts v2 package and formats regional SSML voices."""
+        import asyncio
+        import edge_tts_client
+
+        seen = {}
+
+        class FakeComm:
+            def __init__(self, text, voice, **kw):
+                seen['text'] = text
+                seen['voice'] = voice
+                seen['kw'] = kw
+
+            async def stream(self):
+                yield {'type': 'audio', 'data': b'MP3_V2_OK'}
+
+        class FakePkg:
+            Communicate = FakeComm
+
+        client = edge_tts_client.EdgeTTS()
+        with patch.object(edge_tts_client, '_edge_tts_pkg', FakePkg):
+            out = asyncio.run(client.speak(None, 'zh-CN-YunxiNeural', '切换云希音色', speed=1.1, pitch=1.0))
+        self.assertEqual(out, b'MP3_V2_OK')
+        self.assertEqual(seen['voice'], 'zh-CN-YunxiNeural')
+        self.assertEqual(seen['kw']['rate'], '+10%')
+
 
 # =============================================================================
 # PART 3: Z3 SMT Machine-Checked Formal Proofs & Counterexamples

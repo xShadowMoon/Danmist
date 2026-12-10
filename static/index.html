@@ -192,6 +192,7 @@
       <fieldset><legend>声音</legend>
         <div class="opt r"><span>朗读</span><div class="ctl"><label class="switch"><input type="checkbox" data-k="tts.on"><i></i></label></div><button class="rs" title="恢复默认">↺</button></div>
         <div class="opt r"><span>声音</span><div class="ctl"><select data-k="tts.voice" id="voicesel" title="声音（Edge 里更自然）"></select></div><button class="rs" title="恢复默认">↺</button></div>
+        <div class="note" id="voicetip" style="display:none;margin:-2px 0 6px;color:var(--bad,#d0574b)"></div>
         <div class="opt r ai-only" style="display:none"><span>AI 声音念</span><div class="ctl"><span class="seg" data-segk="tts.aiScope"><button type="button" data-val="thanks">只念感谢</button><button type="button" data-val="all">全部</button></span><select data-k="tts.aiScope" hidden><option value="thanks">只念感谢</option><option value="all">全部</option></select></div><button class="rs" title="恢复默认">↺</button></div>
         <div class="note ai-only" id="ainote" style="display:none;margin:-2px 0 6px"></div>
         <div class="opt r"><span>音量</span><div class="ctl"><input type="range" min="0" max="1" step="0.05" data-k="tts.volume" data-pct="1" data-u="%"></div><button class="rs" title="恢复默认">↺</button></div>
@@ -510,7 +511,7 @@
           <div class="chips">
             <label class="chip" title="这个平台搜不到或只能试听 30 秒时，自动去另一个平台找"><input type="checkbox" data-mr="fallback"><span>找不到自动换平台</span></label>
             <label class="chip" title="自动平衡歌曲音量，切歌不忽大忽小"><input type="checkbox" data-mr="norm"><span>响度均衡</span></label>
-            <label class="chip" title="观众发「点歌 BV号」可播放 B 站视频音频"><input type="checkbox" data-mr="bili"><span>能点 B 站视频</span></label>
+            <label class="chip" title="观众发「点歌 BV号」「点歌 av号」「点歌 b23.tv 短链」可播放 B 站视频音频（支持分 P）"><input type="checkbox" data-mr="bili"><span>能点 B 站视频</span></label>
           </div>
           <div class="opt r" title="命中这些词的歌名、歌手或用户 UID 不能点歌，逗号隔开"><span>禁点黑名单</span><div class="ctl" style="flex-direction:column;align-items:stretch;gap:6px;flex:1"><input type="text" data-mr="ban_songs" maxlength="2000" placeholder="禁点歌名 / 关键词（逗号隔开）"><input type="text" data-mr="ban_artists" maxlength="2000" placeholder="禁点歌手（逗号隔开）"><input type="text" data-mr="ban_users" maxlength="2000" placeholder="禁点用户 UID（逗号或空格隔开）"></div><span></span></div>
           <div class="opt r" title="一般用不到：只有想让 OBS 单独放一路歌时才加这个浏览器源"><span>OBS 放歌源</span><div class="ctl"><input type="text" id="mobsurl" readonly style="flex:1;min-width:0"><button class="btn sm" id="mobscopy">复制</button></div><span></span></div>
