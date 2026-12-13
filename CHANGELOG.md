@@ -5,6 +5,19 @@ Release notes for each version are taken from this file. Downloads are on the [R
 
 ---
 
+## v0.9.25.3 · 2026-12-13
+
+### 修复 · Fixes
+
+- **修复网易云 VIP「雾幕自己放」偶发或持续报「这首歌的音频加载失败」的问题**：
+  - 网易云请求登录 Cookie 自动补充 `os=pc; appver=2.10.13` 标识，避免 VIP 账号被误判为普通网页访客；优先使用新版 `/api/song/enhance/player/url/v1`（指定 `encodeType=mp3` 提升 WebView2 / 浏览器兼容性），并保留上游原始协议，不再盲目强改 `https://`。
+  - 重构本地音频流代理 `/api/music/stream`：网易云 CDN 优先不带 `Referer` 并在 403 时自动补 `Referer` 重试，支持 `http`/`https` 双向切换、拒绝上游 `text/html` 劫持页、遇到 `416` 自动去 `Range` 重试、旧链失效自动刷新新直链，直连失败时自动回退系统 HTTP 代理。
+  - 清理上游响应头（规范 `audio/mpeg; charset=UTF-8` 为 `audio/mpeg`、缺失或 `octet-stream` 时按后缀推断、补全 `Accept-Ranges: bytes`、上游固定 `Accept-Encoding: identity`），并在缓存中校验 `sid` 防止换版本读到旧链。
+  - 前端播放器加载失败时自动带 `refresh=1` 重拉直链重试 1 次；仍失败时展示具体上游错误原因（不再只给笼统提示），同时修复播放中「换版本」因 `id` 不变未触发重载及失败曲目重复刷屏的问题。
+  Fixed NetEase VIP "play inside Danmist" audio loading failures by sending `os=pc; appver=...` cookies, using `/api/song/enhance/player/url/v1` (`encodeType=mp3`), hardening `/api/music/stream` (Referer fallback, http/https fallback, HTML hijack rejection, 416 Range retry, automatic fresh URL refresh, system proxy fallback, normalized `Content-Type` and `Accept-Ranges`), and adding one-shot auto-retry, swap-aware reload, and detailed error diagnostics in `MusicPlayer`.
+
+---
+
 ## v0.9.25.2 · 2026-12-10
 
 ### 修复 · Fixes
