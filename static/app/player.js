@@ -8,6 +8,9 @@ class MusicPlayer {
     this.audio = new Audio();
     this.audio.preload = 'auto';
     this.cur = '';
+    this.curId = '';
+    this.retriedKey = '';
+    this.failedKey = '';
     this.seq = 0;
     this.vol = 0.8;     // 面板上的音量
     this.scale = 1;     // OBS 网址里的 vol（只在 OBS 放歌源上用，跟面板上的乘起来）
@@ -22,9 +25,21 @@ class MusicPlayer {
     this.ctx = null;    // 响度均衡用的 Web Audio（开启响度均衡时才建）
     this.audio.addEventListener('error', () => {
       if (!this.audio.getAttribute('src')) return;
-      const failed = this.cur;
+      const failedKey = this.cur, failedId = this.curId, seq = this.seq;
+      if (!failedKey || !failedId) return;
+      const code = this.audio.error?.code || 0;
+      if (code === 1) return;  // 切歌或停播触发的 MEDIA_ERR_ABORTED 不算失败
+      if (this.retriedKey !== failedKey) {
+        this.retriedKey = failedKey;
+        this.cur = '';
+        this.curId = '';
+        this._load(failedId, failedKey, seq, false, true);
+        return;
+      }
+      this.failedKey = failedKey;
       this.cur = '';
-      if (failed) this.onFail?.('这首歌的音频加载失败（可能链接失效或平台限流）');
+      this.curId = '';
+      this._reportFail(failedId, code);
     });
     this.audio.addEventListener('timeupdate', () => {  // 最后 2 秒渐出（避开刚起播或时长异常时误静音）
       const a = this.audio, left = a.duration - a.currentTime;
@@ -33,6 +48,20 @@ class MusicPlayer {
         this.ramp(0, Math.max(200, left * 1000));
       }
     });
+  }
+  async _reportFail(id, code) {
+    let detail = '';
+    try {
+      const r = await fetch(this.base + 'api/music/url?id=' + encodeURIComponent(id) + '&err=1', { cache: 'no-store' });
+      const j = await r.json();
+      detail = String(j?.stream_err || '').trim();
+    } catch {}
+    if (!detail) {
+      detail = code === 3 ? '音频解码失败，可点「换」切其他版本'
+        : code === 2 ? '音频流中断，请检查网络或代理'
+        : '可能链接失效、平台限流或需重新登录音乐账号';
+    }
+    this.onFail?.(`这首歌的音频加载失败（${detail}）`);
   }
   graph() {
     if (this.ctx || !this.norm || !window.AudioContext) return;
@@ -105,35 +134,36 @@ class MusicPlayer {
     this.clearPending();
     this.needResume = false;
     this.fadingOut = false;
+    this.retriedKey = '';
+    this.failedKey = '';
     if (!this.audio.paused) await this.ramp(0, 500);
     if (seq !== this.seq) return;
-    this.audio.pause(); this.audio.removeAttribute('src'); this.audio.load(); this.cur = '';
+    this.audio.pause(); this.audio.removeAttribute('src'); this.audio.load(); this.cur = ''; this.curId = '';
   }
-  async update(m) {
-    if (m && typeof m.vol === 'number') this.setVolume(m.vol / 100);
-    if (m && typeof m.norm === 'boolean') this.norm = m.norm;
-    const now = m?.list?.find(x => x.state === 'play');
-    if (!this.on || !m?.on || m.mode !== 'web' || !now) { if (this.cur) this.stop(); return; }
-    if (now.id === this.cur) {
-      if (this.needResume) this.unlock();
-      return;
-    }
-    const seq = ++this.seq;
+  async _load(id, key, seq, switching, refresh) {
     this.clearPending();
     this.needResume = false;
     this.fadingOut = false;
-    const switching = !!this.cur && !this.audio.paused;
-    this.cur = now.id;
+    this.cur = key;
+    this.curId = id;
     let j;
-    try { j = await (await fetch(this.base + 'api/music/url?id=' + encodeURIComponent(now.id), { cache: 'no-store' })).json(); } catch { if (seq === this.seq) this.cur = ''; return; }
-    if (seq !== this.seq || this.cur !== now.id) return;
+    try {
+      const q = 'api/music/url?id=' + encodeURIComponent(id) + (refresh ? '&refresh=1' : '');
+      j = await (await fetch(this.base + q, { cache: 'no-store' })).json();
+    } catch {
+      if (seq === this.seq) { this.cur = ''; this.curId = ''; }
+      return;
+    }
+    if (seq !== this.seq || this.cur !== key) return;
     if (!j.url) {
       this.cur = '';
+      this.curId = '';
+      this.failedKey = key;
       if (j.err) this.onFail?.(j.err);
       return;
     }
     if (switching) await this.ramp(0, 500);  // 切歌：先把上一首渐出
-    if (seq !== this.seq || this.cur !== now.id || !this.on) return;
+    if (seq !== this.seq || this.cur !== key || !this.on) return;
     const a = this.audio;
     if (this.norm) this.graph();
     if (this.ctx?.state === 'suspended') {
@@ -141,21 +171,23 @@ class MusicPlayer {
     }
     this.loud = null;
     this.fadingOut = false;
-    a.src = /^https?:/.test(j.url) ? j.url : this.base + j.url;
+    let src = /^https?:/.test(j.url) ? j.url : this.base + j.url;
+    if (refresh) src += (src.includes('?') ? '&' : '?') + 'r=' + Date.now();
+    a.src = src;
     this.fade = 0; this.apply();
     const t0 = performance.now();
     const go = async () => {
-      if (seq !== this.seq || this.cur !== now.id || !this.on) return;
+      if (seq !== this.seq || this.cur !== key || !this.on) return;
       const pos = j.now - j.start + (performance.now() - t0) / 1000;
       if (pos < 0) { this.goT = setTimeout(go, -pos * 1000); return; }
       try { if (pos > 0.3 && (!isFinite(a.duration) || pos < a.duration - 1)) a.currentTime = pos; } catch {}
       if (this.ctx?.state === 'suspended') {
         try { await this.ctx.resume(); } catch {}
       }
-      if (seq !== this.seq || this.cur !== now.id || !this.on) return;
+      if (seq !== this.seq || this.cur !== key || !this.on) return;
       try {
         await a.play();
-        if (seq !== this.seq || this.cur !== now.id) return;
+        if (seq !== this.seq || this.cur !== key) return;
         if (this.ctx && this.ctx.state !== 'running') {
           this.needResume = true;
           this.blocked?.();
@@ -172,5 +204,21 @@ class MusicPlayer {
     this.goFn = go;
     if (a.readyState >= 1) { this.goFn = null; go(); }
     else a.addEventListener('loadedmetadata', go, { once: true });
+  }
+  async update(m) {
+    if (m && typeof m.vol === 'number') this.setVolume(m.vol / 100);
+    if (m && typeof m.norm === 'boolean') this.norm = m.norm;
+    const now = m?.list?.find(x => x.state === 'play');
+    if (!this.on || !m?.on || m.mode !== 'web' || !now) { if (this.cur || this.failedKey) this.stop(); return; }
+    const key = `${now.id}:${now.sid || ''}:${Math.round((now.start || 0) * 10)}`;
+    if (key === this.cur) {
+      if (this.needResume) this.unlock();
+      return;
+    }
+    if (key === this.failedKey) return;
+    const seq = ++this.seq;
+    const switching = !!this.cur && !this.audio.paused;
+    this.failedKey = '';
+    this._load(now.id, key, seq, switching, false);
   }
 }

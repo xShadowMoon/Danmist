@@ -56,7 +56,7 @@ import interact
 import secrets
 from ai_voice import AIVoice, Busy as VoiceBusy, VoiceError
 from breaker import Breaker
-from music import MusicService
+from music import MusicService, clean_audio_content_type, fetch_audio_stream
 import platforms
 from bus import Bus
 import shortcut_icon
@@ -5083,72 +5083,90 @@ async def main():
             return True, '身份码配置已保存，正在重启切换连接模式…'
         return True, ('身份码配置已保存，重启雾幕后生效' if enabled else '已关闭身份码模式，重启雾幕后生效')
 
+    stream_cache = {}
+    stream_errors = {}
+
     async def music_url(request):
         """放歌页来要「现在这首」的播放地址（2026-11-25）。只给正在放的那首，不能拿它去下别的歌"""
+        req_id = request.query.get('id', '')
+        if request.query.get('err') == '1':
+            return web.json_response({'stream_err': stream_errors.get(req_id, '')}, headers={'Cache-Control': 'no-store'})
         it = hub.music.current()
-        if not it or request.query.get('id') != it['id']:
+        if not it or req_id != it['id']:
             return web.json_response({'url': ''}, headers={'Cache-Control': 'no-store'})
+        sid = it.get('sid', '')
+        refresh = request.query.get('refresh') == '1'
+        cached = stream_cache.get(it['id'])
         err = ''
-        try:
-            url = await hub.music.url_for(it)
-        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as e:
-            log.warning('拿放歌地址失败（%s）：%s', it.get('title', ''), e)
-            url, err = '', f'没拿到「{it.get("title", "这首歌")}」的播放地址：{e}'
+        if not refresh and cached and cached[2] == sid and time.time() - cached[1] < 300:
+            url = cached[0]
+        else:
+            try:
+                url = await hub.music.url_for(it)
+            except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as e:
+                log.warning('拿放歌地址失败（%s）：%s', it.get('title', ''), e)
+                url, err = '', f'没拿到「{it.get("title", "这首歌")}」的播放地址：{e}'
+            if url:
+                stream_cache.clear()
+                stream_cache[it['id']] = (url, time.time(), sid)
+                stream_errors.clear()
         if url:  # 2026-11-26：放歌页从雾幕这里拿流（同源才能做响度均衡；B 站视频的声音要带 Referer 才给）
-            stream_cache.clear()
-            stream_cache[it['id']] = (url, time.time())
             url = 'api/music/stream?id=' + urllib.parse.quote(it['id'])
         elif not err:
             log.warning('放歌拿不到直链（%s，来源 %s）：可能无版权、仅试听 30 秒或音乐账号未登录', it.get('title', ''), it.get('src', ''))
             err = f'「{it.get("title", "这首歌")}」拿不到完整音频（可能无版权或需在 设置 → 点歌 里登录音乐账号）'
         return web.json_response({'url': url, 'err': err, 'start': it.get('start', 0), 'now': time.time()}, headers={'Cache-Control': 'no-store'})
 
-    stream_cache = {}
-    STREAM_REF = {'163': 'https://music.163.com/', 'qq': 'https://y.qq.com/', 'bili': 'https://www.bilibili.com/'}
-
     async def music_stream(request):
         """正在放的这首的音频，雾幕转一手给放歌页（支持拖进度要的 Range）。只给正在放的那首"""
         it = hub.music.current()
-        got = stream_cache.get(request.query.get('id', ''))
-        if not it or not got or request.query.get('id') != it['id']:
+        req_id = request.query.get('id', '')
+        got = stream_cache.get(req_id)
+        if not it or req_id != it['id']:
             raise web.HTTPNotFound()
-        url = got[0]
-        if time.time() - got[1] > 600:  # 地址有时效：十分钟以上的重新拿
+        sid = it.get('sid', '')
+        url = got[0] if (got and got[2] == sid) else ''
+        if not url or time.time() - got[1] > 600:  # 地址有时效：缺失、换版本或十分钟以上的重新拿
             try:
                 url = await hub.music.url_for(it)
             except (aiohttp.ClientError, asyncio.TimeoutError, ValueError):
                 url = ''
             if not url:
                 raise web.HTTPNotFound()
-            stream_cache[it['id']] = (url, time.time())
-        h = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36',
-             'Referer': STREAM_REF.get(it['src'], '')}
-        if request.headers.get('Range'):
-            h['Range'] = request.headers['Range']
-        up = None
-        last_err = ''
-        tries = [url] + (['http://' + url[8:]] if url.startswith('https://') and it.get('src') in ('163', 'qq') else [])
-        for cand in tries:
-            try:
-                cand_up = await bare.get(cand, headers=h, timeout=aiohttp.ClientTimeout(total=None, sock_connect=10, sock_read=60))
-            except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-                last_err = str(e)
-                continue
-            if cand_up.status in (200, 206):
-                up = cand_up
-                if cand != url:
-                    stream_cache[it['id']] = (cand, time.time())
-                break
-            last_err = f'HTTP {cand_up.status}'
-            cand_up.release()
+            stream_cache[it['id']] = (url, time.time(), sid)
+
+        async def _refresh():
+            cur_it = hub.music.current()
+            if not cur_it or cur_it['id'] != it['id']:
+                return ''
+            fresh = await hub.music.url_for(cur_it)
+            if fresh:
+                stream_cache[it['id']] = (fresh, time.time(), cur_it.get('sid', ''))
+            return fresh
+
+        up, used_url, last_err = await fetch_audio_stream(
+            bare, url, it.get('src', ''), request.headers.get('Range', ''), refresh_url=_refresh
+        )
         if up is None:
+            stream_errors.clear()
+            stream_errors[it['id']] = last_err
             log.warning('转发音频流失败（%s）：%s', it.get('title', ''), last_err)
-            raise web.HTTPBadGateway()
+            return web.Response(status=502, text=last_err, headers={'Cache-Control': 'no-store'})
+        if used_url and used_url != url:
+            stream_cache[it['id']] = (used_url, time.time(), sid)
+        stream_errors.pop(it['id'], None)
         try:
             resp = web.StreamResponse(status=up.status)
-            for k in ('Content-Type', 'Content-Length', 'Content-Range', 'Accept-Ranges'):
-                if up.headers.get(k):
-                    resp.headers[k] = up.headers[k]
+            resp.headers['Content-Type'] = clean_audio_content_type(up.headers.get('Content-Type'), used_url or url)
+            enc = str(up.headers.get('Content-Encoding') or '').strip().lower()
+            if up.headers.get('Content-Length') and enc in ('', 'identity'):
+                resp.headers['Content-Length'] = up.headers['Content-Length']
+            if up.headers.get('Content-Range'):
+                resp.headers['Content-Range'] = up.headers['Content-Range']
+            if up.headers.get('Accept-Ranges'):
+                resp.headers['Accept-Ranges'] = up.headers['Accept-Ranges']
+            elif up.status == 206 or up.headers.get('Content-Range') or up.headers.get('Content-Length'):
+                resp.headers['Accept-Ranges'] = 'bytes'
             resp.headers['Cache-Control'] = 'no-store'
             await resp.prepare(request)
             try:

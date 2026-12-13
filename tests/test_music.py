@@ -272,3 +272,140 @@ class ClientControlTests(unittest.TestCase):
         self.assertEqual(calls, [('163', 'play'), ('163', 'play'), ('163', 'pause')])
         self.assertEqual(tips, [])  # 副屏提醒改成在设置里选的时候弹（2026-11-28），放歌时不再提醒
         self.assertEqual(m.app_client, '')
+
+
+class NetEaseUrlAndStreamTests(unittest.TestCase):
+    """雾幕自己放（2026-12-13）：网易云 VIP Cookie / v1 接口、音频流容错与 Content-Type 清理"""
+
+    def test_clean_audio_content_type_and_variants(self):
+        self.assertEqual(music.clean_audio_content_type('audio/mpeg; charset=UTF-8', 'http://m701.music.126.net/a.mp3'), 'audio/mpeg')
+        self.assertEqual(music.clean_audio_content_type('application/octet-stream', 'http://m701.music.126.net/x/y.flac?k=1'), 'audio/flac')
+        self.assertEqual(music.clean_audio_content_type('', 'http://m701.music.126.net/x/y.m4a?k=1'), 'audio/mp4')
+        self.assertEqual(music.clean_audio_content_type('audio/mp4', 'https://upos.bilivideo.com/x.m4s'), 'audio/mp4')
+        self.assertEqual(music.stream_url_variants('http://m701.music.126.net/a.mp3', '163'),
+                         ['http://m701.music.126.net/a.mp3', 'https://m701.music.126.net/a.mp3'])
+        self.assertEqual(music.stream_url_variants('https://ws.stream.qqmusic.qq.com/a.m4a', 'qq'),
+                         ['https://ws.stream.qqmusic.qq.com/a.m4a', 'http://ws.stream.qqmusic.qq.com/a.m4a'])
+        self.assertEqual(music.stream_url_variants('https://upos.bilivideo.com/a.m4s', 'bili'),
+                         ['https://upos.bilivideo.com/a.m4s'])
+
+    def test_netease_cookie_prefix_and_v1_url(self):
+        m = svc()
+        m.logins['163'] = {'cookie': 'MUSIC_U=vip_token; __csrf=abc'}
+        seen = []
+
+        class FakeResp:
+            def __init__(self, payload):
+                self._p = payload
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *a):
+                return False
+
+            async def json(self, content_type=None):
+                return self._p
+
+        class FakeSession:
+            def get(self, url, params=None, headers=None, timeout=None, proxy=None):
+                seen.append((url, dict(params or {}), dict(headers or {}), proxy))
+                if params.get('level') == 'exhigh':
+                    return FakeResp({'code': 200, 'data': [{'url': 'http://m701.music.126.net/trial.mp3', 'freeTrialInfo': {'start': 0, 'end': 30}}]})
+                return FakeResp({'code': 200, 'data': [{'url': 'http://m701.music.126.net/full.mp3', 'freeTrialInfo': None}]})
+
+        m.session = FakeSession()
+        got = asyncio.run(m.providers['163'].url('12345'))
+        self.assertEqual(got, 'http://m701.music.126.net/full.mp3')  # 保留原始 http:// 协议，不强改 https
+        self.assertEqual(len(seen), 2)
+        self.assertIn('/api/song/enhance/player/url/v1', seen[0][0])
+        self.assertEqual(seen[0][1]['encodeType'], 'mp3')
+        self.assertTrue(seen[0][2]['Cookie'].startswith('os=pc; appver='))
+        self.assertIn('MUSIC_U=vip_token', seen[0][2]['Cookie'])
+
+    def test_fetch_audio_stream_retries_referer_html_hijack_416_refresh_and_proxy(self):
+        from unittest import mock
+
+        class FakeUp:
+            def __init__(self, status, headers=None):
+                self.status = status
+                self.headers = headers or {}
+                self.released = False
+
+            def release(self):
+                self.released = True
+
+        # 1) 163: 无 Referer 回 403 -> 自动补 Referer 重试成功
+        calls = []
+
+        class SessRef:
+            async def get(self, url, headers=None, timeout=None, proxy=None):
+                calls.append((url, dict(headers or {}), proxy))
+                if 'Referer' not in (headers or {}):
+                    return FakeUp(403)
+                return FakeUp(206, {'Content-Type': 'audio/mpeg; charset=UTF-8'})
+
+        up, used, err = asyncio.run(music.fetch_audio_stream(SessRef(), 'http://m701.music.126.net/1.mp3', '163', 'bytes=0-'))
+        self.assertIsNotNone(up)
+        self.assertEqual(err, '')
+        self.assertEqual(used, 'http://m701.music.126.net/1.mp3')
+        self.assertNotIn('Referer', calls[0][1])
+        self.assertEqual(calls[1][1]['Referer'], 'https://music.163.com/')
+        self.assertEqual(calls[0][1]['Accept-Encoding'], 'identity')
+
+        # 2) http 返回 200 text/html 劫持页 -> 自动跳过并改用 https 成功
+        class SessHijack:
+            async def get(self, url, headers=None, timeout=None, proxy=None):
+                if url.startswith('http://'):
+                    return FakeUp(200, {'Content-Type': 'text/html; charset=utf-8'})
+                return FakeUp(200, {'Content-Type': 'audio/mpeg'})
+
+        up2, used2, err2 = asyncio.run(music.fetch_audio_stream(SessHijack(), 'http://m701.music.126.net/2.mp3', '163'))
+        self.assertIsNotNone(up2)
+        self.assertEqual(used2, 'https://m701.music.126.net/2.mp3')
+
+        # 3) Range 返回 416 -> 自动去掉 Range 重试成功
+        r_calls = []
+
+        class Sess416:
+            async def get(self, url, headers=None, timeout=None, proxy=None):
+                r_calls.append(dict(headers or {}))
+                if 'Range' in (headers or {}):
+                    return FakeUp(416)
+                return FakeUp(200, {'Content-Type': 'audio/mpeg'})
+
+        up3, _, _ = asyncio.run(music.fetch_audio_stream(Sess416(), 'http://m701.music.126.net/3.mp3', '163', 'bytes=99999999-'))
+        self.assertIsNotNone(up3)
+        self.assertIn('Range', r_calls[0])
+        self.assertNotIn('Range', r_calls[1])
+
+        # 4) 旧直链 404 -> 自动调用 refresh_url 换新直链成功
+        class SessRefresh:
+            async def get(self, url, headers=None, timeout=None, proxy=None):
+                if 'old.mp3' in url:
+                    return FakeUp(404)
+                return FakeUp(200, {'Content-Type': 'audio/mpeg'})
+
+        async def _refresh():
+            return 'http://m801.music.126.net/new.mp3'
+
+        up4, used4, _ = asyncio.run(music.fetch_audio_stream(SessRefresh(), 'http://m701.music.126.net/old.mp3', '163', refresh_url=_refresh))
+        self.assertIsNotNone(up4)
+        self.assertEqual(used4, 'http://m801.music.126.net/new.mp3')
+
+        # 5) 直连超时 -> 走系统代理兜底成功
+        px_calls = []
+
+        class SessProxy:
+            async def get(self, url, headers=None, timeout=None, proxy=None):
+                px_calls.append(proxy)
+                if not proxy:
+                    raise asyncio.TimeoutError()
+                return FakeUp(200, {'Content-Type': 'audio/mpeg'})
+
+        with mock.patch.object(music, 'system_http_proxy', return_value='http://127.0.0.1:7890'):
+            up5, _, err5 = asyncio.run(music.fetch_audio_stream(SessProxy(), 'http://m701.music.126.net/5.mp3', '163'))
+        self.assertIsNotNone(up5)
+        self.assertEqual(err5, '')
+        self.assertIn('http://127.0.0.1:7890', px_calls)
+

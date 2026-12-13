@@ -18,6 +18,7 @@ import re
 import sys
 import time
 import urllib.parse
+import urllib.request
 import uuid
 
 import aiohttp
@@ -154,6 +155,159 @@ def clean_rules(c, old):
     return out
 
 
+STREAM_REF = {'163': 'https://music.163.com/', 'qq': 'https://y.qq.com/', 'bili': 'https://www.bilibili.com/'}
+_AUDIO_EXT_MIME = {
+    '.mp3': 'audio/mpeg',
+    '.m4a': 'audio/mp4',
+    '.mp4': 'audio/mp4',
+    '.flac': 'audio/flac',
+    '.ogg': 'audio/ogg',
+    '.oga': 'audio/ogg',
+    '.aac': 'audio/aac',
+    '.wav': 'audio/wav',
+    '.opus': 'audio/webm',
+    '.webm': 'audio/webm',
+}
+
+
+def system_http_proxy():
+    """读取环境变量或系统代理里的 HTTP(S) 代理（仅 http:// / https://），用于直连失败时兜底"""
+    for k in ('HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy'):
+        v = (os.environ.get(k) or '').strip()
+        if v.startswith(('http://', 'https://')):
+            return v
+    try:
+        px = urllib.request.getproxies()
+    except Exception:
+        px = {}
+    for k in ('https', 'http'):
+        v = (px.get(k) or '').strip()
+        if v.startswith(('http://', 'https://')):
+            return v
+    return ''
+
+
+def clean_audio_content_type(raw_ct, url=''):
+    """清理上游音频 Content-Type（去掉 '; charset=UTF-8' 等无效参数；octet-stream 或缺失时按后缀推断）"""
+    base = str(raw_ct or '').split(';', 1)[0].strip().lower()
+    if base.startswith('audio/') or base == 'video/mp4':
+        return base
+    path = urllib.parse.urlsplit(str(url or '')).path.lower()
+    _, ext = os.path.splitext(path)
+    if ext in _AUDIO_EXT_MIME:
+        return _AUDIO_EXT_MIME[ext]
+    if base and base not in ('application/octet-stream', 'binary/octet-stream'):
+        return base
+    return 'audio/mpeg'
+
+
+def stream_url_variants(url, src):
+    """按原始协议优先；网易云 / QQ 音乐失败时自动尝试 http/https 互换"""
+    u = str(url or '').strip()
+    if not u:
+        return []
+    out = [u]
+    if src in ('163', 'qq'):
+        if u.startswith('https://'):
+            out.append('http://' + u[8:])
+        elif u.startswith('http://'):
+            out.append('https://' + u[7:])
+    return out
+
+
+def _short_stream_err(exc):
+    if isinstance(exc, asyncio.TimeoutError):
+        return '连接音源超时'
+    msg = str(exc or '').strip()
+    low = msg.lower()
+    if 'ssl' in low or 'certificate' in low:
+        return '音源 SSL 握手失败'
+    if 'cannot connect' in low or 'connection refused' in low or 'reset' in low:
+        return '无法连接音源服务器'
+    return (msg[:80] if msg else exc.__class__.__name__)
+
+
+async def fetch_audio_stream(session, url, src, range_hdr='', refresh_url=None):
+    """请求上游音频流（2026-12-13 增强）：
+    - 网易云优先不带 Referer（匹配官方桌面端 CDN 行为），403 时自动补 Referer 重试；
+    - 网易云 / QQ 音乐自动 http/https 互换；
+    - 遇到 416 自动去掉 Range 重试；
+    - 拒绝上游返回 text/html、application/json 等非音频错误页；
+    - 全部失败时自动刷新一次新直链，仍失败且配置了系统代理时再走代理兜底。
+    返回 (up_resp | None, used_url, err_msg)。
+    """
+    timeout = aiohttp.ClientTimeout(total=None, sock_connect=10, sock_read=60)
+    ref = STREAM_REF.get(src, '')
+
+    async def try_one(target_url, hdrs, proxy=None):
+        kw = {'headers': hdrs, 'timeout': timeout}
+        if proxy:
+            kw['proxy'] = proxy
+        try:
+            cand_up = await session.get(target_url, **kw)
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            return None, _short_stream_err(e), 0
+        if cand_up.status in (200, 206):
+            ct_low = str(cand_up.headers.get('Content-Type') or '').split(';', 1)[0].strip().lower()
+            if ct_low.startswith(('text/', 'application/json', 'application/xml')):
+                cand_up.release()
+                return None, f'上游返回非音频（{ct_low}）', cand_up.status
+            return cand_up, '', cand_up.status
+        st = cand_up.status
+        cand_up.release()
+        return None, f'上游返回 HTTP {st}', st
+
+    async def try_url(base_url, proxy=None):
+        last_err = ''
+        for cand in stream_url_variants(base_url, src):
+            base_h = {'User-Agent': UA, 'Accept-Encoding': 'identity'}
+            if range_hdr:
+                base_h['Range'] = range_hdr
+            if src == '163':
+                hdr_list = [dict(base_h), dict(base_h, Referer=ref)]
+            elif src == 'qq':
+                hdr_list = [dict(base_h, Referer=ref), dict(base_h)]
+            else:
+                hdr_list = [dict(base_h, Referer=ref) if ref else dict(base_h)]
+            for idx, hdrs in enumerate(hdr_list):
+                up, err, st = await try_one(cand, hdrs, proxy=proxy)
+                if up is not None:
+                    return up, cand, ''
+                last_err = err or last_err
+                if st == 416 and 'Range' in hdrs:
+                    no_range = {k: v for k, v in hdrs.items() if k != 'Range'}
+                    up2, err2, _ = await try_one(cand, no_range, proxy=proxy)
+                    if up2 is not None:
+                        return up2, cand, ''
+                    last_err = err2 or last_err
+                if idx == 0 and st not in (400, 401, 403):
+                    break  # 非鉴权/防盗链拒绝（如超时/404），换协议或刷新直链，不重复试 Referer
+        return None, '', last_err
+
+    up, used, err = await try_url(url)
+    if up is not None:
+        return up, used, ''
+    cur_url = url
+    if refresh_url:
+        try:
+            fresh = str(await refresh_url() or '').strip()
+        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError):
+            fresh = ''
+        if fresh and fresh != cur_url:
+            cur_url = fresh
+            up, used, err2 = await try_url(fresh)
+            if up is not None:
+                return up, used, ''
+            err = err2 or err
+    px = system_http_proxy()
+    if px:
+        up, used, err3 = await try_url(cur_url, proxy=px)
+        if up is not None:
+            return up, used, ''
+        err = err3 or err
+    return None, '', err or '音频流获取失败'
+
+
 class NetEase:
     name = '网易云音乐'
 
@@ -168,15 +322,26 @@ class NetEase:
         h = {'User-Agent': UA, 'Referer': 'https://music.163.com/'}
         ck = self.cookie() if cookie is None else cookie
         if ck:
+            if 'os=' not in ck:
+                ck = 'os=pc; appver=2.10.13; ' + ck
             h['Cookie'] = ck
         self.breaker.check()
+        url = 'https://music.163.com' + path
+        timeout = aiohttp.ClientTimeout(total=12)
         try:
-            async with self.svc.session.get('https://music.163.com' + path, params=params, headers=h,
-                                            timeout=aiohttp.ClientTimeout(total=12)) as r:
+            async with self.svc.session.get(url, params=params, headers=h, timeout=timeout) as r:
                 out = await r.json(content_type=None), r
         except (aiohttp.ClientError, asyncio.TimeoutError):
-            self.breaker.fail()
-            raise
+            px = system_http_proxy()
+            if not px:
+                self.breaker.fail()
+                raise
+            try:
+                async with self.svc.session.get(url, params=params, headers=h, proxy=px, timeout=timeout) as r:
+                    out = await r.json(content_type=None), r
+            except (aiohttp.ClientError, asyncio.TimeoutError):
+                self.breaker.fail()
+                raise
         self.breaker.ok()
         return out
 
@@ -218,14 +383,22 @@ class NetEase:
         return [s for s in out if s['sid'] and s['dur']]
 
     async def url(self, sid):
-        j, _ = await self.get('/api/song/enhance/player/url', {'ids': f'[{sid}]', 'br': '320000'})
-        d = ((j or {}).get('data') or [{}])[0]
-        if not d.get('url') and not d.get('freeTrialInfo'):
-            j2, _ = await self.get('/api/song/enhance/player/url', {'ids': f'[{sid}]', 'br': '128000'})
-            d = ((j2 or {}).get('data') or [{}])[0]
-        if d.get('freeTrialInfo'):  # 只能试听 30 秒的不算
-            return ''
-        return str(d.get('url') or '').replace('http://', 'https://')
+        # 优先用新版 v1 接口并显式指定 mp3 编码（浏览器 / WebView2 兼容性最稳），不强改 http/https 协议，交给代理层按需切换
+        tries = (
+            ('/api/song/enhance/player/url/v1', {'ids': f'[{sid}]', 'level': 'exhigh', 'encodeType': 'mp3'}),
+            ('/api/song/enhance/player/url/v1', {'ids': f'[{sid}]', 'level': 'standard', 'encodeType': 'mp3'}),
+            ('/api/song/enhance/player/url', {'ids': f'[{sid}]', 'br': '320000'}),
+            ('/api/song/enhance/player/url', {'ids': f'[{sid}]', 'br': '128000'}),
+        )
+        for path, params in tries:
+            j, _ = await self.get(path, params)
+            d = ((j or {}).get('data') or [{}])[0]
+            u = str(d.get('url') or '').strip()
+            if u and not d.get('freeTrialInfo'):
+                return u
+            if d.get('freeTrialInfo') and path.endswith('/v1') and params.get('level') == 'standard':
+                return ''  # 标准音质也只能试听 30 秒
+        return ''
 
     async def qr_start(self):
         j, _ = await self.get('/api/login/qrcode/unikey', {'type': '1'}, cookie='')
