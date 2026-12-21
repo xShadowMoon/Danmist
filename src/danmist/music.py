@@ -88,6 +88,27 @@ def split_uids(raw, max_items=200):
     return out
 
 
+def has_uri_handler(scheme):
+    """Windows 下先检查自定义协议（qqmusic://、orpheus://）是否已注册，未注册时直接提示，避免系统弹出 Microsoft Store"""
+    if sys.platform != 'win32':
+        return False
+    try:
+        import winreg
+    except ImportError:
+        return True
+    sub = f'{scheme}\\shell\\open\\command'
+    for root, path in ((winreg.HKEY_CLASSES_ROOT, sub),
+                       (winreg.HKEY_CURRENT_USER, f'Software\\Classes\\{sub}')):
+        try:
+            with winreg.OpenKey(root, path) as k:
+                val, _ = winreg.QueryValueEx(k, '')
+                if str(val or '').strip():
+                    return True
+        except OSError:
+            continue
+    return False
+
+
 def open_quiet(uri, exes=()):
     """叫音乐客户端（2026-11-28 用户要的）：要求它最小化打开、不抢前台，主播在全屏打游戏时别被切出去。
     7 = SW_SHOWMINNOACTIVE。客户端不听这个要求（网易云实测还是会弹）时，win_quiet 再把它弹出来的窗口压回去"""
@@ -443,6 +464,8 @@ class NetEase:
         payload = base64.b64encode(json.dumps({'type': 'song', 'id': str(sid), 'cmd': 'play'}).encode()).decode()
         if sys.platform != 'win32':
             raise OSError('只有 Windows 上能叫网易云客户端')
+        if not has_uri_handler('orpheus'):
+            raise OSError('没检测到桌面版网易云音乐（未注册 orpheus:// 协议），请从官网安装桌面版并先打开一次')
         open_quiet('orpheus://' + payload, ('cloudmusic.exe',))
 
 
@@ -456,19 +479,50 @@ class QQMusic:
     def login(self):
         return self.svc.logins.get('qq') or {}
 
+    def _auth_parts(self):
+        lg = self.login()
+        uin = str(lg.get('uin') or '0')
+        key = str(lg.get('key') or '')
+        saved_ck = str(lg.get('cookie') or '').strip()
+        login_type = int(lg.get('login_type') or (2 if ('wxuin=' in saved_ck or 'wxopenid=' in saved_ck or 'tmeLoginType=2' in saved_ck) else 1))
+        if not key:
+            return uin, '', '', login_type
+        if saved_ck:
+            parts = [saved_ck]
+            if 'qqmusic_key=' not in saved_ck:
+                parts.append(f'qqmusic_key={key}')
+            if 'qm_keyst=' not in saved_ck:
+                parts.append(f'qm_keyst={key}')
+            if 'uin=' not in saved_ck and 'wxuin=' not in saved_ck:
+                parts.append(f'uin={uin}')
+            ck = '; '.join(parts)
+        else:
+            ck = f'uin={uin}; qqmusic_key={key}; qm_keyst={key}'
+        return uin, key, ck, login_type
+
     async def mu(self, req, comm=None, cookie=''):
         body = {'comm': comm or {'ct': 24, 'cv': 0, 'format': 'json'}, 'req': req}
         h = {'User-Agent': UA, 'Referer': 'https://y.qq.com/', 'Content-Type': 'application/json'}
         if cookie:
             h['Cookie'] = cookie
         self.breaker.check()
+        url = 'https://u.y.qq.com/cgi-bin/musicu.fcg'
+        payload = json.dumps(body)
+        timeout = aiohttp.ClientTimeout(total=12)
         try:
-            async with self.svc.session.post('https://u.y.qq.com/cgi-bin/musicu.fcg', data=json.dumps(body), headers=h,
-                                             timeout=aiohttp.ClientTimeout(total=12)) as r:
+            async with self.svc.session.post(url, data=payload, headers=h, timeout=timeout) as r:
                 out = (await r.json(content_type=None) or {}).get('req') or {}
         except (aiohttp.ClientError, asyncio.TimeoutError):
-            self.breaker.fail()
-            raise
+            px = system_http_proxy()
+            if not px:
+                self.breaker.fail()
+                raise
+            try:
+                async with self.svc.session.post(url, data=payload, headers=h, proxy=px, timeout=timeout) as r:
+                    out = (await r.json(content_type=None) or {}).get('req') or {}
+            except (aiohttp.ClientError, asyncio.TimeoutError):
+                self.breaker.fail()
+                raise
         self.breaker.ok()
         return out
 
@@ -496,18 +550,50 @@ class QQMusic:
         return str(j.get('lyric') or '')
 
     async def url(self, sid):
-        lg = self.login()
-        uin, key = str(lg.get('uin') or '0'), lg.get('key', '')
-        ck = f'uin={uin}; qqmusic_key={key}; qm_keyst={key}' if key else ''
+        uin, key, ck, login_type = self._auth_parts()
+
+        def make_comm(ct, cv):
+            c = {'uin': uin, 'format': 'json', 'ct': ct, 'cv': cv, 'needNewCode': 1}
+            if key:
+                g = gtk(key)
+                c.update({'authst': key, 'tmeLoginType': login_type, 'g_tk': g, 'g_tk_new_20200303': g})
+            return c
+
+        def pick_url(resp_dict):
+            data = (resp_dict or {}).get('data') or {}
+            sip = [str(x) for x in data.get('sip') or [] if str(x).startswith('http')]
+            base = sip[0] if sip else 'https://ws.stream.qqmusic.qq.com/'
+            infos = data.get('midurlinfo') or []
+            for info in infos:
+                purl = str((info or {}).get('purl') or '').strip()
+                if purl:
+                    return base + purl
+            return ''
+
+        # 1) 默认按 songmid 拿一次，同时可解析出真实 media_mid（filename 形如 C400<media_mid>.m4a）
         d = await self.mu({'module': 'vkey.GetVkeyServer', 'method': 'CgiGetVkey',
                            'param': {'guid': '1234567890', 'songmid': [sid], 'songtype': [0], 'uin': uin, 'loginflag': 1, 'platform': '20'}},
-                          {'uin': uin, 'format': 'json', 'ct': 24, 'cv': 0}, ck)
-        data = d.get('data') or {}
-        purl = str(((data.get('midurlinfo') or [{}])[0]).get('purl') or '')
-        if not purl:
-            return ''
-        sip = [x for x in data.get('sip') or [] if str(x).startswith('http')]
-        return (sip[0] if sip else 'https://ws.stream.qqmusic.qq.com/').replace('http://', 'https://') + purl
+                          make_comm(24, 4747474), ck)
+        got = pick_url(d)
+        if got:
+            return got
+        # 2) 按实际 media_mid 批量尝试常见音质（320k MP3 / 128k MP3 / M4A），先 Web 信封再桌面信封
+        first_fn = str((((d.get('data') or {}).get('midurlinfo') or [{}])[0] or {}).get('filename') or '')
+        m = re.match(r'^[A-Z0-9]{4}([0-9A-Za-z]+)\.[a-z0-9]+$', first_fn)
+        mmid = m.group(1) if m else sid
+        fns = [f'M800{mmid}.mp3', f'M500{mmid}.mp3', f'C400{mmid}.m4a']
+        param = {'guid': '1234567890', 'songmid': [sid] * len(fns), 'filename': fns,
+                 'songtype': [0] * len(fns), 'uin': uin, 'loginflag': 1, 'platform': '20'}
+        for ct, cv in ((24, 4747474), (19, 1859)):
+            d2 = await self.mu({'module': 'vkey.GetVkeyServer', 'method': 'CgiGetVkey', 'param': param},
+                               make_comm(ct, cv), ck)
+            got = pick_url(d2)
+            if got:
+                return got
+        if key:
+            self.svc.log.info('QQ 音乐未拿到播放直链（sid=%s, code=%s, login_type=%s；可能登录态已过期或该曲目仅限客户端）',
+                              sid, d.get('code'), login_type)
+        return ''
 
     async def qr_start(self):
         """QQ 扫码：先拿 QQ 互联的二维码，扫完换成 QQ 音乐的登录信息（2026-11-25，按网页版 y.qq.com 的登录流程做的）"""
@@ -575,7 +661,7 @@ class QQMusic:
             uin, mkey = str(data.get('musicid') or ''), str(data.get('musickey') or '')
             if not uin or not mkey:
                 return 'fail', 'QQ 音乐登录没成功，再扫一次'
-            self.svc.save_login('qq', {'uin': uin, 'key': mkey, 'name': f'QQ {uin[:3]}***{uin[-2:]}', 't': int(time.time())})
+            self.svc.save_login('qq', {'uin': uin, 'key': mkey, 'login_type': 1, 'name': f'QQ {uin[:3]}***{uin[-2:]}', 't': int(time.time())})
             return 'ok', 'QQ 音乐已登录'
         finally:
             if code == '0':
@@ -586,6 +672,8 @@ class QQMusic:
         没装 QQ 音乐客户端的电脑会报错，那首记成放不了"""
         if sys.platform != 'win32':
             raise OSError('只有 Windows 上能叫 QQ 音乐客户端')
+        if not has_uri_handler('qqmusic'):
+            raise OSError('没检测到桌面版 QQ 音乐（未注册 qqmusic:// 协议），请从官网安装桌面版 QQ 音乐并先打开一次')
         p = json.dumps({'song': [{'type': '0', 'songmid': str(sid)}], 'action': 'play'}, separators=(',', ':'))
         try:
             open_quiet('qqmusic://qq.com/media/playSonglist?p=' + urllib.parse.quote(p, safe=''), ('qqmusic.exe',))
@@ -756,11 +844,21 @@ class MusicService:
                 return False, '这段登录信息网易云不认（可能过期了），在网页上重新登录再复制'
             self.save_login('163', {'cookie': ck, 'name': name, 't': int(time.time())})
             return True, f'网易云已登录：{name}'
-        uin = re.sub(r'\D', '', jar.get('uin', '') or jar.get('qqmusic_uin', '') or jar.get('wxuin', ''))
+        raw_uin = jar.get('uin', '') or jar.get('qqmusic_uin', '') or jar.get('wxuin', '')
+        uin = re.sub(r'\D', '', raw_uin)
         key = jar.get('qqmusic_key') or jar.get('qm_keyst') or ''
         if not uin or not key:
             return False, '没找到 uin 和 qqmusic_key：在 y.qq.com 登录后粘整段 Cookie'
-        self.save_login('qq', {'uin': uin, 'key': key, 'name': f'QQ {uin[:3]}***{uin[-2:]}', 't': int(time.time())})
+        is_wx = jar.get('tmeLoginType') == '2' or bool(jar.get('wxuin') or jar.get('wxopenid'))
+        login_type = 2 if is_wx else 1
+        ck_parts = [f'uin={raw_uin or uin}', f'qqmusic_key={key}', f'qm_keyst={jar.get("qm_keyst") or key}']
+        for k in ('qqmusic_uin', 'wxuin', 'wxopenid', 'wxrefresh_token', 'tmeLoginType',
+                  'euin', 'psrf_qqopenid', 'psrf_qqaccess_token', 'psrf_qqunionid', 'p_skey', 'p_uin'):
+            if jar.get(k):
+                ck_parts.append(f'{k}={jar[k]}')
+        label = f'{"微信" if is_wx else "QQ"} {uin[:3]}***{uin[-2:]}' if len(uin) >= 5 else ('微信 QQ 音乐' if is_wx else f'QQ {uin}')
+        self.save_login('qq', {'uin': uin, 'key': key, 'cookie': '; '.join(ck_parts),
+                               'login_type': login_type, 'name': label, 't': int(time.time())})
         return True, 'QQ 音乐已登录'
 
     def drop_flow(self, key):

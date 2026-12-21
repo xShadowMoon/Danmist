@@ -92,7 +92,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR lpCmdLin
     SetDllDirectoryW(py_dir);
     HMODULE py_mod = LoadLibraryW(dll_path);
     if (!py_mod) {
-        show_err(L"加载自带 Python 失败，请检查文件是否完整或被杀毒软件拦截。");
+        wchar_t err_buf[256];
+        swprintf(err_buf, 256, L"加载自带 Python 失败（错误码 %lu），请完整解压到不含特殊字符的目录，或检查是否被杀毒软件拦截。", (unsigned long)GetLastError());
+        show_err(err_buf);
         return 1;
     }
     PyMainFn py_main = (PyMainFn)GetProcAddress(py_mod, "Py_Main");

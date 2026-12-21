@@ -409,3 +409,87 @@ class NetEaseUrlAndStreamTests(unittest.TestCase):
         self.assertEqual(err5, '')
         self.assertIn('http://127.0.0.1:7890', px_calls)
 
+    def test_obs_songs_supports_jukebox_music_queue(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(root, 'static', 'obs-songs.html'), encoding='utf-8') as f:
+            html = f.read()
+        self.assertIn('snapshot|songs|music|ver|obs_css', html)
+        self.assertIn('function musicToSongs(', html)
+        self.assertIn("else if (type === 'music')", html)
+        self.assertIn("lastIsMusic ? '正在放' : '正在唱'", html)
+
+    def test_qq_wechat_cookie_and_vip_vkey_auth(self):
+        import music_login as ml
+        cs = [
+            {'domain': '.y.qq.com', 'name': 'wxuin', 'value': '1152921504606846976'},
+            {'domain': '.y.qq.com', 'name': 'wxopenid', 'value': 'op_wx_123'},
+            {'domain': '.y.qq.com', 'name': 'qm_keyst', 'value': 'W_X_vipkey'},
+            {'domain': '.y.qq.com', 'name': 'tmeLoginType', 'value': '2'},
+        ]
+        ck_txt = ml.cookie_text('qq', cs)
+        self.assertIn('wxuin=1152921504606846976', ck_txt)
+        self.assertIn('wxopenid=op_wx_123', ck_txt)
+        self.assertIn('tmeLoginType=2', ck_txt)
+
+        m = svc()
+        ok, _ = asyncio.run(m.set_cookie('qq', ck_txt))
+        self.assertTrue(ok)
+        self.assertEqual(m.logins['qq']['login_type'], 2)
+        self.assertIn('wxopenid=op_wx_123', m.logins['qq']['cookie'])
+
+        calls = []
+
+        class FakeResp:
+            def __init__(self, payload):
+                self._p = payload
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *a):
+                return False
+
+            async def json(self, content_type=None):
+                return self._p
+
+        class FakeSess:
+            def post(self, url, data=None, headers=None, timeout=None, proxy=None):
+                body = __import__('json').loads(data)
+                calls.append((body, dict(headers or {})))
+                if 'filename' not in body['req']['param']:
+                    return FakeResp({'req': {'code': 0, 'data': {'midurlinfo': [{'filename': 'C400003MediaMid.m4a', 'purl': ''}]}}})
+                return FakeResp({'req': {'code': 0, 'data': {
+                    'sip': ['http://ws.stream.qqmusic.qq.com/'],
+                    'midurlinfo': [
+                        {'filename': 'M800003MediaMid.mp3', 'purl': ''},
+                        {'filename': 'M500003MediaMid.mp3', 'purl': 'M500003MediaMid.mp3?vkey=VIPOK'},
+                    ],
+                }}})
+
+        m.session = FakeSess()
+        u = asyncio.run(m.providers['qq'].url('0039MnYb0qxYhV'))
+        self.assertEqual(u, 'http://ws.stream.qqmusic.qq.com/M500003MediaMid.mp3?vkey=VIPOK')
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[0][0]['comm']['authst'], 'W_X_vipkey')
+        self.assertEqual(calls[0][0]['comm']['tmeLoginType'], 2)
+        self.assertEqual(calls[0][0]['comm']['cv'], 4747474)
+        self.assertIn('wxopenid=op_wx_123', calls[0][1]['Cookie'])
+        self.assertEqual(calls[1][0]['req']['param']['filename'],
+                         ['M800003MediaMid.mp3', 'M500003MediaMid.mp3', 'C400003MediaMid.m4a'])
+
+    def test_app_play_checks_uri_handler_before_startfile(self):
+        from unittest import mock
+        m = svc()
+        with mock.patch.object(music.sys, 'platform', 'win32'), \
+             mock.patch.object(music, 'has_uri_handler', return_value=False), \
+             mock.patch.object(music, 'open_quiet') as oq:
+            with self.assertRaises(OSError) as ctx_qq:
+                m.providers['qq'].app_play('0039MnYb0qxYhV')
+            self.assertIn('qqmusic://', str(ctx_qq.exception))
+            with self.assertRaises(OSError) as ctx_163:
+                m.providers['163'].app_play('12345')
+            self.assertIn('orpheus://', str(ctx_163.exception))
+            oq.assert_not_called()
+
+
+

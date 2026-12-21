@@ -43,7 +43,12 @@ def cookie_text(src, cookies):
     uin = jar.get('uin') or jar.get('qqmusic_uin') or jar.get('wxuin')
     if not key or not uin:
         return ''
-    return f'uin={uin}; qqmusic_key={key}'
+    parts = [f'uin={uin}', f'qqmusic_key={key}']
+    for k in ('qm_keyst', 'qqmusic_uin', 'wxuin', 'wxopenid', 'wxrefresh_token', 'tmeLoginType',
+              'euin', 'psrf_qqopenid', 'psrf_qqaccess_token', 'psrf_qqunionid', 'p_skey', 'p_uin'):
+        if jar.get(k):
+            parts.append(f'{k}={jar[k]}')
+    return '; '.join(parts)
 
 
 def cookies_from_simple(items, fallback_domain=''):

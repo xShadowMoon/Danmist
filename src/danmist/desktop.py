@@ -19,7 +19,9 @@ import secrets
 import socket
 import subprocess
 import sys
+import tempfile
 import time
+import traceback
 import urllib.request
 
 import paths
@@ -43,11 +45,25 @@ def config():
         return {}
 
 
+def _log_path():
+    try:
+        d = os.path.join(APP, 'data')
+        os.makedirs(d, exist_ok=True)
+        return os.path.join(d, 'desktop.log')
+    except OSError:
+        return os.path.join(tempfile.gettempdir(), 'danmist-desktop.log')
+
+
 def say(text):
-    """没有黑窗口时把话写进 data/desktop.log；有窗口就也打印出来"""
-    os.makedirs(os.path.join(APP, 'data'), exist_ok=True)
-    with open(os.path.join(APP, 'data', 'desktop.log'), 'a', encoding='utf-8') as f:
-        f.write(time.strftime('%Y-%m-%d %H:%M:%S ') + text + '\n')
+    """没有黑窗口时把话写进 data/desktop.log（目录不可写时回退到临时目录）；有窗口就也打印出来"""
+    line = time.strftime('%Y-%m-%d %H:%M:%S ') + str(text) + '\n'
+    for path in (_log_path(), os.path.join(tempfile.gettempdir(), 'danmist-desktop.log')):
+        try:
+            with open(path, 'a', encoding='utf-8') as f:
+                f.write(line)
+            break
+        except OSError:
+            continue
     try:
         print(text, flush=True)
     except (OSError, ValueError, AttributeError):
@@ -79,6 +95,25 @@ def port_open(port):
         return s.connect_ex(('127.0.0.1', port)) == 0
 
 
+def is_danmist_running(port):
+    """确认占用端口的是雾幕自己，而不是其他软件"""
+    try:
+        with urllib.request.urlopen(f'http://127.0.0.1:{port}/api/ping', timeout=1.2) as r:
+            return r.status == 200 and r.read(16).strip() == b'ok'
+    except OSError:
+        return False
+
+
+def server_log_tail(max_lines=4):
+    """读取 data/server.log 末尾几行非空内容，用于启动失败时直接弹窗提示原因"""
+    try:
+        with open(os.path.join(APP, 'data', 'server.log'), encoding='utf-8', errors='replace') as f:
+            lines = [ln.strip() for ln in f if ln.strip()]
+        return '\n'.join(lines[-max_lines:])
+    except OSError:
+        return ''
+
+
 def start_server(port):
     os.makedirs(os.path.join(APP, 'data'), exist_ok=True)
     log = os.path.join(APP, 'data', 'server.log')
@@ -91,12 +126,8 @@ def wait_ready(port, proc, seconds=60):
     for _ in range(seconds * 5):
         if proc.poll() is not None:
             return False
-        try:
-            with urllib.request.urlopen(f'http://127.0.0.1:{port}/api/ping', timeout=1) as r:
-                if r.status == 200:
-                    return True
-        except OSError:
-            pass
+        if is_danmist_running(port):
+            return True
         time.sleep(0.2)
     return False
 
@@ -216,7 +247,11 @@ def main():
     url = f'http://127.0.0.1:{port}/'
     native = not web and '--edge' not in args and native_window.available()
     title = str((c.get('brand') or {}).get('name') or '雾幕') if isinstance(c.get('brand'), dict) else '雾幕'
-    if port_open(port):  # 已经开着一份
+    if port_open(port):  # 端口已占用：区分是雾幕自己还是其他软件
+        if not is_danmist_running(port):
+            say(f'端口 {port} 已被其他程序占用，无法启动')
+            message(f'端口 {port} 已被其他程序占用，雾幕无法启动。\n\n请关闭占用该端口的程序，或在 config.json 中把 "port" 改为其他数字（如 8374）后重试。')
+            return
         if native and native_window.signal_running(port):  # 2026-11-28：叫那个窗口出来（只开一个），不再开第二个
             return
         if '--tray' in args:  # 开机自启时发现已经开着了：什么都不用做
@@ -242,8 +277,16 @@ def main():
             pass
     server = start_server(port)
     if not wait_ready(port, server):
-        message('雾幕没启动起来，看看 data\\server.log 里写了什么（或者双击 start.bat 看报错）')
-        server.kill()
+        tail = server_log_tail()
+        say(f'雾幕服务启动失败（退出码 {server.poll()}）：{tail or "无日志输出"}')
+        tip = '雾幕没启动起来，请把 data\\server.log 和 data\\desktop.log 发给作者排查（也可尝试双击 start.bat 启动）。'
+        if tail:
+            tip += f'\n\n最近日志：\n{tail}'
+        message(tip)
+        try:
+            server.kill()
+        except OSError:
+            pass
         return
     if native:  # 雾幕自己的窗口：窗口在主线程里一直开着，服务的看护放到后台线程
         state = {'server': server, 'stop': False}
@@ -334,4 +377,10 @@ def watch_server(port, state):
 
 
 if __name__ == '__main__':
-    main()
+    try:
+        main()
+    except Exception as _exc:
+        tb = traceback.format_exc()
+        say(f'启动器发生未捕获异常：\n{tb}')
+        message(f'雾幕启动时遇到错误：{_exc}\n\n详细日志已写入 {_log_path()}，可把日志发给作者排查，或尝试双击 start.bat 启动。')
+        sys.exit(1)

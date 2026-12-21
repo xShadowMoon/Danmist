@@ -138,31 +138,57 @@ if (str('num', '1') === '0') B.add('nonum');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const box = document.getElementById('box');
 let lastNow = '', lastKeys = new Set(), lastSig = '';
-let lastSongs = [];
-function draw(songs) {
+let lastSongs = [], lastIsMusic = false;
+let stateSongs = [], stateMusic = null;
+function musicToSongs(m) {
+  if (!m || !m.on || !Array.isArray(m.list)) return [];
+  const out = [];
+  for (let i = 0; i < m.list.length; i++) {
+    const x = m.list[i];
+    if (!x || !['play', 'ok', 'done'].includes(x.state)) continue;
+    out.push({
+      id: x.id || ('m' + i),
+      name: String(x.title || ''),
+      artist: String(x.artist || ''),
+      cover: String(x.cover || ''),
+      now: x.state === 'play',
+      done: x.state === 'done',
+      done_at: x.start || x.t || (i + 1),
+    });
+  }
+  return out;
+}
+function render() {
+  const ms = musicToSongs(stateMusic);
+  const useMusic = !!stateMusic?.on && (ms.length > 0 || !stateSongs.length);
+  draw(useMusic ? ms : stateSongs, useMusic);
+}
+function draw(songs, isMusic = false) {
   lastSongs = songs || [];
+  lastIsMusic = !!isMusic;
   songs = Array.isArray(songs) ? songs : [];
-  const sig = JSON.stringify(songs);
+  const sig = JSON.stringify([lastIsMusic ? 1 : 0, songs]);
   if (sig === lastSig) return;  // 没变就不重画
   lastSig = sig;
   const now = songs.find(x => x.now && !x.done), todo = songs.filter(x => !x.done && !x.now), done = songs.filter(x => x.done).length;
   if (!songs.length) { box.innerHTML = ''; lastNow = ''; lastKeys = new Set(); return; }
   const show = todo.slice(0, opt.n);
+  const nowLabel = lastIsMusic ? '正在放' : '正在唱';
   const STAR = '<svg viewBox="0 0 12 14"><path d="M6 0C6.8 4.85 7.8 6.1 12 7C7.65 7.95 6.8 9.35 6 14C5.2 9.25 4.3 7.95 0 7C4.3 6.1 5.25 4.9 6 0Z"/></svg>';
   const cnt = opt.count ? `<small>${done}/${songs.length}</small>` : '';
   const head = !opt.head ? '' : STYLE === 'mist' ? `<div class="head">${STAR}${esc(opt.headText)}${cnt}</div>`
     : STYLE === 'diary' ? `<div class="head"><div class="hand">${esc(str('hname', window.EXT?.hname || 'Diary'))}${STAR}</div><div class="sub">${esc(opt.headText)}${cnt}</div></div>`
     : `<div class="head">🎵 ${esc(opt.headText)}${cnt}</div>`;
-  // 唱完的不消失：最近唱完的几首放在最上面，灰色划线、打勾
+  // 唱完/放完的不消失：最近完成的几首放在最上面，灰色划线、打勾
   const sung = songs.filter(x => x.done).sort((a, c) => (a.done_at || 0) - (c.done_at || 0)).slice(-opt.done);
   const doneHtml = opt.done && sung.length ? `<ol class="sung">${sung.map(x => `<li><i>✓</i><span>${esc(x.name)}</span></li>`).join('')}</ol>` : '';
-  const nowHtml = now ? `<div class="now${now.id !== lastNow ? ' fresh' : ''}"><span class="k">${STYLE === 'diary' ? '♪' : '正在唱'}</span><span class="n">${esc(now.name)}</span></div>` : '';
+  const nowHtml = now ? `<div class="now${now.id !== lastNow ? ' fresh' : ''}"><span class="k">${STYLE === 'diary' ? '♪' : nowLabel}</span><span class="n">${esc(now.name)}</span></div>` : '';
   const list = show.length ? `<ol>${show.map((x, i) => `<li${lastKeys.size && !lastKeys.has(x.id) ? ' class="new"' : ''}><i>${i + 1}</i><span>${esc(x.name)}</span></li>`).join('')}</ol>` : '';
   const more = todo.length > show.length ? `<div class="more">还有 ${todo.length - show.length} 首</div>` : '';
-  const empty = !now && !show.length ? `<div class="empty">今天的歌都唱完啦</div>` : '';
+  const empty = !now && !show.length ? `<div class="empty">${lastIsMusic ? '点歌队列已放完' : '今天的歌都唱完啦'}</div>` : '';
   if (STYLE === 'strip') {
-    // 细条：一行，正在唱 · 下一首
-    box.innerHTML = `<div class="panel">${now ? `<span class="k">正在唱</span><span class="n${now.id !== lastNow ? ' fresh' : ''}">${esc(now.name)}</span>` : '<span class="k">歌单</span>'}${todo[0] ? `<span class="nx">下一首 · ${esc(todo[0].name)}</span>` : ''}${opt.count ? `<small>${done}/${songs.length}</small>` : ''}</div>`;
+    // 细条：一行，正在唱/放 · 下一首
+    box.innerHTML = `<div class="panel">${now ? `<span class="k">${nowLabel}</span><span class="n${now.id !== lastNow ? ' fresh' : ''}">${esc(now.name)}</span>` : '<span class="k">歌单</span>'}${todo[0] ? `<span class="nx">下一首 · ${esc(todo[0].name)}</span>` : ''}${opt.count ? `<small>${done}/${songs.length}</small>` : ''}</div>`;
   } else if (STYLE === 'vinyl') {
     const cu = now ? coverOf(now) : '';
     box.innerHTML = `<div class="panel"><div class="disc${now && now.id !== lastNow ? ' spin' : ''}"><b${cu ? ` class="on" style="background-image:url('${cu}')"` : ''}></b><i></i></div><div class="vb">${head}${nowHtml || '<div class="now"><span class="n">♪</span></div>'}${list}${more}</div></div>`;
@@ -172,16 +198,18 @@ function draw(songs) {
   lastNow = now ? now.id : '';
   lastKeys = new Set(show.map(x => x.id));
 }
-// 歌曲封面：问后台（网易云搜的），记在这一页里；查到了重画一下
+// 歌曲封面：点歌姬自带封面直接用；否则问后台（网易云搜的），记在这一页里；查到了重画一下
 const COVERS = new Map();
+const COVER_RE = /^https:\/\/([\w.-]+\.(?:music\.126\.net|hdslb\.com)|y\.gtimg\.cn)\/[^\s"'()<>]+$/;
 function coverOf(s) {
   if (opt.covers === false) return '';
+  if (s.cover && COVER_RE.test(s.cover)) return s.cover;
   const key = s.name + '|' + (s.artist || '');
   if (COVERS.has(key)) return COVERS.get(key);
   COVERS.set(key, '');
   fetch(`api/song_cover?name=${encodeURIComponent(s.name)}&artist=${encodeURIComponent(s.artist || '')}`).then(r => r.ok ? r.json() : {}).then(j => {
     const u = String(j.url || '');
-    if (/^https:\/\/([\w.-]+\.music\.126\.net|y\.gtimg\.cn)\//.test(u)) { COVERS.set(key, u); const img = new Image(); img.onload = () => { lastSig = ''; draw(lastSongs); }; img.src = u; }
+    if (COVER_RE.test(u)) { COVERS.set(key, u); const img = new Image(); img.onload = () => { lastSig = ''; draw(lastSongs, lastIsMusic); }; img.src = u; }
   }).catch(() => {});
   return '';
 }
@@ -198,8 +226,18 @@ fetch(location.pathname.replace(/[^/]*$/, '') + 'api/obs_css' + (new URLSearchPa
 function handle(type, data) {
   if (type === 'ver') { checkVer(data); return; }
   if (type === 'obs_css') { userCss(data.css); return; }
-  if (type === 'snapshot') { checkVer(data.ver); draw(data.songs); }
-  else if (type === 'songs') draw(data);
+  if (type === 'snapshot') {
+    checkVer(data.ver);
+    stateSongs = Array.isArray(data.songs) ? data.songs : [];
+    stateMusic = data.music || null;
+    render();
+  } else if (type === 'songs') {
+    stateSongs = Array.isArray(data) ? data : [];
+    render();
+  } else if (type === 'music') {
+    stateMusic = data || null;
+    render();
+  }
 }
 // 设置页预览：直接塞一份歌单进来
 addEventListener('message', e => { if (e.origin === location.origin && e.data?.type) handle(e.data.type, e.data.data); });
@@ -209,8 +247,8 @@ function connect() {
   const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + location.pathname.replace(/[^/]*$/, '') + 'ws?client=obs-songs');
   ws.onopen = () => { retry = 0; };
   ws.onclose = () => setTimeout(connect, Math.min(30000, 2000 * 2 ** retry++));
-  // 歌单页只关心歌单：别的消息（弹幕、礼物）只看一眼类型就丢掉，不解析整条
-  ws.onmessage = ev => { if (!/^\{"type": ?"(snapshot|songs|ver|obs_css)"/.test(ev.data)) return; const m = JSON.parse(ev.data); handle(m.type, m.data); };
+  // 歌单页关心歌回歌单和点歌姬队列：别的消息（弹幕、礼物）只看一眼类型就丢掉，不解析整条
+  ws.onmessage = ev => { if (!/^\{"type": ?"(snapshot|songs|music|ver|obs_css)"/.test(ev.data)) return; const m = JSON.parse(ev.data); handle(m.type, m.data); };
 }
 if (opt.demo) {
   handle('songs', [{ id: 'd0', name: '告白气球', done: true, done_at: 1 }, { id: 'd1', name: '晴天', done: true, done_at: 2 }, { id: 'd2', name: '稻香', artist: '周杰伦', now: true }, { id: 'd3', name: '起风了' }, { id: 'd4', name: '小幸运' },
