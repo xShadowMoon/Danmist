@@ -5,6 +5,21 @@ Release notes for each version are taken from this file. Downloads are on the [R
 
 ---
 
+## v0.9.25.4 · 2026-12-21
+
+### 修复 · Fixes
+
+- **OBS 歌单页 `/obs-songs` 兼容点歌姬（「雾幕自己放」/ 音乐客户端）队列**：开启点歌姬时，`/obs-songs` 与 OBS 设置页的「实时」预览会自动显示点歌姬正在放、排队中与刚放完的歌曲（标签显示「正在放」，唱片样式直接复用歌曲自带封面）；歌回模式保持不变。
+  Made `/obs-songs` and its live preview automatically display the jukebox (`music`) queue when jukebox playback is active, reusing track covers for the vinyl style while preserving sing-along mode.
+- **修复 QQ 音乐 VIP「雾幕自己放」仍提示需要 VIP 及选客户端弹出微软应用商店的问题**：
+  - 保留 QQ / 微信登录完整播放票据（`wxuin`、`wxopenid`、`tmeLoginType`、`qm_keyst`、`euin` 等），请求 `CgiGetVkey` 时补全 `comm.authst`、`tmeLoginType`、`g_tk` 与 `cv=4747474`，并按真实 `media_mid` 批量尝试 `M800`/`M500`/`C400` 音质及代理兜底。
+  - 调用 QQ 音乐 / 网易云桌面客户端前先查 Windows 注册表协议（`qqmusic://`、`orpheus://`），未注册时直接给出明确提示，不再触发系统弹出 Microsoft Store。
+  Fixed QQ Music VIP vkey auth (`authst`, WeChat login cookies, `media_mid` multi-quality fallback, proxy fallback) and added Windows URI protocol registry pre-checks so missing desktop clients report clearly instead of opening Microsoft Store.
+- **改进 `Danmist.exe` 启动诊断与端口冲突提示**：启动器捕获未处理异常并写入 `data/desktop.log`（目录不可写时回退系统临时目录）后弹窗提示；区分 8373 端口被雾幕自身占用与其他软件占用，服务启动失败时弹窗附带 `data/server.log` 末尾报错，DLL 加载失败附带 Windows 错误码。
+  Improved `Danmist.exe` / `desktop.py` startup diagnostics with top-level crash dialogs, writable log fallback, non-Danmist port conflict detection, `server.log` tail reporting, and Win32 `GetLastError()` codes in `launcher.c`.
+
+---
+
 ## v0.9.25.3 · 2026-12-13
 
 ### 修复 · Fixes
