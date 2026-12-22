@@ -191,8 +191,10 @@ async def _cdp_login(src, data_dir, check, log, timeout=WAIT):
     args = [exe, '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1', '--remote-allow-origins=http://127.0.0.1',
             f'--user-data-dir={prof}', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-sync',
             '--disable-features=msImplicitSignin', '--window-size=1100,800', '--new-window', PAGES[src]]
-    proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                            creationflags=NO_WINDOW)
+    import paths
+    with paths.devnull_sink('rb') as sink_in, paths.devnull_sink('ab') as sink_out:
+        proc = subprocess.Popen(args, stdin=sink_in, stdout=sink_out, stderr=sink_out,
+                                creationflags=NO_WINDOW)
     try:
         async with aiohttp.ClientSession() as s:
             port = 0

@@ -680,7 +680,9 @@ class Douyin(Source):
                 '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
                 f'https://live.douyin.com/{self.room}']
         flags = 0x08000000 if os.name == 'nt' else 0  # 不弹黑窗口
-        self.proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags)
+        import paths
+        with paths.devnull_sink('rb') as sink_in, paths.devnull_sink('ab') as sink_out:
+            self.proc = subprocess.Popen(args, stdin=sink_in, stdout=sink_out, stderr=sink_out, creationflags=flags)
         for _ in range(100):
             await asyncio.sleep(0.2)
             port = await alive()

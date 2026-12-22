@@ -25,16 +25,16 @@ if not exist "python\python.exe" (
 
 rem 第一次运行：不再问直播间号（2026-11-26），打开以后在软件里选平台、填房间号；以后在「设置 → 直播间」里换
 if exist config.json goto mode
-%PY% -X utf8 -c "import json;c=json.load(open('config.example.json',encoding='utf-8'));c['open']='app';json.dump(c,open('config.json','w',encoding='utf-8'),ensure_ascii=False,indent=2)" 2>nul
+%PY% -X utf8 -c "import json,os; c=json.load(open('config.example.json',encoding='utf-8')) if os.path.isfile('config.example.json') else {}; c['open']='app'; json.dump(c,open('config.json','w',encoding='utf-8'),ensure_ascii=False,indent=2)"
 echo 第一次使用：打开以后在里面选平台、填直播间号就好（填错了在「设置 → 直播间」里改）。
 
 :mode
 rem 软件窗口（2026-11-25 桌面版）：交给 desktop.py，没有黑窗口；第一次顺便在桌面建快捷方式
-%PY% -X utf8 -c "import json,sys;sys.exit(0 if json.load(open('config.json',encoding='utf-8-sig')).get('open','web')=='app' else 1)" 2>nul
+%PY% -X utf8 -c "import json,os,sys; s=open('config.json',encoding='utf-8-sig').read() if os.path.isfile('config.json') else '{}'; sys.exit(0 if json.loads(s or '{}').get('open','web')=='app' else 1)"
 if errorlevel 1 goto web
 if exist "python\pythonw.exe" (
   if not exist "data\shortcut-made" (
-    python\python.exe desktop.py --shortcut >nul 2>nul
+    python\python.exe desktop.py --shortcut
     if not exist data mkdir data
     echo.> "data\shortcut-made"
   )

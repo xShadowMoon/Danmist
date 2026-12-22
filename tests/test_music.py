@@ -491,5 +491,23 @@ class NetEaseUrlAndStreamTests(unittest.TestCase):
             self.assertIn('orpheus://', str(ctx_163.exception))
             oq.assert_not_called()
 
+    def test_devnull_sink_fallback_when_nul_missing(self):
+        import subprocess
+        from unittest import mock
+        import paths
+
+        with paths.devnull_sink('ab') as sink:
+            self.assertEqual(sink, subprocess.DEVNULL)
+
+        with mock.patch.object(paths.os, 'open', side_effect=FileNotFoundError(2, 'No such file or directory', 'nul')):
+            with paths.devnull_sink('ab') as sink_out, paths.devnull_sink('rb') as sink_in:
+                self.assertNotEqual(sink_out, subprocess.DEVNULL)
+                self.assertNotEqual(sink_in, subprocess.DEVNULL)
+                p = subprocess.Popen([sys.executable, '-c', 'print("ok")'], stdin=sink_in, stdout=sink_out, stderr=sink_out)
+                self.assertEqual(p.wait(timeout=5), 0)
+            self.assertTrue(sink_out.closed)
+            self.assertTrue(sink_in.closed)
+
+
 
 

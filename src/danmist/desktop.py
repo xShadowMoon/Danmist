@@ -118,8 +118,9 @@ def start_server(port):
     os.makedirs(os.path.join(APP, 'data'), exist_ok=True)
     log = os.path.join(APP, 'data', 'server.log')
     env = dict(os.environ, BDB_LAUNCHER='1', BDB_TOKEN=TOKEN, PYTHONUTF8='1')
-    return subprocess.Popen([python_exe(), os.path.join(APP, 'server.py'), '--log', log], cwd=APP, env=env,
-                            creationflags=NO_WINDOW, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    with paths.devnull_sink('ab') as sink:
+        return subprocess.Popen([python_exe(), os.path.join(APP, 'server.py'), '--log', log], cwd=APP, env=env,
+                                creationflags=NO_WINDOW, stdout=sink, stderr=sink)
 
 
 def wait_ready(port, proc, seconds=60):

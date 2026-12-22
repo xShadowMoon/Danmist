@@ -115,14 +115,16 @@ class SysTTS:
             return True
         self.close()
         try:
-            proc = await asyncio.create_subprocess_exec(
-                'powershell', '-NoProfile', '-NonInteractive', '-Command', PS_WORKER,
-                stdin=asyncio.subprocess.PIPE,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.DEVNULL,
-                limit=16 * 1024 * 1024,
-                creationflags=NO_WINDOW,
-            )
+            import paths
+            with paths.devnull_sink('ab') as sink:
+                proc = await asyncio.create_subprocess_exec(
+                    'powershell', '-NoProfile', '-NonInteractive', '-Command', PS_WORKER,
+                    stdin=asyncio.subprocess.PIPE,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=sink,
+                    limit=16 * 1024 * 1024,
+                    creationflags=NO_WINDOW,
+                )
             raw = await asyncio.wait_for(proc.stdout.readline(), timeout=15)
             if not raw:
                 proc.terminate()

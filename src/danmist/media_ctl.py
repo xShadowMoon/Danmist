@@ -17,10 +17,12 @@ async def run(src, do):
     if sys.platform != 'win32' or not app:
         return ''
     try:
-        proc = await asyncio.create_subprocess_exec(
-            'powershell', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', os.path.join(HERE, 'media_ctl.ps1'),
-            '-App', app, '-Do', do, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
-            creationflags=0x08000000)  # 不出黑窗口
+        import paths
+        with paths.devnull_sink('ab') as sink:
+            proc = await asyncio.create_subprocess_exec(
+                'powershell', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', os.path.join(HERE, 'media_ctl.ps1'),
+                '-App', app, '-Do', do, stdout=asyncio.subprocess.PIPE, stderr=sink,
+                creationflags=0x08000000)  # 不出黑窗口
         out, _ = await asyncio.wait_for(proc.communicate(), 20)
         return out.decode('utf-8', 'replace').strip()
     except (OSError, asyncio.TimeoutError):
