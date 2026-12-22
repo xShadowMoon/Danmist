@@ -876,6 +876,13 @@
   ],
   "news": [
     {
+      "v": "2026.12.23.1",
+      "title": "v0.9.25.5：兼容 Windows 缺少 nul 设备的系统，修复启动闪退",
+      "items": [
+        "修复部分精简版/异常 Windows 系统因 Null.sys 停用导致 Danmist.exe 报「找不到 nul」及 start.bat 闪退的问题"
+      ]
+    },
+    {
       "v": "2026.12.21.1",
       "title": "v0.9.25.4：OBS 歌单兼容点歌姬、QQ 音乐 VIP 与客户端调用修复、启动报错诊断增强",
       "items": [

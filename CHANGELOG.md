@@ -5,6 +5,17 @@ Release notes for each version are taken from this file. Downloads are on the [R
 
 ---
 
+## v0.9.25.5 · 2026-12-23
+
+### 修复 · Fixes
+
+- **兼容 Windows `nul` 空设备（`Null.sys`）停用或损坏的系统，解决 `Danmist.exe` 与 `start.bat` 启动闪退**：
+  - 新增 [`paths.devnull_sink()`](src/danmist/paths.py) 兜底：正常系统照旧使用原生 `subprocess.DEVNULL`，当打开 `nul` 报 `FileNotFoundError` 时自动回退到系统临时目录的占位文件句柄，覆盖启动器后台服务（`desktop.py`）、系统语音（`sys_tts.py`）、媒体控制（`media_ctl.py`）、音乐登录与抖音读取子进程（`music_login.py`、`platforms.py`）。
+  - 移除 `start.bat` 关键配置与模式检测行上的 `2>nul` / `>nul 2>nul`，避免缺少 `nul` 设备时批处理异常退出。
+  Added `paths.devnull_sink()` fallback across all subprocess launches and removed critical `>nul` redirections in `start.bat` so `Danmist.exe` and `start.bat` still launch cleanly on Windows systems with a disabled or broken `Null.sys` (`nul`) driver.
+
+---
+
 ## v0.9.25.4 · 2026-12-21
 
 ### 修复 · Fixes
